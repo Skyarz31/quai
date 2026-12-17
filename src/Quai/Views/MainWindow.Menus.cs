@@ -161,6 +161,14 @@ public sealed partial class MainWindow
             viewMenu.Items.Add(mi);
         }
         viewMenu.Items.Add(new Separator());
+        foreach (var (label, size) in IconPresets)
+        {
+            int sz = size;
+            var mi = Item(Tr(label), "\uE8A3", () => ApplyIconPreset(sz));
+            if (AppSettings.Current.View == "icons" && AppSettings.Current.IconSize == size) mi.Icon = Glyph("\uE73E");
+            viewMenu.Items.Add(mi);
+        }
+        viewMenu.Items.Add(new Separator());
         var hid = Item(Tr("Hidden files"), "", ToggleHidden, "Ctrl+H"); if (AppSettings.Current.ShowHidden) hid.Icon = Glyph("");
         var ext = Item(Tr("File extensions"), "", ToggleExtensions); if (AppSettings.Current.ShowExtensions) ext.Icon = Glyph("");
         viewMenu.Items.Add(hid); viewMenu.Items.Add(ext);
@@ -185,6 +193,7 @@ public sealed partial class MainWindow
         menu.Items.Add(Item(Tr("Run…"), "\uE7C1", () => ShowRun(), "Ctrl+Shift+R"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item(Tr("Select all"), "", () => _view.SelectAll(), "Ctrl+A"));
+        menu.Items.Add(Item(Tr("Select none"), "\uE8B3", () => _view.SelectNone(), "Esc", _view.SelectedCount > 0));
         menu.Items.Add(Item(Tr("Properties"), "", ShowProperties));
     }
 }

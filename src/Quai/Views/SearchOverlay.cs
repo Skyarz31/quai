@@ -22,6 +22,7 @@ public sealed class SearchOverlay : Grid
 {
     private readonly TextBox _box = new() { Height = 44, FontSize = 16, Padding = new Thickness(14, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly ListBox _list = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, MaxHeight = 420 };
+    private readonly ProgressBar _busy = new() { Style = (Style)Application.Current.Resources["Gauge"], IsIndeterminate = true, Height = 3, Margin = new Thickness(14, 0, 14, 6), Visibility = Visibility.Collapsed };
     private readonly TextBlock _status = new() { FontSize = 12, Margin = new Thickness(16, 2, 16, 10) };
     private readonly Button _scope = new() { MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), Height = 32 };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(90) };
@@ -51,6 +52,7 @@ public sealed class SearchOverlay : Grid
         Grid.SetColumn(_scope, 1);
         top.Children.Add(_scope);
         stack.Children.Add(top);
+        stack.Children.Add(_busy);
         _list.Style = (Style)Application.Current.Resources["QuaiList"];
         _list.ItemContainerStyle = (Style)Application.Current.Resources["QuaiRow"];
         _list.Margin = new Thickness(6, 0, 6, 0);
@@ -122,11 +124,12 @@ public sealed class SearchOverlay : Grid
         var cts = _buildCts = new CancellationTokenSource();
         var idx = _index = new SearchIndex(root);
         _status.Text = Tr("Indexing {0}…", root);
+        _busy.Visibility = Visibility.Visible;
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         poll.Tick += (_, _) =>
         {
             if (cts.IsCancellationRequested || idx != _index) { poll.Stop(); return; }
-            if (idx.Complete) { poll.Stop(); Run(); return; }
+            if (idx.Complete) { poll.Stop(); _busy.Visibility = Visibility.Collapsed; Run(); return; }
             Run(live: true);
         };
         poll.Start();

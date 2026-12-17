@@ -90,6 +90,7 @@ public sealed class OperationsPanel : Border
         public void Update()
         {
             var j = _job;
+            _bar.IsIndeterminate = j.State == JobState.Running && j.TotalBytes <= 0 && j.TotalItems <= 0;
             _bar.Value = j.Progress * 100;
             string count = j.Sources.Count == 1 ? System.IO.Path.GetFileName(j.Sources[0]) : Tr("{0} items", j.Sources.Count);
             switch (j.State)

@@ -336,6 +336,7 @@ public sealed partial class MainWindow
                     ColumnModel.Get("created").Visible = true; ColumnModel.Get("attrs").Visible = true; ColumnModel.Get("dims").Visible = true;
                     ColumnModel.Commit(); AppSettings.Notify();
                     break;
+                case "skeleton": _view.ShowSkeletonForTest(); break;
                 case "versions": ShowVersions(); break;
                 case "whatsnew": WhatsNew.Show(this, ShowVersions); break;
                 case "both":
@@ -346,6 +347,40 @@ public sealed partial class MainWindow
         }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
     }
 
+    private static readonly (string Label, int Size)[] IconPresets =
+    {
+        (TrLater("Extra large icons"), 240), (TrLater("Large icons"), 160), (TrLater("Medium icons"), 112), (TrLater("Small icons"), 80),
+    };
+
+    /// <summary>Windows tools Explorer offers in its "This PC" ribbon, opened through their normal Windows entry points.</summary>
+    private static readonly (string Title, string File, string Args, string Glyph)[] WindowsTools =
+    {
+        (TrLater("Open Windows Settings"), "ms-settings:", "", "\uE713"),
+        (TrLater("Uninstall or change a program"), "appwiz.cpl", "", "\uE74D"),
+        (TrLater("Map network drive…"), "rundll32.exe", "shell32.dll,SHHelpShortcuts_RunDLL Connect", "\uE839"),
+        (TrLater("Disconnect network drive…"), "rundll32.exe", "shell32.dll,SHHelpShortcuts_RunDLL Disconnect", "\uE839"),
+        (TrLater("Disk Cleanup"), "cleanmgr.exe", "", "\uEDA2"),
+        (TrLater("Optimize drives"), "dfrgui.exe", "", "\uEDA2"),
+        (TrLater("Disk Management"), "diskmgmt.msc", "", "\uEDA2"),
+        (TrLater("Computer Management"), "compmgmt.msc", "", "\uE770"),
+        (TrLater("Device Manager"), "devmgmt.msc", "", "\uE770"),
+        (TrLater("System properties"), "sysdm.cpl", "", "\uE770"),
+        (TrLater("Control Panel"), "control.exe", "", "\uE713"),
+        (TrLater("Task Manager"), "taskmgr.exe", "", "\uE9D9"),
+    };
+
+    private void ApplyIconPreset(int size)
+    {
+        AppSettings.Current.IconSize = Math.Clamp(size, IconCell.MinSize, IconCell.MaxSize);
+        if (AppSettings.Current.View != "icons") SetView("icons"); else AppSettings.Notify();
+    }
+
+    private void LaunchTool(string file, string args)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(file, args) { UseShellExecute = true }); }
+        catch (Exception ex) { Toast.Show(Tr("Could not open this file: {0}", ex.Message), true); }
+    }
+
     private partial void ExtraCommands(Action<string, string, string, Action, string, bool> c)
     {
         c(Tr("Undo: {0}", _undo.UndoText ?? Tr("nothing")), "Files", "Ctrl+Z", UndoLast, "\uE7A7", _undo.CanUndo);
@@ -354,6 +389,10 @@ public sealed partial class MainWindow
         c("Zoom in (Icons view)", "View", "Ctrl+Wheel", () => FolderView.Zoom(IconCell.Step), "\uE8A3", true);
         c("Zoom out (Icons view)", "View", "Ctrl+Wheel", () => FolderView.Zoom(-IconCell.Step), "\uE71F", true);
         c("Reset zoom", "View", "Ctrl+0", () => FolderView.Zoom(0), "\uE71F", true);
+        foreach (var (label, size) in IconPresets) { string l0 = label; int sz = size; c(l0, "View", "", () => ApplyIconPreset(sz), "\uE8A3", true); }
+        c("Select none", "Files", "Esc", () => _view.SelectNone(), "\uE8B3", _view.SelectedCount > 0);
+        foreach (var (title, file, args, glyph) in WindowsTools) { string f0 = file, a0 = args; c(title, "Windows", "", () => LaunchTool(f0, a0), glyph, true); }
+        c("Open PowerShell here", "Tools", "", () => ShellExtras.OpenPowerShell(_view.Path), "\uE756", _view.Path.Length > 0 && _view.Path != FolderReader.ThisPc);
         foreach (var gm in Quai.Core.Grouping.Modes) { string gmode = gm; c(Tr("Group by: {0}", FileHeader.GroupName(gmode)), "View", "", () => { AppSettings.Current.GroupBy = gmode; AppSettings.Notify(); }, "\uE8FD", true); }
         c("Versions and updates…", "Quai", "", ShowVersions, "\uE777", true);
         c("What's new in this version", "Quai", "", () => WhatsNew.Show(this, ShowVersions), "\uE789", true);

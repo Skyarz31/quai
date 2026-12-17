@@ -17,7 +17,7 @@ src/Quai/
   Services/    folder reading, icon/thumbnail cache, operation queue, search index, updater, localization
   Views/       Skin.cs, windows, lists, menus, dialogs
   Resources/   Skin.xaml
-  Locales/     fr.json (the English text is its own key)
+  Locales/     <lang>.json (the English text is its own key)
 tests/Quai.Tests/
 release-notes/ <version>/en.md, fr.md — notes shipped with each release
 docs/

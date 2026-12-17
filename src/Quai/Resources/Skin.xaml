@@ -24,7 +24,7 @@
         <Setter Property="Padding" Value="16,13,16,15" />
     </Style>
 
-    <!-- ===== Jauge arrondie ===== -->
+    <!-- ===== Rounded gauge: a soft sheen sweeps over the filled part; indeterminate = a glowing pill gliding along the track ===== -->
     <Style x:Key="Gauge" TargetType="ProgressBar">
         <Setter Property="Height" Value="5" />
         <Setter Property="Minimum" Value="0" />
@@ -34,10 +34,56 @@
                 <ControlTemplate TargetType="ProgressBar">
                     <Grid>
                         <Border Background="{DynamicResource THoverBrush}" CornerRadius="3" />
-                        <Border x:Name="PART_Track" CornerRadius="3">
-                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3" Background="{DynamicResource TAccentGradBrush}" />
+                        <Border x:Name="PART_Track" CornerRadius="3" ClipToBounds="True">
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" CornerRadius="3" Background="{DynamicResource TAccentGradBrush}" ClipToBounds="True">
+                                <Border x:Name="Sheen" CornerRadius="3" IsHitTestVisible="False">
+                                    <Border.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                            <GradientStop Color="#00FFFFFF" Offset="0.35" />
+                                            <GradientStop Color="#66FFFFFF" Offset="0.5" />
+                                            <GradientStop Color="#00FFFFFF" Offset="0.65" />
+                                            <LinearGradientBrush.RelativeTransform>
+                                                <TranslateTransform x:Name="SheenMove" X="-1" />
+                                            </LinearGradientBrush.RelativeTransform>
+                                        </LinearGradientBrush>
+                                    </Border.Background>
+                                </Border>
+                            </Border>
+                        </Border>
+                        <Border x:Name="Glide" CornerRadius="3" Visibility="Collapsed" IsHitTestVisible="False">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#00000000" Offset="0.2" />
+                                    <GradientStop Color="{DynamicResource TAccentColor}" Offset="0.4" />
+                                    <GradientStop Color="{DynamicResource TAccent2Color}" Offset="0.6" />
+                                    <GradientStop Color="#00000000" Offset="0.8" />
+                                    <LinearGradientBrush.RelativeTransform>
+                                        <TranslateTransform x:Name="GlideMove" X="-1" />
+                                    </LinearGradientBrush.RelativeTransform>
+                                </LinearGradientBrush>
+                            </Border.Background>
                         </Border>
                     </Grid>
+                    <ControlTemplate.Triggers>
+                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetName="SheenMove" Storyboard.TargetProperty="X" From="-1" To="1" Duration="0:0:1.8" />
+                                </Storyboard>
+                            </BeginStoryboard>
+                            <BeginStoryboard>
+                                <Storyboard RepeatBehavior="Forever">
+                                    <DoubleAnimation Storyboard.TargetName="GlideMove" Storyboard.TargetProperty="X" From="-1" To="1" Duration="0:0:1.3">
+                                        <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut" /></DoubleAnimation.EasingFunction>
+                                    </DoubleAnimation>
+                                </Storyboard>
+                            </BeginStoryboard>
+                        </EventTrigger>
+                        <Trigger Property="IsIndeterminate" Value="True">
+                            <Setter TargetName="Glide" Property="Visibility" Value="Visible" />
+                            <Setter TargetName="PART_Track" Property="Visibility" Value="Collapsed" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

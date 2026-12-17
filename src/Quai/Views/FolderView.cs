@@ -42,6 +42,7 @@ public sealed class FolderView : Grid
     private readonly HashSet<string> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly object _pendingLock = new();
     private readonly DispatcherTimer _watchTimer = new() { Interval = TimeSpan.FromMilliseconds(150) };
+    private readonly LoadingSkeleton _skeleton = new();
     private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private string _path = "";
     private string? _selectName;
@@ -109,11 +110,12 @@ public sealed class FolderView : Grid
         _message.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         _message.FontSize = 14;
         host.Children.Add(_message);
+        host.Children.Add(_skeleton);
         SetRow(host, 1);
         Children.Add(host);
 
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); ApplyPendingChanges(); };
-        _loadingTimer.Tick += (_, _) => { _loadingTimer.Stop(); if (!_loaded) ShowMessage(Tr("Loading…")); };
+        _loadingTimer.Tick += (_, _) => { _loadingTimer.Stop(); if (!_loaded) { _message.Visibility = Visibility.Collapsed; _skeleton.Start(); } };
         _slowTimer.Tick += OnSlowClick;
         AppSettings.Changed += OnSettingsChanged;
         _list.GroupStyle.Add(BuildGroupStyle());
@@ -140,6 +142,7 @@ public sealed class FolderView : Grid
         _loadClock.Restart();
         LastFirstPaintMs = 0;
         _loadingTimer.Stop();
+        _skeleton.Stop();
         _loadingTimer.Start();
         _header.Visibility = IsThisPc && false ? Visibility.Collapsed : _view == "details" ? Visibility.Visible : Visibility.Collapsed;
 
@@ -171,6 +174,7 @@ public sealed class FolderView : Grid
     private void OnBatch(IReadOnlyList<FileItem> items, bool final)
     {
         _loadingTimer.Stop();
+        _skeleton.Stop();
         if (LastFirstPaintMs == 0) LastFirstPaintMs = _loadClock.Elapsed.TotalMilliseconds;
         if (!final)
         {
@@ -195,6 +199,7 @@ public sealed class FolderView : Grid
     private void OnLoadError(Exception ex)
     {
         _loadingTimer.Stop();
+        _skeleton.Stop();
         _all.Clear(); _byName.Clear(); _items.ReplaceAll(Array.Empty<FileItem>());
         _loaded = true;
         LastError = ex switch
@@ -453,6 +458,9 @@ public sealed class FolderView : Grid
         }
     }
 
+    /// <summary>Screenshot hook (<c>--show skeleton</c>): the placeholder rows as they look during a slow load.</summary>
+    internal void ShowSkeletonForTest() { _items.ReplaceAll(Array.Empty<FileItem>()); _message.Visibility = Visibility.Collapsed; _skeleton.Start(); }
+
     public void FocusList()
     {
         if (_list.SelectedItem != null && _list.ItemContainerGenerator.ContainerFromItem(_list.SelectedItem) is ListBoxItem c) c.Focus();
@@ -494,6 +502,7 @@ public sealed class FolderView : Grid
     private void OnDoubleClick(object sender, MouseButtonEventArgs e)
     {
         _slowTimer.Stop();
+        if (AppSettings.Current.SingleClick) return;          // already opened by the first click
         var it = ItemAt(e.OriginalSource as DependencyObject);
         if (it != null && e.ChangedButton == MouseButton.Left) OpenItem(it);
     }
@@ -551,6 +560,17 @@ public sealed class FolderView : Grid
     {
         if (_band.Visibility == Visibility.Visible || _bandActive) { EndBand(); return; }
         var it = ItemAt(e.OriginalSource as DependencyObject);
+        var up = e.GetPosition(_list);
+        bool plainClick = it != null && _dragArmed && ReferenceEquals(it, _dragItem) && Keyboard.Modifiers == ModifierKeys.None
+            && Math.Abs(up.X - _downPoint.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(up.Y - _downPoint.Y) < SystemParameters.MinimumVerticalDragDistance;
+        if (plainClick && AppSettings.Current.SingleClick)
+        {
+            _dragArmed = false; _slowCandidate = null;
+            _list.UnselectAll(); _list.SelectedItem = it;
+            OpenItem(it!);
+            e.Handled = true;
+            return;
+        }
         if (it != null && _list.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None && _dragArmed && _list.SelectedItems.Contains(it))
         {
             // released without dragging: the selection shrinks to the clicked item

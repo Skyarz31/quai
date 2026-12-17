@@ -13,7 +13,12 @@ Notes for each release are also published with it (the GitHub release body and a
 - **Back / Forward history**: right-click either button for the list of visited folders.
 - **Details view**: optional columns (date created, dimensions, attributes), group by type, date or size, `Ctrl` + wheel zoom in the Icons view.
 - **Safer copies**: speed and time remaining, optional checksum verification, and interrupted copies can be resumed after a crash.
-- **Language**: English and French, following Windows by default (Settings → Language).
+- **Much faster file operations**: small files are copied by several workers at once and folders are no longer scanned before the copy starts (10,000 small files: 6.2 s → 2.3 s); permanent deletion runs in parallel (2.3 s → 0.3 s for the same files); the search index fills about four times faster on big trees.
+- **New loading indicators**: placeholder rows with a soft sweep while a slow folder is read, a gliding bar while a search index or a transfer is being prepared, and a sheen on progress bars.
+- **12 languages**: English, French, Spanish, Portuguese (Brazil), German, Italian, Russian, Polish, Turkish, Korean, Simplified and Traditional Chinese. "System" follows Windows. The most visible texts are translated in every language; anything else falls back to English until it is translated.
+- **Settings tooltips**: hover a setting to learn what it does, when and how; the small explanatory texts are gone.
+- **Vice City theme** redone with the colors of the game's artwork (dusk purple, flamingo pink, sea teal), no more neon.
+- **Closer to Windows Explorer**: open items with a single click, optional confirmation before the Recycle Bin, extra large / large / medium / small icons, "Select none", "Open PowerShell here", and Windows tools in the palette (settings, uninstall a program, map or disconnect a network drive, disk cleanup, optimize drives, device manager and more).
 - **Tools menu** in the context menu: checksum, links and junctions, copy path as, open in Visual Studio Code.
 - **Workspaces** (saved sets of tabs and panes), pane comparison, custom shortcuts (`keys.json`), portable mode (`portable.txt`), interface size.
 

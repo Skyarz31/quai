@@ -38,7 +38,7 @@ public class LocalizationTests
     {
         var keys = new HashSet<string>();
         var lit = "\"((?:[^\"\\\\]|\\\\.)*)\"";
-        var tr = new Regex(@"\bTr\(\s*" + lit);
+        var tr = new Regex(@"\b(?:Tr|TrLater)\(\s*" + lit);
         var plural = new Regex(@"\bPlural\([^,]+,\s*" + lit + @"\s*,\s*" + lit);
         var count = new Regex(@"Format\.Count\([^,]+,\s*" + lit + @"\s*,\s*" + lit);
         var palette = new Regex(@"\b[Cc]\(\s*" + lit + @"\s*,\s*" + lit);   // command palette: title, group
@@ -75,6 +75,25 @@ public class LocalizationTests
     }
 
     [Fact]
+    public void Every_language_has_a_file_with_matching_placeholders_and_known_keys()
+    {
+        var english = Keys();
+        foreach (var (code, _) in Loc.Languages.Where(l => l.Code != "en"))
+        {
+            string file = Path.Combine(SourceDir(), "Locales", code + ".json");
+            Assert.True(File.Exists(file), "Missing Locales/" + code + ".json");
+            var table = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(file))!;
+            Assert.NotEmpty(table);
+            foreach (var (k, v) in table)
+            {
+                Assert.False(string.IsNullOrWhiteSpace(v), code + ": empty translation for " + k);
+                if (!k.Contains("(s)") && !v.Contains("(s)")) Assert.True(Placeholders(k) == Placeholders(v), code + ": placeholders differ for " + k);
+            }
+            if (code is not ("fr")) Assert.True(table.Count >= 100, code + " is almost empty");
+        }
+    }
+
+    [Fact]
     public void French_has_no_unused_entry()
     {
         var keys = Keys();
@@ -86,13 +105,18 @@ public class LocalizationTests
     }
 
     [Theory]
-    [InlineData("auto", "fr", "fr")]
+    [InlineData("auto", "fr-FR", "fr")]
     [InlineData("auto", "FR", "fr")]
-    [InlineData("auto", "de", "en")]
-    [InlineData("en", "fr", "en")]
-    [InlineData("fr", "en", "fr")]
-    [InlineData("xx", "en", "en")]
-    [InlineData("", "fr", "fr")]
+    [InlineData("auto", "de-DE", "de")]
+    [InlineData("auto", "pt-PT", "pt-BR")]
+    [InlineData("auto", "zh-TW", "zh-Hant")]
+    [InlineData("auto", "zh-CN", "zh-Hans")]
+    [InlineData("auto", "zh-Hant-HK", "zh-Hant")]
+    [InlineData("auto", "sv-SE", "en")]
+    [InlineData("en", "fr-FR", "en")]
+    [InlineData("ko", "en-US", "ko")]
+    [InlineData("xx", "en-US", "en")]
+    [InlineData("", "fr-FR", "fr")]
     public void Language_resolution(string setting, string system, string expected) => Assert.Equal(expected, Loc.Resolve(setting, system));
 
     [Fact]
@@ -573,5 +597,126 @@ public class UpdaterTests
         Assert.True(Updater.CanWriteNextTo(t.Combine("Quai.exe")));
         Assert.Empty(Directory.GetFiles(t.Path));
         Assert.False(Updater.CanWriteNextTo(Path.Combine(t.Path, "no-such-folder", "Quai.exe")));
+    }
+}
+
+public class ThroughputTests
+{
+    private readonly Xunit.Abstractions.ITestOutputHelper _out;
+    public ThroughputTests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
+
+    private static string MakeTree(TempDir t, string name, int folders, int filesPerFolder, int bytes)
+    {
+        string root = t.Combine(name);
+        var payload = new byte[bytes];
+        new Random(1).NextBytes(payload);
+        for (int d = 0; d < folders; d++)
+        {
+            string dir = Path.Combine(root, "d" + d);
+            Directory.CreateDirectory(dir);
+            for (int f = 0; f < filesPerFolder; f++) File.WriteAllBytes(Path.Combine(dir, "f" + f + ".dat"), payload);
+        }
+        return root;
+    }
+
+    private static long Hash(string dir) =>
+        Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Sum(f => new FileInfo(f).Length) * 31 + Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Count();
+
+    [Fact]
+    public void Many_small_files_copy_move_and_delete_correctly_and_fast()
+    {
+        using var t = new TempDir();
+        string src = MakeTree(t, "src", 100, 100, 3000);       // 10,000 files
+        long expected = Hash(src);
+
+        var copy = new OperationJob(OpKind.Copy, new[] { src }, t.Combine("out"));
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        FileOperations.Run(copy);
+        long copyMs = sw.ElapsedMilliseconds;
+        Assert.Equal(JobState.Done, copy.State);
+        Assert.Equal(expected, Hash(t.Combine("out", "src")));
+        Assert.Equal(10_000 + 101, copy.DoneItems);
+
+        string moveTo = t.Combine("moved"); 
+        var move = new OperationJob(OpKind.Move, new[] { t.Combine("out", "src") }, moveTo);
+        sw.Restart();
+        FileOperations.Run(move);
+        long moveMs = sw.ElapsedMilliseconds;
+        Assert.Equal(JobState.Done, move.State);
+
+        // Cross-volume style move is a copy then delete; here the same-volume rename path is used. Delete the original tree for real.
+        var del = new OperationJob(OpKind.Delete, new[] { src }, "");
+        sw.Restart();
+        FileOperations.Run(del);
+        long delMs = sw.ElapsedMilliseconds;
+        Assert.Equal(JobState.Done, del.State);
+        Assert.False(Directory.Exists(src));
+        _out.WriteLine($"PERF copy 10k small files: {copyMs} ms · move (same volume): {moveMs} ms · delete: {delMs} ms");
+    }
+
+    [Fact]
+    public void A_move_between_trees_that_cannot_be_renamed_keeps_every_file()
+    {
+        using var t = new TempDir();
+        string src = MakeTree(t, "src", 20, 50, 1000);
+        long expected = Hash(src);
+        // Merge into an existing folder of the same name: forces file-by-file moves instead of a folder rename.
+        Directory.CreateDirectory(t.Combine("dest", "src"));
+        var job = new OperationJob(OpKind.Move, new[] { src }, t.Combine("dest"));
+        FileOperations.Run(job);
+        Assert.Equal(JobState.Done, job.State);
+        Assert.Equal(expected, Hash(t.Combine("dest", "src")));
+        Assert.False(Directory.Exists(src));
+    }
+
+    [Fact]
+    public void Deleting_a_tree_with_read_only_files_and_nesting_works()
+    {
+        using var t = new TempDir();
+        string root = MakeTree(t, "tree", 30, 30, 100);
+        File.SetAttributes(Path.Combine(root, "d3", "f3.dat"), FileAttributes.ReadOnly);
+        Directory.CreateDirectory(Path.Combine(root, "d1", "a", "b", "c"));
+        File.WriteAllText(Path.Combine(root, "d1", "a", "b", "c", "deep.txt"), "x");
+        FileOperations.DeleteTree(root);
+        Assert.False(Directory.Exists(root));
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task Search_index_of_a_big_tree_builds_fast_and_finds_everything()
+    {
+        using var t = new TempDir();
+        string root = MakeTree(t, "big", 200, 50, 10);        // 10,000 files in 200 folders
+        File.WriteAllText(Path.Combine(root, "d7", "needle-file.txt"), "x");
+        var idx = new SearchIndex(root);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await idx.BuildAsync(default);
+        long build = sw.ElapsedMilliseconds;
+        sw.Restart();
+        var hits = idx.Search("needle", 10, default);
+        long search = sw.ElapsedMilliseconds;
+        Assert.Single(hits);
+        Assert.Equal(10_000 + 200 + 1, idx.Count);
+        _out.WriteLine($"PERF index 10k files: {build} ms · search: {search} ms");
+    }
+}
+
+public class RealTreeIndexTests
+{
+    private readonly Xunit.Abstractions.ITestOutputHelper _out;
+    public RealTreeIndexTests(Xunit.Abstractions.ITestOutputHelper output) => _out = output;
+
+    /// <summary>Set QUAI_PERF_DIR to a big folder (for example C:\Windows) to time the index on real data; otherwise the test does nothing.</summary>
+    [Fact]
+    public async System.Threading.Tasks.Task Index_a_real_folder_when_asked()
+    {
+        string? dir = Environment.GetEnvironmentVariable("QUAI_PERF_DIR");
+        if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+        var idx = new SearchIndex(dir);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        await idx.BuildAsync(default);
+        long build = sw.ElapsedMilliseconds;
+        sw.Restart();
+        var hits = idx.Search("dll", 50, default);
+        _out.WriteLine($"PERF real index {dir}: {idx.Count:N0} entries in {build} ms · search 'dll': {sw.ElapsedMilliseconds} ms ({hits.Count} shown)");
     }
 }

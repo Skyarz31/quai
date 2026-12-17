@@ -191,6 +191,12 @@ public static class ShellExtras
         }
     }
 
+    public static void OpenPowerShell(string dir)
+    {
+        if (string.IsNullOrEmpty(dir) || dir == FolderReader.ThisPc || !Directory.Exists(dir)) return;
+        try { Process.Start(new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = dir, ArgumentList = { "-NoExit" } }); } catch { }
+    }
+
     public static void NewWindow(string path)
     {
         try
