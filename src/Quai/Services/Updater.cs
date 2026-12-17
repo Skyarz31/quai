@@ -57,12 +57,19 @@ public sealed class Updater
         }
     }
 
-    /// <summary>"Quai-autonome.exe" when the running copy bundles .NET (a very large exe), "Quai.exe" otherwise: an update keeps the edition.</summary>
+    /// <summary>
+    /// The asset of the running edition: "Quai-app-autonome.exe" when the running copy bundles .NET (a very large exe), "Quai-app.exe" otherwise,
+    /// so an update keeps the edition. (Releases up to 0.3.4 published them as "Quai-autonome.exe" and "Quai.exe": see <see cref="LegacyAsset"/>.
+    /// Since 0.3.5 "Quai.exe" is the small launcher that downloads the app.)
+    /// </summary>
     public static string EditionAsset(string? exePath = null)
     {
-        try { return new FileInfo(exePath ?? Environment.ProcessPath!).Length > 100L * 1024 * 1024 ? "Quai-autonome.exe" : "Quai.exe"; }
-        catch { return "Quai.exe"; }
+        try { return new FileInfo(exePath ?? Environment.ProcessPath!).Length > 100L * 1024 * 1024 ? "Quai-app-autonome.exe" : "Quai-app.exe"; }
+        catch { return "Quai-app.exe"; }
     }
+
+    /// <summary>Name the same edition had before 0.3.5.</summary>
+    public static string LegacyAsset(string assetName) => assetName.Contains("autonome", StringComparison.OrdinalIgnoreCase) ? "Quai-autonome.exe" : "Quai.exe";
 
     public static bool IsAllowedUrl(Uri u) =>
         u.Scheme == Uri.UriSchemeHttps && (u.Host is "github.com" or "api.github.com" || u.Host.EndsWith(".githubusercontent.com") || u.Host.EndsWith(".github.com"));
@@ -80,6 +87,7 @@ public sealed class Updater
     /// <summary>Stable releases with a version tag, newest first. Releases without the edition's asset are kept (shown as unavailable).</summary>
     public static List<ReleaseInfo> ParseReleases(string json, string assetName)
     {
+        string legacy = LegacyAsset(assetName);
         var list = new List<ReleaseInfo>();
         using var doc = JsonDocument.Parse(json);
         if (doc.RootElement.ValueKind != JsonValueKind.Array) throw new InvalidDataException("Unexpected release list.");
@@ -92,13 +100,17 @@ public sealed class Updater
             if (!m.Success) continue;
             var version = new Version(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value));
             string? url = null, digest = null, sums = null, notes = null; long size = 0;
+            bool exact = false;   // the current name wins over the pre-0.3.5 one when a release (wrongly) has both
             if (r.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
                 foreach (var a in assets.EnumerateArray())
                 {
                     string name = Str(a, "name"), dl = Str(a, "browser_download_url");
                     if (dl.Length == 0 || !Uri.TryCreate(dl, UriKind.Absolute, out var u) || !IsAllowedUrl(u)) continue;
-                    if (name.Equals(assetName, StringComparison.OrdinalIgnoreCase))
+                    bool isCurrent = name.Equals(assetName, StringComparison.OrdinalIgnoreCase);
+                    if (isCurrent || (!exact && name.Equals(legacy, StringComparison.OrdinalIgnoreCase)))
                     {
+                        exact = isCurrent;
+                        digest = null;
                         url = dl; size = a.TryGetProperty("size", out var sz) ? sz.GetInt64() : 0;
                         string dg = Str(a, "digest");
                         if (dg.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) digest = dg.Substring(7).ToLowerInvariant();
@@ -188,7 +200,7 @@ public sealed class Updater
     {
         if (r.ChecksumsUrl == null) return null;
         string text = await GetStringAsync(r.ChecksumsUrl, 64 * 1024, ct);
-        string file = EditionAsset();
+        string file = r.AssetUrl != null && Uri.TryCreate(r.AssetUrl, UriKind.Absolute, out var au) ? Path.GetFileName(au.AbsolutePath) : EditionAsset();   // the name the release gave it
         foreach (var line in text.Split('\n', StringSplitOptions.RemoveEmptyEntries))
         {
             var parts = line.Trim().Split(new[] { ' ', '\t', '*' }, StringSplitOptions.RemoveEmptyEntries);

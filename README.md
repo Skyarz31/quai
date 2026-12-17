@@ -59,12 +59,11 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 
 ## Install
 
-Two single executables on the [Releases](https://github.com/Skyarz31/quai/releases) page:
+Download **`Quai.exe`** from the [Releases](https://github.com/Skyarz31/quai/releases) page and double-click it. Nothing to install.
 
-- **`Quai.exe`** (about 24 MB, recommended): needs the *.NET 8 Desktop Runtime* (already present on many PCs; Windows offers to install it otherwise). Fastest startup.
-- **`Quai-autonome.exe`** (about 217 MB): no prerequisite, but slower to start (about +600 ms). ("autonome" is French for "standalone".)
+It is a tiny launcher (15 KB). The first time, it downloads Quai with a progress bar (about 26 MB; about 230 MB on a PC without the *.NET 8 Desktop Runtime*, because it then fetches the edition that carries its own .NET), checks its SHA-256, and starts it. After that it starts Quai instantly. Quai is kept in `%LOCALAPPDATA%\Quai\app`; delete that folder to remove it. The launcher writes nothing else: no registry, no shortcut, no administrator rights.
 
-Run it from anywhere, or use `installer/Install-Quai.ps1` (copies to `%LOCALAPPDATA%\Programs\Quai`, Start menu shortcut, "Apps" entry; `-Uninstall` removes everything, no administrator rights).
+Quai then updates itself from the Versions window (checked, never silent). To run Quai from a folder of your choice instead, download `Quai-app.exe` (needs the .NET 8 Desktop Runtime, fastest startup) or `Quai-app-autonome.exe` (no prerequisite, slower start) from the same page.
 
 Windows SmartScreen may warn: the executable is not signed. Each release publishes `SHA256SUMS.txt` so you can verify your download.
 

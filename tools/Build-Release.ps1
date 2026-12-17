@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
   Builds the release files of the current version into .\dist :
-  Quai.exe (framework-dependent), Quai-autonome.exe (self-contained), SHA256SUMS.txt and release-notes.json.
+  Quai.exe (the small launcher, built from launcher\), Quai-app.exe (framework-dependent), Quai-app-autonome.exe (self-contained),
+  SHA256SUMS.txt and release-notes.json.
 
 .DESCRIPTION
   The version comes from src\Quai\Quai.csproj. The notes come from release-notes\<version>\<lang>.md
@@ -33,8 +34,12 @@ function Publish([string]$name, [bool]$selfContained) {
     Remove-Item $tmp -Recurse -Force
 }
 
-Publish 'Quai.exe' $false
-if (-not $SkipSelfContained) { Publish 'Quai-autonome.exe' $true }
+Publish 'Quai-app.exe' $false
+if (-not $SkipSelfContained) { Publish 'Quai-app-autonome.exe' $true }
+
+# The launcher is built with the C# compiler that ships with Windows (see launcher\build.cmd)
+& cmd /c (Join-Path $root 'launcher\build.cmd') $Out
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path (Join-Path $Out 'Quai.exe'))) { throw 'launcher build failed' }
 
 $notes = [ordered]@{}
 foreach ($f in Get-ChildItem $notesDir -Filter '*.md' | Sort-Object { $_.BaseName -ne 'en' }, Name) {
@@ -44,7 +49,6 @@ foreach ($f in Get-ChildItem $notesDir -Filter '*.md' | Sort-Object { $_.BaseNam
 
 $sums = Get-ChildItem $Out -Filter '*.exe' | ForEach-Object { '{0} *{1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
 $sums | Set-Content (Join-Path $Out 'SHA256SUMS.txt') -Encoding ASCII
-Copy-Item (Join-Path $root 'installer\Install-Quai.ps1') $Out
 
 Write-Host "Version $version built in $Out"
 Get-ChildItem $Out | ForEach-Object { '{0,-24} {1,12:N0} bytes' -f $_.Name, $_.Length }
