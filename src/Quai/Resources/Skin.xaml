@@ -644,17 +644,12 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border HorizontalAlignment="Left" Width="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" BorderBrush="{DynamicResource TLineBrush}" BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Background="Transparent">
-                        <Grid>
-                            <ContentPresenter />
-                            <Border x:Name="Hot" Background="{DynamicResource TOverlayBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
-                            <Border x:Name="Sel" Background="{DynamicResource TSelectBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
-                            <Border x:Name="Focus" BorderBrush="{DynamicResource TAccentBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="Collapsed" />
-                        </Grid>
+                    <Border x:Name="Bd" HorizontalAlignment="Left" Width="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" BorderBrush="{DynamicResource TLineBrush}" BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Background="Transparent">
+                        <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hot" Property="Visibility" Value="Visible" /></Trigger>
-                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Sel" Property="Visibility" Value="Visible" /></Trigger>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

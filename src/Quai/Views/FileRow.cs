@@ -10,6 +10,9 @@ namespace Quai.Views;
 /// <summary>A row of the Details view. Its columns are those of the header (ColumnModel).</summary>
 public sealed class FileRow : FileVisual
 {
+    private Grid? _nameGrid;
+    protected override void HostEdit(TextBox edit) { SetColumn(edit, 1); _nameGrid!.Children.Add(edit); }
+
     private readonly TextBlock[] _cells = new TextBlock[ColumnModel.Count];
     private readonly ColumnDefinition[] _cols = new ColumnDefinition[ColumnModel.Count];
     public static double RowHeight => AppSettings.Current.Density == "compact" ? 26 : 30;
@@ -37,13 +40,12 @@ public sealed class FileRow : FileVisual
         nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Icon.Width = 18; Icon.Height = 18; Icon.HorizontalAlignment = HorizontalAlignment.Left;
         nameGrid.Children.Add(Icon);
-        SetColumn(NameText, 1); SetColumn(Edit, 1);
-        nameGrid.Children.Add(NameText); nameGrid.Children.Add(Edit);
+        SetColumn(NameText, 1);
+        nameGrid.Children.Add(NameText);
+        _nameGrid = nameGrid;
         Children.Add(nameGrid);
 
         SetColumnSpan(nameGrid, 1);
-        AddDropMarker();
-        SetColumnSpan(Children[Children.Count - 1], ColumnModel.Count + 1);
 
         ApplyColumns();
         Loaded += (_, _) => { ColumnModel.Changed += ApplyColumns; ApplyColumns(); };
@@ -68,7 +70,7 @@ public sealed class FileRow : FileVisual
             {
                 _cells[i] = Cell(c.RightAlign);
                 SetColumn(_cells[i], i);
-                Children.Insert(1, _cells[i]);   // above the name, below the drop / label / cloud markers
+                Children.Insert(1, _cells[i]);   // above the name
             }
             _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
         }

@@ -18,14 +18,65 @@ public abstract class FileVisual : Grid, IRenameTarget
     protected FileItem? Item;
     protected readonly Image Icon = new();
     protected readonly TextBlock NameText = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Tag = "name" };
-    protected readonly TextBox Edit = new() { Visibility = Visibility.Collapsed, MinHeight = 0, Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _drop = new()
+    // Rarely used parts (rename box, drop highlight, colour label, OneDrive badge) are built the first time they are needed:
+    // a row of a 4,000-file folder is created and laid out thousands of times, and each element costs.
+    private TextBox? _edit;
+    protected TextBox Edit => _edit ??= MakeEdit();
+    private Border? _dropB, _labelB, _cloudB;
+    private TextBlock? _cloudGlyphT;
+
+    private TextBox MakeEdit()
     {
-        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
-    };
-    private readonly Border _label = new() { Width = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _cloudGlyph = new() { FontFamily = Skin.Icons, FontSize = 9, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _cloud = new() { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        var e = new TextBox { Visibility = Visibility.Collapsed, MinHeight = 0, Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        e.PreviewKeyDown += OnEditKey;
+        e.LostKeyboardFocus += (_, _) => FinishRename(true);
+        HostEdit(e);
+        return e;
+    }
+
+    /// <summary>Puts the rename box in the layout (its position depends on the view).</summary>
+    protected abstract void HostEdit(TextBox edit);
+
+    private Border Drop
+    {
+        get
+        {
+            if (_dropB != null) return _dropB;
+            _dropB = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            _dropB.SetResourceReference(Border.BackgroundProperty, "TSelectBrush");
+            _dropB.SetResourceReference(Border.BorderBrushProperty, "TAccentBrush");
+            SetColumnSpan(_dropB, 100); SetRowSpan(_dropB, 100);
+            Children.Add(_dropB);
+            return _dropB;
+        }
+    }
+
+    private Border LabelBar
+    {
+        get
+        {
+            if (_labelB != null) return _labelB;
+            _labelB = new Border { Width = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+            SetColumnSpan(_labelB, 100); SetRowSpan(_labelB, 100);
+            Children.Add(_labelB);
+            return _labelB;
+        }
+    }
+
+    private Border CloudBadge
+    {
+        get
+        {
+            if (_cloudB != null) return _cloudB;
+            _cloudGlyphT = new TextBlock { FontFamily = Skin.Icons, FontSize = 9, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            _cloudB = new Border { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, Child = _cloudGlyphT, Margin = CloudMargin };
+            if (CloudRow > 0) SetRow(_cloudB, CloudRow);
+            SetColumn(_cloudB, 0);
+            Children.Add(_cloudB);
+            return _cloudB;
+        }
+    }
+
     private Action<string>? _commit;
     private Action? _cancel;
     private bool _finishing;
@@ -35,27 +86,9 @@ public abstract class FileVisual : Grid, IRenameTarget
         Background = Brushes.Transparent;
         RenderOptions.SetBitmapScalingMode(Icon, BitmapScalingMode.HighQuality);
         Icon.IsHitTestVisible = false;
-        _drop.SetResourceReference(Border.BackgroundProperty, "TSelectBrush");
-        _drop.SetResourceReference(Border.BorderBrushProperty, "TAccentBrush");
-        SetColumnSpan(_drop, 8);
-        SetRowSpan(_drop, 8);
         DataContextChanged += (_, e) => Rebind(e.OldValue as FileItem, e.NewValue as FileItem);
         Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; LabelStore.Changed += OnSettingsChanged; if (Item != null) Refresh(); };
         Unloaded += (_, _) => { AppSettings.Changed -= OnSettingsChanged; LabelStore.Changed -= OnSettingsChanged; };
-        Edit.PreviewKeyDown += OnEditKey;
-        Edit.LostKeyboardFocus += (_, _) => FinishRename(true);
-    }
-
-    protected void AddDropMarker()
-    {
-        Children.Add(_drop);
-        SetColumnSpan(_label, 8); SetRowSpan(_label, 8);
-        Children.Add(_label);
-        _cloud.Child = _cloudGlyph;
-        _cloud.Margin = CloudMargin;
-        if (CloudRow > 0) SetRow(_cloud, CloudRow);
-        SetColumn(_cloud, 0);
-        Children.Add(_cloud);
     }
 
     /// <summary>Where the OneDrive badge sits (over the bottom right corner of the icon).</summary>
@@ -65,7 +98,8 @@ public abstract class FileVisual : Grid, IRenameTarget
     private void ApplyCloud()
     {
         var s = Item?.Cloud ?? CloudState.None;
-        if (s == CloudState.None) { _cloud.Visibility = Visibility.Collapsed; return; }
+        if (s == CloudState.None) { if (_cloudB != null) _cloudB.Visibility = Visibility.Collapsed; return; }
+        var cloud = CloudBadge;
         // Solid disc with a contrasting glyph (like the Windows badges), readable on any theme and at a glance.
         (string glyph, string fill, string ink) = s switch
         {
@@ -73,11 +107,11 @@ public abstract class FileVisual : Grid, IRenameTarget
             CloudState.Pending => ("\uE895", "TAccentBrush", "TOnAccentBrush"),
             _ => ("\uE73E", "TOkBrush", "TBgBrush"),
         };
-        _cloudGlyph.Text = glyph;
-        _cloud.SetResourceReference(Border.BackgroundProperty, fill);
-        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, ink);
-        _cloud.ToolTip = CloudText(s);
-        _cloud.Visibility = Visibility.Visible;
+        _cloudGlyphT!.Text = glyph;
+        cloud.SetResourceReference(Border.BackgroundProperty, fill);
+        _cloudGlyphT.SetResourceReference(TextBlock.ForegroundProperty, ink);
+        cloud.ToolTip = CloudText(s);
+        cloud.Visibility = Visibility.Visible;
     }
 
     public static string CloudText(CloudState s) => s switch
@@ -92,12 +126,13 @@ public abstract class FileVisual : Grid, IRenameTarget
     private void ApplyLabel()
     {
         int l = Item == null || Item.IsDrive ? 0 : LabelStore.Get(Item.FullPath);
-        if (l <= 0) { _label.Visibility = Visibility.Collapsed; return; }
-        _label.Background = new SolidColorBrush(LabelStore.Palette[l].Color);
-        _label.Visibility = Visibility.Visible;
+        if (l <= 0) { if (_labelB != null) _labelB.Visibility = Visibility.Collapsed; return; }
+        var bar = LabelBar;
+        bar.Background = new SolidColorBrush(LabelStore.Palette[l].Color);
+        bar.Visibility = Visibility.Visible;
     }
 
-    public void SetDropHighlight(bool on) => _drop.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+    public void SetDropHighlight(bool on) { if (on || _dropB != null) Drop.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
 
     private void OnSettingsChanged() { if (Item != null) Refresh(); }
 
@@ -171,9 +206,9 @@ public abstract class FileVisual : Grid, IRenameTarget
         if (_commit == null || _finishing) return;
         _finishing = true;
         var commit = _commit; var cancel = _cancel;
-        string text = Edit.Text;
+        string text = _edit!.Text;
         _commit = null; _cancel = null;
-        Edit.Visibility = Visibility.Collapsed;
+        _edit!.Visibility = Visibility.Collapsed;
         NameText.Visibility = Visibility.Visible;
         if (apply && Item != null && text != Item.Name) commit!(text);
         else cancel?.Invoke();
