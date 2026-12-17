@@ -1,0 +1,106 @@
+using System;
+using System.Windows;
+using System.Windows.Media;
+using Microsoft.Win32;
+using Quai.Core;
+
+namespace Quai.Views;
+
+/// <summary>Les couleurs d'une ambiance (valeurs exactes de Terminus : voir docs/DESIGN.md).</summary>
+public sealed record Palette(
+    string Name, bool Dark,
+    Color Bg, Color Panel, Color Raised, Color Hover, Color Line, Color LineStrong,
+    Color Text, Color Muted, Color Faint, Color Accent, Color OnAccent,
+    Color Danger, Color Warn, Color Ok, Color Thumb, Color Accent2);
+
+public static class Skin
+{
+    public static readonly FontFamily Font = new("Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft JhengHei UI, Malgun Gothic");
+    public static readonly FontFamily Icons = new("Segoe Fluent Icons, Segoe MDL2 Assets");
+
+    public static readonly Palette Snow = new("snow", false,
+        C("F6F6F9"), C("ECECF1"), C("FFFFFF"), C("E5E5EB"), C("E0E0E7"), C("C6C6CE"),
+        C("1D1D1F"), C("6C6C72"), C("9B9BA3"), C("0071E3"), C("FFFFFF"),
+        C("E5372E"), C("B38600"), C("248A3D"), C("FFFFFF"), C("0071E3"));
+
+    public static readonly Palette Midnight = new("midnight", true,
+        C("1C1C1E"), C("252527"), C("2C2C2E"), C("3A3A3C"), C("38383B"), C("545458"),
+        C("F5F5F7"), C("9A9AA1"), C("68686E"), C("0A84FF"), C("FFFFFF"),
+        C("FF453A"), C("FFD60A"), C("30D158"), C("636366"), C("0A84FF"));
+
+    public static readonly Palette ViceDay = new("vice-day", false,
+        C("F6F8FF"), C("ECF0FC"), C("FFFFFF"), C("E3E9FA"), C("DDE3F5"), C("C3CCE8"),
+        C("14193A"), C("566090"), C("8791BA"), C("395FCE"), C("FFFFFF"),
+        C("D92D20"), C("A66F00"), C("1F8A4C"), C("FFFFFF"), C("FF8395"));
+
+    public static readonly Palette ViceNight = new("vice-night", true,
+        C("0D1128"), C("141A3D"), C("1B2350"), C("28336B"), C("2A3466"), C("44509A"),
+        C("F6F7FF"), C("A9B2DC"), C("7882B5"), C("FF8395"), C("2A0A14"),
+        C("FF5A4F"), C("FFD60A"), C("34D399"), C("5B67B0"), C("5B84F0"));
+
+    public static Palette Current { get; private set; } = ViceNight;
+    public static bool Dark => Current.Dark;
+
+    private static Color C(string hex) => (Color)ColorConverter.ConvertFromString("#" + hex);
+    private static Color A(Color c, byte alpha) => Color.FromArgb(alpha, c.R, c.G, c.B);
+
+    private static SolidColorBrush Freeze(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
+    /// <summary>Vrai si Windows est en thème sombre pour les applications.</summary>
+    public static bool SystemIsDark()
+    {
+        try
+        {
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+            return k?.GetValue("AppsUseLightTheme") is int v && v == 0;
+        }
+        catch { return true; }
+    }
+
+    /// <summary>Animations autorisées ? Faux si Windows demande de les réduire. Toujours ≤ 150 ms.</summary>
+    public static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
+
+    public static void ApplyFromSettings()
+    {
+        var s = AppSettings.Current;
+        bool dark = s.Theme switch { "dark" => true, "light" => false, _ => SystemIsDark() };
+        Apply(dark, s.Palette);
+    }
+
+    public static void Apply(bool dark, string palette)
+    {
+        bool classic = palette == "classic";
+        var p = classic ? (dark ? Midnight : Snow) : (dark ? ViceNight : ViceDay);
+        Current = p;
+        var res = Application.Current.Resources;
+        void Set(string key, Color color)
+        {
+            res[key + "Brush"] = Freeze(color);
+            res[key + "Color"] = color;
+        }
+        Set("TBg", p.Bg); Set("TPanel", p.Panel); Set("TRaised", p.Raised); Set("THover", p.Hover);
+        Set("TLine", p.Line); Set("TLineStrong", p.LineStrong);
+        Set("TText", p.Text); Set("TMuted", p.Muted); Set("TFaint", p.Faint);
+        Set("TAccent", p.Accent); Set("TOnAccent", p.OnAccent);
+        Set("TDanger", p.Danger); Set("TWarn", p.Warn); Set("TOk", p.Ok);
+        Set("TThumb", p.Thumb); Set("TAccent2", p.Accent2);
+        var grad = new LinearGradientBrush(p.Accent, p.Accent2, 0);
+        grad.Freeze();
+        res["TAccentGradBrush"] = grad;
+        Set("TSelect", A(p.Accent, dark ? (byte)46 : (byte)26));
+        Set("TSection", A(p.Accent, dark ? (byte)26 : (byte)16));
+        Set("TOverlay", A(p.Text, dark ? (byte)14 : (byte)9));
+        Set("TWarnSoft", A(p.Warn, 46)); Set("TOkSoft", A(p.Ok, 40)); Set("TDangerSoft", A(p.Danger, 34));
+        Set("TSmoke", A(Colors.Black, dark ? (byte)160 : (byte)90));
+        Set("TSelection", A(p.Accent, 120));
+        res["TFont"] = Font;
+        res["TIcons"] = Icons;
+    }
+
+    public static Brush Brush(string key) => (Brush)Application.Current.Resources[key + "Brush"];
+}
