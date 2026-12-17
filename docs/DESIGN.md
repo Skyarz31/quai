@@ -185,7 +185,7 @@ Four choices, in Settings → Appearance:
 
 | Theme | Palette | Description |
 |---|---|---|
-| **Vice City** | Vice night (Terminus) | Light theme built on the two colors of the GTA VI logo: blue `#395FCE` (the left rail itself, white text, plus every active element) and pink `#FF8395` (selection, gradients), on a pale blue window with white cards. Flat, never neon, never dark navy. |
+| **Vice City** | Vice night (Terminus) | Light theme built on the two colors of the GTA VI logo: blue `#395FCE` (the left rail, a floating rounded card with white text, plus every active element: view switch thumb, nav glyphs) and pink `#FF8395` (selection, gradients), on a pale blue window with white cards. Flat, never neon, never dark navy. |
 | **System** | Dark or Light | Follows the Windows application theme live. |
 | **Light** | Snow | A very light neutral gray, blue accent `#0071E3`. No Vice City tint. |
 | **Dark** | Midnight | A true dark mode: neutral gray/black (`#1C1C1E`), blue accent `#0A84FF`. **Not** a darkened Vice City. |

@@ -34,7 +34,7 @@ public static class Skin
     public static readonly Palette ViceDay = new("vice-day", false,
         C("E4EBFF"), C("D3DEFC"), C("FFFFFF"), C("D9E3FF"), C("C3D1F5"), C("97ACE6"),
         C("101B45"), C("45558F"), C("7A89BA"), C("395FCE"), C("FFFFFF"),
-        C("C23A2E"), C("A86200"), C("1E8A6E"), C("FFFFFF"), C("FF8395"),
+        C("C23A2E"), C("A86200"), C("1E8A6E"), C("395FCE"), C("FF8395"),
         Select: Color.FromArgb(66, 0xFF, 0x83, 0x95));
 
     public static readonly Palette ViceNight = ViceDay;
@@ -136,9 +136,10 @@ public static class Skin
         res["TFont"] = Font;
         res["TIcons"] = Icons;
         bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
-        Set("TBandFg", vice ? A(Colors.White, 235) : p.Muted);
-        Set("TBandHoverBg", vice ? A(Colors.White, 64) : A(p.Accent, dark ? (byte)46 : (byte)26));
-        Set("TBandHoverFg", vice ? p.Accent : p.Accent);
+        Set("TBandFg", p.Muted);
+        Set("TBandHoverBg", A(p.Accent, dark ? (byte)46 : (byte)26));
+        Set("TBandHoverFg", p.Accent);
+        Set("TThumbFg", vice ? Colors.White : p.Text);
         Applied?.Invoke();
     }
 
@@ -148,28 +149,14 @@ public static class Skin
     /// <summary>Vice City puts the blue on the left rail itself (white text, pink selection): colors local to the rail, nothing global.</summary>
     public static bool BlueRail => Current.Name.StartsWith("vice", StringComparison.Ordinal);
 
-    /// <summary>The same colors as the current palette, to put back inside a part that is re-skinned (the white fields of the blue top band, menus).</summary>
-    public static ResourceDictionary NormalResources()
+    /// <summary>Colors of the fields inside the toolbar card: the window's tone, so they look inset in the white card.</summary>
+    public static ResourceDictionary FieldResources()
     {
         var p = Current;
         var d = new ResourceDictionary();
-        void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
-        Set("TText", p.Text); Set("TMuted", p.Muted); Set("TFaint", p.Faint); Set("TRaised", p.Raised); Set("THover", p.Hover);
-        Set("TOverlay", A(p.Text, p.Dark ? (byte)14 : (byte)9)); Set("TSelect", p.Select ?? A(p.Accent, p.Dark ? (byte)46 : (byte)26));
-        Set("TAccent", p.Accent); Set("TOnAccent", p.OnAccent); Set("TThumb", p.Thumb); Set("TLine", p.Line); Set("TLineStrong", p.LineStrong);
-        return d;
-    }
-
-    /// <summary>Colors local to the blue top band (tabs and toolbar): white glyphs and text on the blue, a white active tab, pink pressed state.</summary>
-    public static ResourceDictionary BandResources()
-    {
-        var p = Current;
-        var white = Colors.White;
-        var d = new ResourceDictionary();
-        void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
-        Set("TMuted", A(white, 235)); Set("TFaint", A(white, 180)); Set("TText", p.Accent); Set("TRaised", white);
-        Set("TOverlay", A(white, 56)); Set("THover", A(white, 56)); Set("TSelect", p.Accent2); Set("TAccent", p.Text);
-        Set("TThumb", white); Set("TLine", A(white, 90));
+        d["TRaisedBrush"] = Freeze(p.Bg); d["TRaisedColor"] = p.Bg;
+        d["TLineBrush"] = Freeze(Colors.Transparent); d["TLineColor"] = Colors.Transparent;
+        d["THoverBrush"] = Freeze(p.Hover); d["THoverColor"] = p.Hover;
         return d;
     }
 
