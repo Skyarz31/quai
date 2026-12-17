@@ -1,0 +1,338 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Quai.Core;
+using Quai.Services;
+
+namespace Quai.Views;
+
+/// <summary>Panneau qui garde toujours visible la fin du chemin : si tout ne tient pas, le début est rogné à gauche.</summary>
+public sealed class TailPanel : Panel
+{
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double w = 0, h = 0;
+        foreach (UIElement c in InternalChildren)
+        {
+            c.Measure(new Size(double.PositiveInfinity, availableSize.Height));
+            w += c.DesiredSize.Width; h = Math.Max(h, c.DesiredSize.Height);
+        }
+        return new Size(Math.Min(w, double.IsInfinity(availableSize.Width) ? w : availableSize.Width), h);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        double total = InternalChildren.Cast<UIElement>().Sum(c => c.DesiredSize.Width);
+        double x = Math.Min(0, finalSize.Width - total);
+        foreach (UIElement c in InternalChildren)
+        {
+            c.Arrange(new Rect(x, 0, c.DesiredSize.Width, finalSize.Height));
+            x += c.DesiredSize.Width;
+        }
+        return finalSize;
+    }
+}
+
+/// <summary>Fil d'Ariane cliquable ; un clic dans l'espace libre (ou Ctrl+L / Alt+D) permet de taper un chemin, avec autocomplétion.</summary>
+public sealed class Breadcrumb : Border
+{
+    private readonly TailPanel _segments = new() { ClipToBounds = true };
+    private readonly TextBox _edit = new() { Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinHeight = 0, Padding = new Thickness(10, 0, 10, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly Popup _popup = new() { AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.None };
+    private readonly ListBox _suggest = new() { MaxHeight = 280, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
+    private readonly DispatcherTimer _suggestTimer = new() { Interval = TimeSpan.FromMilliseconds(70) };
+    private string _path = "";
+    private bool _editing;
+    private int _suggestVersion;
+
+    public event Action<string>? PathSubmitted;
+    public string Path => _path;
+
+    public Breadcrumb()
+    {
+        Height = 34; CornerRadius = new CornerRadius(8); BorderThickness = new Thickness(1);
+        SetResourceReference(BackgroundProperty, "TRaisedBrush");
+        SetResourceReference(BorderBrushProperty, "TLineBrush");
+        Cursor = Cursors.IBeam;
+        var grid = new Grid { ClipToBounds = true };
+        grid.Children.Add(_segments);
+        grid.Children.Add(_edit);
+        Child = grid;
+        Background = Brushes.Transparent;
+        SetResourceReference(BackgroundProperty, "TRaisedBrush");
+
+        MouseLeftButtonDown += (_, e) => { if (!_editing && e.OriginalSource is not TextBlock && !IsOverSegment(e.OriginalSource)) { BeginEdit(); e.Handled = true; } };
+        _edit.PreviewKeyDown += OnEditKey;
+        _edit.LostKeyboardFocus += (_, e) => { if (!_popup.IsKeyboardFocusWithin && !_suggest.IsKeyboardFocusWithin) EndEdit(); };
+        _edit.TextChanged += (_, _) => { if (_editing) { _suggestTimer.Stop(); _suggestTimer.Start(); } };
+        _suggestTimer.Tick += async (_, _) => { _suggestTimer.Stop(); await UpdateSuggestionsAsync(); };
+
+        var pb = new Border { CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), Padding = new Thickness(0, 6, 0, 6), Margin = new Thickness(0, 4, 8, 8), Child = _suggest, MinWidth = 280 };
+        pb.SetResourceReference(Border.BackgroundProperty, "TRaisedBrush");
+        pb.SetResourceReference(Border.BorderBrushProperty, "TLineStrongBrush");
+        _popup.Child = pb;
+        _popup.PlacementTarget = this;
+        _suggest.ItemContainerStyle = SuggestStyle();
+        _suggest.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            if (_suggest.SelectedItem is string s) { Accept(s); }
+        };
+    }
+
+    private static Style SuggestStyle()
+    {
+        var st = new Style(typeof(ListBoxItem));
+        st.Setters.Add(new Setter(Control.PaddingProperty, new Thickness(14, 6, 14, 6)));
+        st.Setters.Add(new Setter(Control.ForegroundProperty, new DynamicResourceExtension("TTextBrush")));
+        var tpl = new ControlTemplate(typeof(ListBoxItem));
+        var bd = new FrameworkElementFactory(typeof(Border), "Bd");
+        bd.SetValue(Border.CornerRadiusProperty, new CornerRadius(6));
+        bd.SetValue(Border.MarginProperty, new Thickness(6, 0, 6, 0));
+        bd.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        bd.SetValue(Border.BackgroundProperty, Brushes.Transparent);
+        var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+        bd.AppendChild(cp);
+        tpl.VisualTree = bd;
+        var sel = new Trigger { Property = ListBoxItem.IsSelectedProperty, Value = true };
+        sel.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("TSelectBrush"), "Bd"));
+        tpl.Triggers.Add(sel);
+        var hot = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+        hot.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("TOverlayBrush"), "Bd"));
+        tpl.Triggers.Add(hot);
+        st.Setters.Add(new Setter(Control.TemplateProperty, tpl));
+        return st;
+    }
+
+    private bool IsOverSegment(object source)
+    {
+        var d = source as DependencyObject;
+        while (d != null && !ReferenceEquals(d, this))
+        {
+            if (d is FrameworkElement fe && fe.Tag is string tag && tag == "seg") return true;
+            d = d is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return false;
+    }
+
+    public void SetPath(string path)
+    {
+        _path = path;
+        if (_editing) EndEdit();
+        Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        _segments.Children.Clear();
+        _segments.Children.Add(MakeSegment("Ce PC", FolderReader.ThisPc, includeChevron: _path != FolderReader.ThisPc));
+        if (_path == FolderReader.ThisPc || _path.Length == 0) return;
+        string root = System.IO.Path.GetPathRoot(_path) ?? "";
+        var parts = new List<(string Label, string Full)>();
+        if (root.Length > 0) parts.Add((root.TrimEnd('\\'), root));
+        string rest = _path.Substring(root.Length);
+        string acc = root;
+        foreach (var p in rest.Split('\\', StringSplitOptions.RemoveEmptyEntries))
+        {
+            acc = System.IO.Path.Combine(acc, p);
+            parts.Add((p, acc));
+        }
+        for (int i = 0; i < parts.Count; i++)
+            _segments.Children.Add(MakeSegment(parts[i].Label, parts[i].Full, includeChevron: i < parts.Count - 1 || true));
+    }
+
+    private UIElement MakeSegment(string label, string full, bool includeChevron)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(7, 0, 7, 0) };
+        var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg" };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
+        text.Tag = "seg";
+        btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
+        btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
+        btn.MouseLeftButtonUp += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_editing) PathSubmitted?.Invoke(full); };
+        row.Children.Add(btn);
+        if (includeChevron && full != FolderReader.ThisPc || (full == FolderReader.ThisPc && includeChevron))
+        {
+            var chev = new Border { Width = 18, Height = 26, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg" };
+            var arrow = new System.Windows.Shapes.Path
+            {
+                Data = Geometry.Parse("M 0,0 L 4,4 L 0,8"), StrokeThickness = 1.6, Width = 5, Height = 9, Stretch = Stretch.Uniform,
+                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false,
+            };
+            arrow.SetResourceReference(Shape.StrokeProperty, "TFaintBrush");
+            chev.Child = arrow;
+            chev.MouseEnter += (_, _) => chev.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
+            chev.MouseLeave += (_, _) => chev.Background = Brushes.Transparent;
+            chev.MouseLeftButtonUp += (_, e) => { if (!_editing) ShowChildren(chev, full); e.Handled = true; };
+            row.Children.Add(chev);
+        }
+        return row;
+    }
+
+    private async void ShowChildren(FrameworkElement anchor, string full)
+    {
+        List<string> dirs;
+        if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
+        else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
+        if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = "(aucun sous-dossier)", IsEnabled = false });
+        foreach (var d in dirs)
+        {
+            string label = full == FolderReader.ThisPc ? d.TrimEnd('\\') : System.IO.Path.GetFileName(d);
+            var mi = new MenuItem { Header = label };
+            string target = d;
+            mi.Click += (_, _) => PathSubmitted?.Invoke(target);
+            menu.Items.Add(mi);
+        }
+        menu.IsOpen = true;
+    }
+
+    private static IEnumerable<string> SafeDirs(string dir)
+    {
+        try
+        {
+            var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = AppSettings.Current.ShowHidden ? 0 : FileAttributes.Hidden | FileAttributes.System };
+            var list = Directory.EnumerateDirectories(dir, "*", opt).ToList();
+            list.Sort((a, b) => Sorting.NaturalCompare(System.IO.Path.GetFileName(a), System.IO.Path.GetFileName(b)));
+            return list;
+        }
+        catch { return Array.Empty<string>(); }
+    }
+
+    // ----------------------------------------------------------------------------------------------
+    //  Saisie d'un chemin
+    // ----------------------------------------------------------------------------------------------
+
+    public void BeginEdit()
+    {
+        if (_editing) { _edit.Focus(); _edit.SelectAll(); return; }
+        _editing = true;
+        _segments.Visibility = Visibility.Collapsed;
+        _edit.Visibility = Visibility.Visible;
+        _edit.Text = _path == FolderReader.ThisPc ? "" : _path;
+        SetResourceReference(BorderBrushProperty, "TAccentBrush");
+        _edit.Focus();
+        Keyboard.Focus(_edit);
+        _edit.SelectAll();
+    }
+
+    private void EndEdit()
+    {
+        if (!_editing) return;
+        _editing = false;
+        _popup.IsOpen = false;
+        _edit.Visibility = Visibility.Collapsed;
+        _segments.Visibility = Visibility.Visible;
+        SetResourceReference(BorderBrushProperty, "TLineBrush");
+    }
+
+    public event Action? EditEnded;
+
+    private void OnEditKey(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape:
+                e.Handled = true; EndEdit(); EditEnded?.Invoke(); break;
+            case Key.Enter:
+                e.Handled = true; Submit(); break;
+            case Key.Down:
+                if (_popup.IsOpen && _suggest.Items.Count > 0)
+                {
+                    e.Handled = true;
+                    _suggest.SelectedIndex = Math.Min(_suggest.Items.Count - 1, _suggest.SelectedIndex + 1);
+                    _suggest.ScrollIntoView(_suggest.SelectedItem);
+                }
+                break;
+            case Key.Up:
+                if (_popup.IsOpen && _suggest.Items.Count > 0)
+                {
+                    e.Handled = true;
+                    _suggest.SelectedIndex = Math.Max(0, _suggest.SelectedIndex - 1);
+                    _suggest.ScrollIntoView(_suggest.SelectedItem);
+                }
+                break;
+            case Key.Tab:
+                if (_popup.IsOpen && _suggest.Items.Count > 0)
+                {
+                    e.Handled = true;
+                    Accept((string)(_suggest.SelectedItem ?? _suggest.Items[0]!));
+                }
+                break;
+        }
+    }
+
+    private void Accept(string path)
+    {
+        _edit.Text = path.EndsWith('\\') ? path : path + "\\";
+        _edit.CaretIndex = _edit.Text.Length;
+        _edit.Focus();
+        _suggestTimer.Stop(); _suggestTimer.Start();
+    }
+
+    private void Submit()
+    {
+        string text = Environment.ExpandEnvironmentVariables(_edit.Text.Trim().Trim('"'));
+        if (text.Length == 0 || text.Equals("ce pc", StringComparison.CurrentCultureIgnoreCase)) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
+        if (text.Length == 2 && text[1] == ':') text += "\\";
+        try { text = System.IO.Path.GetFullPath(text); } catch { }
+        if (Directory.Exists(text)) { EndEdit(); PathSubmitted?.Invoke(text); return; }
+        if (File.Exists(text))
+        {
+            EndEdit();
+            string? dir = System.IO.Path.GetDirectoryName(text);
+            if (dir != null) PathSubmitted?.Invoke(dir + "|" + System.IO.Path.GetFileName(text));
+            return;
+        }
+        // chemin introuvable : le champ devient rouge un instant, sans rien perdre de ce qui a été tapé
+        _edit.SetResourceReference(Control.ForegroundProperty, "TDangerBrush");
+        SetResourceReference(BorderBrushProperty, "TDangerBrush");
+        var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
+        t.Tick += (_, _) => { t.Stop(); _edit.SetResourceReference(Control.ForegroundProperty, "TTextBrush"); if (_editing) SetResourceReference(BorderBrushProperty, "TAccentBrush"); };
+        t.Start();
+    }
+
+    private async Task UpdateSuggestionsAsync()
+    {
+        if (!_editing) return;
+        string text = _edit.Text;
+        int version = ++_suggestVersion;
+        string expanded = Environment.ExpandEnvironmentVariables(text);
+        string dir, prefix;
+        int slash = expanded.LastIndexOf('\\');
+        if (slash < 0) { _popup.IsOpen = false; return; }
+        dir = expanded.Substring(0, slash + 1);
+        prefix = expanded.Substring(slash + 1);
+        var results = await Task.Run(() =>
+        {
+            try
+            {
+                if (!Directory.Exists(dir)) return new List<string>();
+                return SafeDirs(dir)
+                    .Where(d => System.IO.Path.GetFileName(d).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    .Take(8).ToList();
+            }
+            catch { return new List<string>(); }
+        });
+        if (version != _suggestVersion || !_editing) return;
+        if (results.Count == 0 || (results.Count == 1 && string.Equals(results[0].TrimEnd('\\'), expanded.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)))
+        {
+            _popup.IsOpen = false;
+            return;
+        }
+        _suggest.ItemsSource = results;
+        _suggest.SelectedIndex = -1;
+        _popup.Width = Math.Max(280, ActualWidth);
+        _popup.IsOpen = true;
+    }
+}
