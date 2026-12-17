@@ -62,6 +62,7 @@ internal static class NativeMethods
 
     public const uint COPY_FILE_FAIL_IF_EXISTS = 0x1;
     public const uint COPY_FILE_ALLOW_DECRYPTED_DESTINATION = 0x8;
+    public const uint COPY_FILE_NO_BUFFERING = 0x1000;
     public const uint PROGRESS_CONTINUE = 0;
     public const uint PROGRESS_CANCEL = 1;
 
