@@ -175,3 +175,17 @@ Tous **(dérivé)**. On n'ajoute aucune couleur, aucun rayon ni aucune ombre en 
 3. Les couleurs de WPF-UI sont **surchargées une par une** pour que tous ses contrôles suivent la palette (voir `Skin.Apply` dans Terminus, 150 lignes : fonds, filets, textes, états, formes). Quai reprend le même mécanisme.
 4. Survol de liste = voile ; survol de menu = fond Accent plein ; survol destructeur = `TDangerSoft` + texte Danger.
 5. Rien d'autre que du texte, des icônes Fluent et des filets : pas d'ombres lourdes, pas de dégradés hors logo et jauges.
+
+
+## Thèmes de Quai (v0.2)
+
+Quatre choix, dans Réglages → Apparence :
+
+| Thème | Palette | Description |
+|---|---|---|
+| **Vice City** | Vice nuit (Terminus) | Nuit bleu-violet, accent rose `#FF8395`. C'est l'identité de Terminus. |
+| **Système** | Sombre ou Clair | Suit le thème d'applications de Windows en direct. |
+| **Clair** | Neige | Gris très clair neutre, accent bleu `#0071E3`. Aucune teinte Vice City. |
+| **Sombre** | Minuit | Un vrai mode sombre : gris/noir neutres (`#1C1C1E`), accent bleu `#0A84FF`. **Pas** un Vice City assombri. |
+
+La palette « Vice jour » de Terminus n'est plus proposée (remplacée par Clair).
