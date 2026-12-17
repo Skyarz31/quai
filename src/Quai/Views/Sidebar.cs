@@ -61,9 +61,14 @@ public sealed class Sidebar : Grid
         _list.PreviewMouseLeftButtonUp += OnClick;
         _list.PreviewMouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle && NodeAt(e) is { Kind: NavKind.Folder } n) { OpenInNewTabRequested?.Invoke(n.Path); e.Handled = true; } };
         _list.PreviewMouseRightButtonUp += OnRightClick;
+        _list.PreviewMouseLeftButtonDown += OnDragPress;
+        _list.PreviewMouseMove += OnDragMove;
         _list.DragOver += OnDragOver;
+        _list.DragLeave += (_, _) => _dropLine.Visibility = Visibility.Collapsed;
         _list.Drop += OnDrop;
         Children.Add(_list);
+        _dropLine.SetResourceReference(Border.BackgroundProperty, "TAccentBrush");
+        Children.Add(_dropLine);
         Build();
         AppSettings.Changed += () => { };
         NavRow.ChevronClicked += OnChevron;
@@ -170,7 +175,7 @@ public sealed class Sidebar : Grid
     internal IEnumerable<string> NodeNames() => _nodes.Where(n => n.Section != "drives" || n.Kind == NavKind.Header).Select(n => n.Name);
     internal void HidePlaceForTest(string id) => SetPlaceShown(id, false);
     internal void ShowPlaceForTest(string id) => SetPlaceShown(id, true);
-    internal void MovePlaceForTest(string id, int delta) => MovePlace(id, delta);
+    internal void MovePlaceForTest(string id, string beforeId) => MovePlaceTo(id, beforeId, false);
 
     public void ReloadFavorites()
     {
@@ -291,18 +296,10 @@ public sealed class Sidebar : Grid
             menu.Items.Add(props);
         }
         menu.Items.Add(new Separator());
-        if (n.IsFavorite)
+        if (!n.IsFavorite && n.Id.Length > 0)
         {
-            var up = new MenuItem { Header = Tr("Move up") }; up.Click += (_, _) => MoveFavorite(n.Path, -1);
-            var down = new MenuItem { Header = Tr("Move down") }; down.Click += (_, _) => MoveFavorite(n.Path, 1);
-            menu.Items.Add(up); menu.Items.Add(down);
-        }
-        else if (n.Id.Length > 0)
-        {
-            var up = new MenuItem { Header = Tr("Move up") }; up.Click += (_, _) => MovePlace(n.Id, -1);
-            var down = new MenuItem { Header = Tr("Move down") }; down.Click += (_, _) => MovePlace(n.Id, 1);
             var hide = new MenuItem { Header = Tr("Remove from sidebar") }; hide.Click += (_, _) => SetPlaceShown(n.Id, false);
-            menu.Items.Add(up); menu.Items.Add(down); menu.Items.Add(hide);
+            menu.Items.Add(hide);
         }
         menu.Items.Add(ShowMenu());
         menu.IsOpen = true;
@@ -332,27 +329,89 @@ public sealed class Sidebar : Grid
         ReloadFavorites();
     }
 
-    private void MovePlace(string id, int delta)
+    // ---------- Reordering by drag and drop (hold a place or a favorite and drop it where you want) ----------
+    private const string DragFormat = "Quai.SidebarItem";
+    private NavNode? _dragNode;
+    private Point _dragFrom;
+    private readonly Border _dropLine = new() { Height = 2, CornerRadius = new CornerRadius(1), IsHitTestVisible = false, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 0, 14, 0) };
+
+    private static bool Reorderable(NavNode? n) => n is { Kind: NavKind.Folder } && (n.IsFavorite || n.Id.Length > 0);
+
+    private void OnDragPress(object sender, MouseButtonEventArgs e)
+    {
+        _dragNode = e.OriginalSource is FrameworkElement { Tag: "chev" } ? null : NodeAt(e);
+        if (!Reorderable(_dragNode)) _dragNode = null;
+        _dragFrom = e.GetPosition(_list);
+    }
+
+    private void OnDragMove(object sender, MouseEventArgs e)
+    {
+        if (_dragNode == null || e.LeftButton != MouseButtonState.Pressed) { _dragNode = null; return; }
+        var p = e.GetPosition(_list);
+        if (Math.Abs(p.X - _dragFrom.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - _dragFrom.Y) < SystemParameters.MinimumVerticalDragDistance) return;
+        var n = _dragNode; _dragNode = null;
+        var data = new DataObject(DragFormat, n.IsFavorite ? "fav:" + n.Path : "place:" + n.Id);
+        try { DragDrop.DoDragDrop(_list, data, DragDropEffects.Move); }
+        finally { _dropLine.Visibility = Visibility.Collapsed; }
+    }
+
+    /// <summary>The drop position under the pointer: the item and whether the drop goes after it (lower half).</summary>
+    private (NavNode? Target, bool After, double Y) DropSpot(DragEventArgs e)
+    {
+        var c = ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) as ListBoxItem;
+        if (c == null) return (null, false, 0);
+        var pos = e.GetPosition(c);
+        bool after = pos.Y > c.ActualHeight / 2;
+        double y = c.TranslatePoint(new Point(0, after ? c.ActualHeight : 0), this).Y;
+        return (c.DataContext as NavNode, after, y);
+    }
+
+    private bool TryReorderDrag(DragEventArgs e, bool drop)
+    {
+        if (!e.Data.GetDataPresent(DragFormat)) return false;
+        e.Handled = true;
+        e.Effects = DragDropEffects.None;
+        _dropLine.Visibility = Visibility.Collapsed;
+        string src = (string)e.Data.GetData(DragFormat);
+        var (target, after, y) = DropSpot(e);
+        if (!Reorderable(target)) return true;
+        bool srcFav = src.StartsWith("fav:", StringComparison.Ordinal);
+        if (srcFav != target!.IsFavorite) return true;       // a favorite stays among favorites, a place among places
+        string key = src.Substring(src.IndexOf(':') + 1);
+        string targetKey = srcFav ? target.Path : target.Id;
+        if (string.Equals(key, targetKey, StringComparison.OrdinalIgnoreCase)) return true;
+        e.Effects = DragDropEffects.Move;
+        if (!drop)
+        {
+            _dropLine.Margin = new Thickness(14, Math.Max(0, y - 1), 14, 0);
+            _dropLine.Visibility = Visibility.Visible;
+            return true;
+        }
+        if (srcFav) MoveFavoriteTo(key, targetKey, after); else MovePlaceTo(key, targetKey, after);
+        return true;
+    }
+
+    private void MovePlaceTo(string id, string targetId, bool after)
     {
         var ids = OrderedPlaces().Select(p => p.Id).ToList();
-        int i = ids.IndexOf(id), j = i + delta;
-        if (i < 0 || j < 0 || j >= ids.Count) return;
-        // skip the hidden neighbours: moving by one visible step
-        var hidden = AppSettings.Current.SidebarHidden;
-        while (j >= 0 && j < ids.Count && hidden.Contains(ids[j])) j += delta;
-        if (j < 0 || j >= ids.Count) return;
-        (ids[i], ids[j]) = (ids[j], ids[i]);
+        if (!ids.Remove(id)) return;
+        int t = ids.IndexOf(targetId);
+        if (t < 0) return;
+        ids.Insert(after ? t + 1 : t, id);
         AppSettings.Current.SidebarOrder = ids;
         AppSettings.Notify(raise: false);
         ReloadFavorites();
     }
 
-    private void MoveFavorite(string path, int delta)
+    private void MoveFavoriteTo(string path, string targetPath, bool after)
     {
         var fav = AppSettings.Current.Favorites;
-        int i = fav.FindIndex(f => string.Equals(Trim(f), Trim(path), StringComparison.OrdinalIgnoreCase)), j = i + delta;
-        if (i < 0 || j < 0 || j >= fav.Count) return;
-        (fav[i], fav[j]) = (fav[j], fav[i]);
+        int i = fav.FindIndex(f => string.Equals(Trim(f), Trim(path), StringComparison.OrdinalIgnoreCase));
+        if (i < 0) return;
+        string item = fav[i]; fav.RemoveAt(i);
+        int t = fav.FindIndex(f => string.Equals(Trim(f), Trim(targetPath), StringComparison.OrdinalIgnoreCase));
+        if (t < 0) { fav.Insert(i, item); return; }
+        fav.Insert(after ? t + 1 : t, item);
         AppSettings.Notify(raise: false);
         ReloadFavorites();
     }
@@ -382,6 +441,7 @@ public sealed class Sidebar : Grid
 
     private void OnDragOver(object sender, DragEventArgs e)
     {
+        if (TryReorderDrag(e, drop: false)) return;
         e.Handled = true;
         e.Effects = DragDropEffects.None;
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
@@ -398,6 +458,7 @@ public sealed class Sidebar : Grid
 
     private void OnDrop(object sender, DragEventArgs e)
     {
+        if (TryReorderDrag(e, drop: true)) return;
         e.Handled = true;
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         var paths = (string[])e.Data.GetData(DataFormats.FileDrop);

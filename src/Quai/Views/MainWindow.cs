@@ -112,11 +112,8 @@ public sealed partial class MainWindow : Window
         railGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
-        var pill = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8) };
-        pill.SetResourceReference(Border.BackgroundProperty, "TAccentGradBrush");
-        var q = new TextBlock { Text = "Q", FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        q.SetResourceReference(TextBlock.ForegroundProperty, "TOnAccentBrush");
-        pill.Child = q;
+        var pill = new Image { Width = 32, Height = 32, Source = AppIcon.Image };
+        RenderOptions.SetBitmapScalingMode(pill, BitmapScalingMode.HighQuality);
         var name = new TextBlock { Text = "Quai", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         brand.Children.Add(pill); brand.Children.Add(name);
         railGrid.Children.Add(brand);
