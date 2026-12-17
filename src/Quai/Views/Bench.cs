@@ -179,7 +179,7 @@ internal static class Bench
             string first = Dump();
             sb.HidePlaceForTest("videos"); sb.HidePlaceForTest("pictures");
             string hidden = Dump();
-            sb.MovePlaceForTest("music", -1);
+            sb.MovePlaceForTest("music", "documents");
             string moved = Dump();
             sb.ShowPlaceForTest("videos");
             _clickReport += "\nsidebar_default: " + first + "\nsidebar_hidden_videos_pictures: " + hidden + "\nsidebar_music_up: " + moved + "\nsidebar_videos_back: " + Dump();

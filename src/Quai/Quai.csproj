@@ -12,7 +12,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.3.14</Version>
+    <ApplicationIcon>Resources\quai.ico</ApplicationIcon>
+    <Version>0.3.15</Version>
     <Product>Quai</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
@@ -26,6 +27,11 @@
     <!-- WPF's stylus/touch stack (WISP) adds a small delay to every mouse click on some PCs (touch screens, pens, drawing tablets):
          Quai is driven by mouse and keyboard, so it is switched off. Touch still moves the pointer and clicks through Windows. -->
     <RuntimeHostConfigurationOption Include="Switch.System.Windows.Input.Stylus.DisableStylusAndTouchSupport" Value="true" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Resource Include="Resources\quai.png" />
+    <Resource Include="Resources\quai.ico" />
   </ItemGroup>
 
   <ItemGroup>
