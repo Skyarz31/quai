@@ -1,6 +1,8 @@
 using System;
 using System.IO;
+using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using Quai.Core;
@@ -138,6 +140,115 @@ public sealed partial class MainWindow
         if (AppSettings.Current.ShowPreview && _previewPane != null) _previewPane.Show(_view.Selected, _view.Path);
     }
 
+    // ---------- Lancement depuis l'extérieur (dossier par défaut, 2e lancement) ----------
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
+
+    /// <summary>Reçoit un chemin d'un autre lancement de Quai : ouvre le dossier dans un nouvel onglet et ramène la fenêtre devant.</summary>
+    public void OpenFromOutside(string spec)
+    {
+        string d = spec.Contains('|') ? spec.Substring(0, spec.IndexOf('|')) : spec;
+        d = d.Trim('"');
+        if (d.Length > 0)
+        {
+            if (Directory.Exists(d)) { OpenInNewTab(d); string? sel = spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null; if (sel != null) _view.SelectByName(sel); }
+            else Toast.Show("Dossier introuvable : " + d, true);
+        }
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        SetForegroundWindow(Handle);
+    }
+
+    // ---------- Recherche ----------
+    private SearchOverlay? _search;
+
+    private void ShowSearch(string initial = "")
+    {
+        _search ??= new SearchOverlay(() => _view.Path, OpenSearchHit, () => _view.FocusList());
+        if (!_overlayRoot!.Children.Contains(_search)) _overlayRoot.Children.Add(_search);
+        _search.Open(initial);
+    }
+
+    private void OpenSearchHit(Quai.Services.SearchHit h, bool openIt)
+    {
+        string full = Path.Combine(h.Dir, h.Name);
+        if (openIt) { if (h.IsDir) Navigate(full); else { string? err = FileLauncher.Open(full); if (err != null) Toast.Show(err, true); } return; }
+        if (h.IsDir) Navigate(full); else Navigate(h.Dir + "|" + h.Name);
+    }
+
+    // ---------- Étiquettes de couleur ----------
+    private void SetLabel(int label)
+    {
+        var t = Targets();
+        if (t.Count == 0) return;
+        LabelStore.Set(t.Select(i => i.FullPath), label);
+    }
+
+    // ---------- Taille des dossiers ----------
+    private readonly Dictionary<FolderView, System.Threading.CancellationTokenSource> _sizeJobs = new();
+
+    /// <summary>Calcule en arrière-plan la taille des dossiers affichés (2 à la fois) et met à jour leur ligne au fur et à mesure.</summary>
+    private void StartFolderSizes(FolderView v, IEnumerable<FileItem>? only = null)
+    {
+        if (_sizeJobs.TryGetValue(v, out var old)) old.Cancel();
+        var cts = new System.Threading.CancellationTokenSource();
+        _sizeJobs[v] = cts;
+        var dirs = (only ?? v.AllShown).Where(i => i.IsDir && !i.IsDrive).Take(400).ToList();
+        if (dirs.Count == 0) return;
+        var gate = new System.Threading.SemaphoreSlim(2);
+        foreach (var d in dirs)
+        {
+            _ = Task.Run(async () =>
+            {
+                await gate.WaitAsync(cts.Token).ConfigureAwait(false);
+                try
+                {
+                    long size = FolderSizes.Compute(d.FullPath, cts.Token);
+                    await Dispatcher.InvokeAsync(() => { if (!cts.IsCancellationRequested) { d.FolderSize = size; d.Touch(); } });
+                }
+                catch (OperationCanceledException) { }
+                catch { }
+                finally { gate.Release(); }
+            });
+        }
+    }
+
+    private async void ComputeSizeOfSelection()
+    {
+        var dirs = Targets().Where(i => i.IsDir).ToList();
+        if (dirs.Count == 0) { Toast.Show("Sélectionnez un dossier."); return; }
+        StartFolderSizes(_view, dirs);
+        if (dirs.Count == 1)
+        {
+            try
+            {
+                long s = await FolderSizes.ComputeAsync(dirs[0].FullPath, default);
+                Toast.Show($"« {dirs[0].Name} » : {Format.Size(s)}");
+            }
+            catch { }
+        }
+    }
+
+    private bool _sizesOn;
+
+    private void ToggleFolderSizes()
+    {
+        AppSettings.Current.FolderSizes = !AppSettings.Current.FolderSizes;
+        AppSettings.Notify();
+    }
+
+    private void ApplyFolderSizesSetting()
+    {
+        bool on = AppSettings.Current.FolderSizes;
+        if (on == _sizesOn) return;
+        _sizesOn = on;
+        if (on) { StartFolderSizes(_viewL); if (_dual) StartFolderSizes(_viewR); }
+        else
+        {
+            foreach (var cts in _sizeJobs.Values) cts.Cancel();
+            foreach (var v in new[] { _viewL, _viewR }) foreach (var it in v.AllShown) if (it.FolderSize >= 0) { it.FolderSize = -1; it.Touch(); }
+        }
+    }
+
     // ---------- ZIP ----------
     public async void ZipSelection()
     {
@@ -214,6 +325,12 @@ public sealed partial class MainWindow
                 case "run": ShowRun(); break;
                 case "settings": SettingsDialog.Show(this); break;
                 case "dual": ToggleDualPane(); break;
+                case "sizes":
+                    LabelStore.Set(new[] { Path.Combine(_view.Path, "src"), Path.Combine(_view.Path, "docs") }, 5);
+                    LabelStore.Set(new[] { Path.Combine(_view.Path, "README.md") }, 1);
+                    AppSettings.Current.FolderSizes = true; AppSettings.Notify();
+                    break;
+                case "search": ShowSearch("bulk"); break;
                 case "both":
                     ToggleDualPane(); TogglePreview();
                     _viewL.SelectByName("README.md");
@@ -227,6 +344,11 @@ public sealed partial class MainWindow
         c("Annuler : " + (_undo.UndoText ?? "rien"), "Fichiers", "Ctrl+Z", UndoLast, "\uE7A7", _undo.CanUndo);
         c("Rétablir : " + (_undo.RedoText ?? "rien"), "Fichiers", "Ctrl+Y", RedoLast, "\uE7A6", _undo.CanRedo);
         c("Renommer en masse", "Fichiers", "F2 (plusieurs éléments)", BulkRenameSelection, "\uE8AC", _view.SelectedCount > 1);
+        c("Rechercher dans les sous-dossiers", "Recherche", "Ctrl+E", () => ShowSearch(), "\uE721", true);
+        c("Afficher/masquer la taille des dossiers", "Affichage", "", ToggleFolderSizes, "\uE9D9", true);
+        c("Calculer la taille du dossier sélectionné", "Fichiers", "", ComputeSizeOfSelection, "\uE9D9", _view.SelectedCount > 0);
+        for (int li = 1; li < LabelStore.Palette.Length; li++) { int lv = li; c("Étiquette : " + LabelStore.Palette[li].Name, "Fichiers", "", () => SetLabel(lv), "\uE7C1", _view.SelectedCount > 0); }
+        c("Retirer l'étiquette", "Fichiers", "", () => SetLabel(0), "\uE7C1", _view.SelectedCount > 0);
         c("Double volet (afficher/masquer)", "Affichage", "F3", ToggleDualPane, "\uE89F", true);
         c("Aperçu et détails (afficher/masquer)", "Affichage", "Alt+P", TogglePreview, "\uE8A1", true);
         c("Copier vers l'autre volet", "Double volet", "F5", () => TransferToOtherPane(false), "\uE8C8", _dual && _view.SelectedCount > 0);

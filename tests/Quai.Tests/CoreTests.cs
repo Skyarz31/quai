@@ -588,3 +588,200 @@ public class UndoTests
         Assert.True(Directory.Exists(t.Combine(name)));
     }
 }
+
+public class SearchIndexTests
+{
+    [Theory]
+    [InlineData("rapport.pdf", "*.pdf", true)]
+    [InlineData("rapport.pdf", "rap*", true)]
+    [InlineData("rapport.pdf", "r?pport*", true)]
+    [InlineData("rapport.pdf", "*.doc", false)]
+    [InlineData("a", "a*", true)]
+    [InlineData("", "*", true)]
+    public void Glob_matches(string text, string pattern, bool expected) => Assert.Equal(expected, SearchIndex.Glob(text, pattern));
+
+    [Fact]
+    public async Task Builds_searches_case_insensitively_and_returns_directories()
+    {
+        using var t = new TempDir();
+        t.Write("docs/Rapport Final.PDF"); t.Write("docs/notes.txt"); t.Write("docs/deep/er/rapport-2.txt"); t.Write("root.txt");
+        Directory.CreateDirectory(t.Combine("Rapports"));
+        var idx = new SearchIndex(t.Path);
+        await idx.BuildAsync(default);
+        Assert.True(idx.Complete);
+        var hits = idx.Search("rapport", 50, default);
+        Assert.Equal(3, hits.Count);
+        Assert.Contains(hits, h => h.Name == "Rapports" && h.IsDir);
+        Assert.Contains(hits, h => h.Name == "Rapport Final.PDF" && h.Dir == t.Combine("docs") && h.Size > 0);
+        Assert.Contains(hits, h => h.Name == "rapport-2.txt" && h.Dir == t.Combine("docs", "deep", "er"));
+        Assert.Single(idx.Search("root", 10, default));
+        Assert.Single(idx.Search("*.pdf", 10, default));
+        Assert.Single(idx.Search("rapport final", 10, default));     // plusieurs mots : tous requis
+        Assert.Empty(idx.Search("introuvable", 10, default));
+    }
+
+    [Fact]
+    public async Task Does_not_follow_junctions_in_a_loop()
+    {
+        using var t = new TempDir();
+        t.Write("a/f.txt");
+        try { Directory.CreateSymbolicLink(t.Combine("a", "loop"), t.Path); } catch { return; } // pas de droit de lien symbolique : rien à vérifier
+        var idx = new SearchIndex(t.Path);
+        await idx.BuildAsync(default);
+        Assert.Single(idx.Search("f.txt", 10, default));
+    }
+
+    [Fact]
+    public async Task Search_100k_entries_is_fast()
+    {
+        using var t = new TempDir();
+        for (int d = 0; d < 20; d++)
+        {
+            string dir = t.Combine("d" + d);
+            Directory.CreateDirectory(dir);
+            for (int i = 0; i < 2500; i++) File.WriteAllBytes(Path.Combine(dir, $"file-{d}-{i}.dat"), Array.Empty<byte>());
+        }
+        var idx = new SearchIndex(t.Path);
+        await idx.BuildAsync(default);
+        Assert.True(idx.Count >= 50_000);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        var hits = idx.Search("file-7-12", 300, default);
+        sw.Stop();
+        Assert.NotEmpty(hits);
+        Assert.True(sw.ElapsedMilliseconds < 200, $"{sw.ElapsedMilliseconds} ms");
+    }
+}
+
+public class LabelStoreTests
+{
+    [Fact]
+    public void Set_get_move_and_persist()
+    {
+        string file = Path.Combine(Path.GetTempPath(), "quai-labels-" + Guid.NewGuid().ToString("N") + ".json");
+        LabelStore.OverridePath = file; LabelStore.Reset();
+        try
+        {
+            LabelStore.Set(new[] { @"C:\a\x.txt", @"C:\a\sub\y.txt" }, 3);
+            Assert.Equal(3, LabelStore.Get(@"c:\A\X.TXT"));
+            LabelStore.Move(@"C:\a", @"C:\b");
+            Assert.Equal(0, LabelStore.Get(@"C:\a\x.txt"));
+            Assert.Equal(3, LabelStore.Get(@"C:\b\sub\y.txt"));
+            LabelStore.Reset();                       // relecture depuis le disque
+            Assert.Equal(3, LabelStore.Get(@"C:\b\x.txt"));
+            LabelStore.Set(new[] { @"C:\b\x.txt" }, 0);
+            Assert.Equal(0, LabelStore.Get(@"C:\b\x.txt"));
+            LabelStore.Set(new[] { @"C:\b\x.txt" }, 99);
+            Assert.Equal(LabelStore.Palette.Length - 1, LabelStore.Get(@"C:\b\x.txt"));
+        }
+        finally { LabelStore.OverridePath = null; LabelStore.Reset(); try { File.Delete(file); } catch { } }
+    }
+}
+
+public class FolderSizeTests
+{
+    [Fact]
+    public void Sums_files_recursively_and_uses_cache()
+    {
+        using var t = new TempDir();
+        t.Write("a.txt", new string('x', 100)); t.Write("s/b.txt", new string('y', 50)); t.Write("s/t/c.txt", new string('z', 25));
+        FolderSizes.Invalidate();
+        Assert.Equal(175, FolderSizes.Compute(t.Path, default));
+        File.WriteAllText(t.Combine("a.txt"), new string('x', 1000));
+        Assert.Equal(175, FolderSizes.Compute(t.Path, default));       // en cache
+        FolderSizes.Invalidate();
+        Assert.Equal(1075, FolderSizes.Compute(t.Path, default));
+    }
+
+    [Fact]
+    public void Cancellation_is_honoured()
+    {
+        using var t = new TempDir();
+        for (int i = 0; i < 3000; i++) File.WriteAllText(t.Combine($"f{i}.txt"), "x");
+        FolderSizes.Invalidate();
+        var cts = new System.Threading.CancellationTokenSource(); cts.Cancel();
+        Assert.Throws<OperationCanceledException>(() => FolderSizes.Compute(t.Path, cts.Token));
+    }
+}
+
+public class DefaultHandlerTests : IDisposable
+{
+    private readonly string _root = @"Software\QuaiTest-" + Guid.NewGuid().ToString("N");
+    private DefaultHandler H() => new(_root + @"\Classes", _root + @"\Backup");
+    public void Dispose() { try { Microsoft.Win32.Registry.CurrentUser.DeleteSubKeyTree(_root, false); } catch { } }
+
+    private string? Default(string target)
+    {
+        using var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(_root + @"\Classes\" + target + @"\shell");
+        return k?.GetValue(null) as string;
+    }
+
+    [Fact]
+    public void Enable_then_disable_restores_the_previous_default_verb()
+    {
+        foreach (var t in new[] { "Directory", "Drive" })
+            using (var k = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(_root + @"\Classes\" + t + @"\shell")) k.SetValue(null, "OriginalVerb");
+        var h = H();
+        Assert.False(h.IsEnabled());
+        Assert.True(h.Enable(@"C:\Program Files\Quai\Quai.exe"));
+        Assert.True(h.IsEnabled());
+        Assert.Equal("\"C:\\Program Files\\Quai\\Quai.exe\" \"%1\"", h.RegisteredCommand());
+        Assert.Equal("Quai", Default("Directory"));
+        Assert.True(h.Enable(@"C:\Other\Quai.exe"));            // idempotent, ne perd pas la sauvegarde d'origine
+        Assert.True(h.Disable());
+        Assert.False(h.IsEnabled());
+        Assert.Equal("OriginalVerb", Default("Directory"));
+        Assert.Equal("OriginalVerb", Default("Drive"));
+        using var q = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(_root + @"\Classes\Directory\shell\Quai");
+        Assert.Null(q);
+        using var bk = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(_root + @"\Backup");
+        Assert.Null(bk);
+    }
+
+    [Fact]
+    public void Disable_without_previous_value_leaves_nothing_behind()
+    {
+        var h = H();
+        Assert.True(h.Enable(@"C:\Quai.exe"));
+        Assert.True(h.Disable());
+        Assert.Null(Default("Directory"));
+        using var shell = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(_root + @"\Classes\Directory\shell");
+        Assert.Null(shell);
+    }
+
+    [Fact]
+    public void Disable_does_not_overwrite_a_default_changed_by_someone_else()
+    {
+        var h = H();
+        h.Enable(@"C:\Quai.exe");
+        using (var k = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(_root + @"\Classes\Directory\shell", true)!) k.SetValue(null, "SomeoneElse");
+        h.Disable();
+        Assert.Equal("SomeoneElse", Default("Directory"));
+    }
+}
+
+public class SingleInstanceTests
+{
+    [Fact]
+    public async Task Second_launch_sends_its_path_to_the_first()
+    {
+        SingleInstance.Id = "QuaiTest." + Guid.NewGuid().ToString("N");
+        var got = new TaskCompletionSource<string>();
+        Assert.True(SingleInstance.TryBecomeFirst(null));
+        SingleInstance.Listen(p => got.TrySetResult(p));
+        await Task.Delay(300);
+        Assert.False(SingleInstance.TryBecomeFirst(@"C:\Users\test dossier|fichier.txt"));
+        Assert.Equal(@"C:\Users\test dossier|fichier.txt", await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+    }
+}
+
+public class StartPathTests
+{
+    [Theory]
+    [InlineData(new[] { @"C:\dossier" }, @"C:\dossier")]
+    [InlineData(new[] { "--secondary", "--theme", "dark", @"C:\x" }, @"C:\x")]
+    [InlineData(new[] { "/e,", @"C:\a" }, @"C:\a")]
+    [InlineData(new[] { @"/select,C:\a\b.txt" }, @"C:\a|b.txt")]
+    [InlineData(new[] { "/select,", @"C:\a\b.txt" }, @"C:\a|b.txt")]
+    [InlineData(new[] { "--startup" }, null)]
+    public void Parses_explorer_style_arguments(string[] args, string? expected) => Assert.Equal(expected, Quai.App.ParseStartPath(args));
+}

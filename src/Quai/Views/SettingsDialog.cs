@@ -26,6 +26,7 @@ public static class SettingsDialog
 
         root.Children.Add(Section("Fichiers"));
         root.Children.Add(Row("Afficher les fichiers cachés", Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); })));
+        root.Children.Add(Row("Calculer la taille des dossiers", Switch(s.FolderSizes, on => { s.FolderSizes = on; AppSettings.Notify(); })));
         root.Children.Add(Row("Afficher les extensions", Switch(s.ShowExtensions, on => { s.ShowExtensions = on; AppSettings.Notify(); })));
 
         root.Children.Add(Section("Windows"));
@@ -35,6 +36,17 @@ public static class SettingsDialog
         });
         root.Children.Add(Row("Lancer Quai au démarrage de Windows", startup));
         root.Children.Add(Note("Désactivé par défaut. Quand il est activé, Quai ajoute une seule entrée dans votre session (HKCU\\…\\Run), sans droits administrateur ; désactivez-le ici pour la retirer."));
+
+        var dh = new Quai.Services.DefaultHandler();
+        var defaultFolders = Switch(dh.IsEnabled(), on =>
+        {
+            string? exe = Environment.ProcessPath;
+            bool ok = exe != null && (on ? dh.Enable(exe) : dh.Disable());
+            if (!ok) Toast.Show("Impossible de modifier l'association des dossiers.", true);
+            else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
+        });
+        root.Children.Add(Row("Ouvrir les dossiers avec Quai", defaultFolders));
+        root.Children.Add(Note("Désactivé par défaut. Quand il est activé, Quai devient l'action par défaut des dossiers et des lecteurs pour les programmes qui les ouvrent (clés HKCU\\Software\\Classes\\Directory et Drive, sans droits administrateur). Désactivez-le ici pour tout remettre exactement comme avant. Win+E, le bureau et la barre des tâches restent à l'Explorateur de Windows."));
 
         root.Children.Add(Section("À propos"));
         root.Children.Add(Note($"Quai {typeof(App).Assembly.GetName().Version?.ToString(3)} · aucune télémétrie, aucun compte.\nRéglages : {AppSettings.FilePath}"));

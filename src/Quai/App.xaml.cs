@@ -2,6 +2,7 @@ using System;
 using System.Diagnostics;
 using System.Windows;
 using Quai.Core;
+using Quai.Services;
 using Quai.Views;
 
 namespace Quai;
@@ -11,6 +12,7 @@ public partial class App : Application
     public static readonly Stopwatch Clock = Stopwatch.StartNew();
     public static bool StartedAtLogon { get; private set; }
     public static bool Secondary { get; private set; }
+    public static bool UseSingleInstance { get; set; }
     /// <summary>Dossier (ou « dossier|fichier ») demandé en ligne de commande : <c>Quai.exe C:\dossier</c>, <c>Quai.exe /select,C:\x\f.txt</c>.</summary>
     public static string? StartPath { get; private set; }
 
@@ -63,7 +65,22 @@ public partial class App : Application
         var w = new MainWindow(); Mark("ctor");
         MainWindow = w;
         w.Show(); Mark("shown");
+        if (UseSingleInstance)
+            SingleInstance.Listen(text => Dispatcher.BeginInvoke(() => w.OpenFromOutside(text)));
+        if (!Secondary && AppSettings.Current.DefaultHandler) _ = System.Threading.Tasks.Task.Run(DefaultHandlerSelfHeal);
         TrimWhenIdle();
+    }
+
+    /// <summary>Si Quai est le programme par défaut des dossiers mais que l'exécutable a été déplacé, remet à jour le chemin (uniquement dans nos propres clés).</summary>
+    private static void DefaultHandlerSelfHeal()
+    {
+        try
+        {
+            var h = new DefaultHandler();
+            string? exe = Environment.ProcessPath;
+            if (exe != null && h.IsEnabled() && h.RegisteredCommand() != DefaultHandler.CommandFor(exe)) h.Enable(exe);
+        }
+        catch { }
     }
 
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);

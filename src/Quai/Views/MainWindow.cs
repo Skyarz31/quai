@@ -154,7 +154,10 @@ public sealed partial class MainWindow : Window
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         filterBox.Children.Add(hint);
         _filter.TextChanged += (_, _) => { hint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _view.SetFilter(_filter.Text); };
+        var searchBtn = IconBtn("\uE721", "Rechercher dans les sous-dossiers (Ctrl+E)");
+        searchBtn.Click += (_, _) => ShowSearch(_filter.Text);
         right.Children.Add(filterBox);
+        right.Children.Add(searchBtn);
 
         var seg = new Border { Style = (Style)Application.Current.Resources["SegTrack"], Margin = new Thickness(0, 0, 8, 0) };
         var segRow = new StackPanel { Orientation = Orientation.Horizontal };
@@ -236,6 +239,7 @@ public sealed partial class MainWindow : Window
         v.DropRequested += OnDropped;
         v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
         v.SortChanged += _ => v.Resort();
+        v.LoadCompleted += () => { if (AppSettings.Current.FolderSizes) StartFolderSizes(v); };
     }
 
     private void WireEvents()
@@ -275,6 +279,7 @@ public sealed partial class MainWindow : Window
     {
         _hiddenBtn.IsChecked = AppSettings.Current.ShowHidden;
         _extBtn.IsChecked = AppSettings.Current.ShowExtensions;
+        ApplyFolderSizesSetting();
         foreach (var b in _viewBtns) b.IsChecked = (string)b.Tag == AppSettings.Current.View;
         UpdateStatus();
     }

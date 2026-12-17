@@ -117,6 +117,18 @@ public sealed partial class MainWindow
         }
         if (!drive)
         {
+            var lab = new MenuItem { Header = "Étiquette de couleur", Icon = Glyph("\uE7C1") };
+            for (int li = 0; li < LabelStore.Palette.Length; li++)
+            {
+                int lv = li; var (lname, lcol) = LabelStore.Palette[li];
+                var lmi = Item(lname, "", () => SetLabel(lv));
+                if (li > 0) lmi.Icon = new System.Windows.Shapes.Ellipse { Width = 12, Height = 12, Fill = new System.Windows.Media.SolidColorBrush(lcol) };
+                lab.Items.Add(lmi);
+            }
+            menu.Items.Add(lab);
+            if (sel.Any(s => s.IsDir)) menu.Items.Add(Item("Calculer la taille", "\uE9D9", ComputeSizeOfSelection));
+            if (_dual) { menu.Items.Add(Item("Copier vers l'autre volet", "\uE8C8", () => TransferToOtherPane(false), "F5")); menu.Items.Add(Item("Déplacer vers l'autre volet", "\uE8C6", () => TransferToOtherPane(true), "F6")); }
+            if (sel.Count > 1) menu.Items.Add(Item("Renommer en masse", "\uE8AC", BulkRenameSelection, "F2"));
             menu.Items.Add(Item("Compresser en ZIP", "\uF012", ZipSelection));
             if (single && !first.IsDir && first.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)) menu.Items.Add(Item("Extraire tout", "\uF012", ExtractSelection));
             if (single) menu.Items.Add(Item("Créer un raccourci", "\uE71B", ShortcutToSelection));

@@ -39,6 +39,8 @@ public sealed class AppSettings
     public bool DualPane { get; set; }
     public string RightPath { get; set; } = "";
     public bool ShowPreview { get; set; }
+    public bool FolderSizes { get; set; }
+    public bool DefaultHandler { get; set; }
     public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
     public double Left { get; set; } = double.NaN;
