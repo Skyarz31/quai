@@ -1,3 +1,4 @@
+using System.Linq;
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -74,9 +75,10 @@ public static class IconCache
         string probe = f.IsDir ? "folder" : "file" + f.Ext;
         NativeMethods.SHGetFileInfo(probe, attrs, ref info, (uint)Marshal.SizeOf<NativeMethods.SHFILEINFO>(),
             NativeMethods.SHGFI_TYPENAME | NativeMethods.SHGFI_USEFILEATTRIBUTES);
-        t = string.IsNullOrEmpty(info.szTypeName)
-            ? (f.Ext.Length > 1 ? f.Ext.Substring(1).ToUpperInvariant() + " fichier" : "Fichier")
-            : info.szTypeName;
+        t = info.szTypeName;
+        // Pas de description enregistrée (ou simple identifiant « txtfile ») : « Fichier GITIGNORE », comme l'Explorateur.
+        if (string.IsNullOrEmpty(t) || (t.Length > 0 && t.All(c => char.IsLower(c) || char.IsDigit(c) || c is '.' or '_' or '-')))
+            t = f.Ext.Length > 1 ? "Fichier " + f.Ext.Substring(1).ToUpperInvariant() : "Fichier";
         TypeNames[key] = t;
         return t;
     }

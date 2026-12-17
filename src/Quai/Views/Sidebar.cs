@@ -28,6 +28,8 @@ public sealed class NavNode
     public bool IsFavorite { get; init; }
     public string Section { get; init; } = "";
     public ImageSource? Icon { get; set; }
+    /// <summary>Glyphe Segoe Fluent pour les emplacements spéciaux (Ce PC, Récents, Corbeille…).</summary>
+    public string? Glyph { get; init; }
 }
 
 /// <summary>Barre latérale : Favoris (par glisser-déposer), Ce PC, lecteurs, dossiers utilisateur — avec sous-dossiers à la demande.</summary>
@@ -83,9 +85,15 @@ public sealed class Sidebar : Grid
         foreach (var f in favs.Where(Directory.Exists))
             _nodes.Add(Folder(f, 0, "fav", true));
         _nodes.Add(Header("Emplacements", "pc"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Ce PC", Path = FolderReader.ThisPc, Section = "pc", Icon = null });
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Ce PC", Path = FolderReader.ThisPc, Section = "pc", Glyph = "\uE770" });
+        string recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+        if (Directory.Exists(recent)) _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Récents", Path = recent, Section = "pc", Glyph = "\uE81C" });
         foreach (var (name, path) in UserFolders())
             _nodes.Add(Folder(path, 0, "user", false, name));
+        string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
+        if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) _nodes.Add(Folder(onedrive, 0, "user", false, "OneDrive"));
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Corbeille", Path = "shell:RecycleBinFolder", Section = "pc", Glyph = "\uE74D" });
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Réseau", Path = "shell:NetworkPlacesFolder", Section = "pc", Glyph = "\uE839" });
         _nodes.Add(Header("Lecteurs", "drives"));
         Reselect();
     }
@@ -166,6 +174,7 @@ public sealed class Sidebar : Grid
         var n = NodeAt(e);
         if (n == null || n.Kind != NavKind.Folder) return;
         if (e.OriginalSource is FrameworkElement { Tag: "chev" }) return;
+        if (n.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) { FileLauncher.Open(n.Path); return; } // Corbeille, Réseau : dossiers virtuels, ouverts par Windows
         NavigateRequested?.Invoke(n.Path);
     }
 
@@ -310,6 +319,7 @@ public sealed class NavRow : Grid
 {
     public static event Action<NavNode>? ChevronClicked;
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13.5 };
+    private readonly TextBlock _glyph = new() { FontFamily = Skin.Icons, FontSize = 15, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private readonly Image _icon = new() { Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
     private readonly Border _chev = new() { Width = 22, Height = 24, CornerRadius = new CornerRadius(7), Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "chev", VerticalAlignment = VerticalAlignment.Center };
     private readonly System.Windows.Shapes.Path _arrow = new()
@@ -336,7 +346,9 @@ public sealed class NavRow : Grid
         _chev.MouseLeftButtonDown += (_, e) => { e.Handled = true; if (_node != null) ChevronClicked?.Invoke(_node); };
         SetColumn(_chev, 1); SetColumn(_icon, 2); SetColumn(_text, 3);
         RenderOptions.SetBitmapScalingMode(_icon, BitmapScalingMode.HighQuality);
-        Children.Add(_indent); Children.Add(_chev); Children.Add(_icon); Children.Add(_text);
+        SetColumn(_glyph, 2);
+        _glyph.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        Children.Add(_indent); Children.Add(_chev); Children.Add(_icon); Children.Add(_glyph); Children.Add(_text);
         DataContextChanged += (_, e) => Bind(e.NewValue as NavNode);
     }
 
@@ -348,7 +360,7 @@ public sealed class NavRow : Grid
         {
             bool hint = n.Section == "hint";
             _indent.Width = 0;
-            _chev.Visibility = Visibility.Collapsed; _icon.Visibility = Visibility.Collapsed;
+            _chev.Visibility = Visibility.Collapsed; _icon.Visibility = Visibility.Collapsed; _glyph.Visibility = Visibility.Collapsed;
             SetColumn(_text, 0); SetColumnSpan(_text, 4);
             _text.Text = n.Name;
             _text.FontSize = hint ? 12 : 12;
@@ -366,6 +378,8 @@ public sealed class NavRow : Grid
         _indent.Width = n.Depth * 14;
         _chev.Visibility = n.Expandable ? Visibility.Visible : Visibility.Hidden;
         _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
+        if (n.Glyph != null) { _glyph.Text = n.Glyph; _glyph.Visibility = Visibility.Visible; _icon.Visibility = Visibility.Collapsed; return; }
+        _glyph.Visibility = Visibility.Collapsed;
         _icon.Visibility = Visibility.Visible;
         if (n.Icon == null)
         {

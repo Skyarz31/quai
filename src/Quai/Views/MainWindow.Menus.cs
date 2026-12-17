@@ -115,6 +115,14 @@ public sealed partial class MainWindow
             menu.Items.Add(Item("Supprimer", "", () => DeleteSelection(false), "Suppr"));
             menu.Items.Add(new Separator());
         }
+        if (!drive)
+        {
+            menu.Items.Add(Item("Compresser en ZIP", "\uF012", ZipSelection));
+            if (single && !first.IsDir && first.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)) menu.Items.Add(Item("Extraire tout", "\uF012", ExtractSelection));
+            if (single) menu.Items.Add(Item("Créer un raccourci", "\uE71B", ShortcutToSelection));
+            if (oneFolder) menu.Items.Add(Item("Ouvrir dans le Terminal", "\uE756", () => ShellExtras.OpenTerminal(first.FullPath)));
+            menu.Items.Add(new Separator());
+        }
         menu.Items.Add(Item("Copier le chemin", "", CopyPath, "Ctrl+Maj+C"));
         if (oneFolder && !drive) menu.Items.Add(Item("Ajouter aux favoris", "", () => _side.AddFavorite(first.FullPath)));
         menu.Items.Add(Item("Propriétés", "", ShowProperties, "Alt+Entrée"));
@@ -124,7 +132,11 @@ public sealed partial class MainWindow
     {
         var nouveau = new MenuItem { Header = "Nouveau", Icon = Glyph("") };
         nouveau.Items.Add(Item("Dossier", "", NewFolder, "Ctrl+Maj+N"));
+        nouveau.Items.Add(Item("Raccourci", "\uE71B", NewShortcut));
         nouveau.Items.Add(Item("Document texte", "", NewFile));
+        var more = ShellExtras.NewEntries();
+        if (more.Count > 0) nouveau.Items.Add(new Separator());
+        foreach (var ne in more) { var e0 = ne; nouveau.Items.Add(Item(e0.Label, "", () => NewFromEntry(e0))); }
         menu.Items.Add(nouveau);
         menu.Items.Add(Item("Coller", "", () => Paste(), "Ctrl+V", ClipboardFiles.HasFiles()));
         menu.Items.Add(new Separator());
@@ -157,6 +169,8 @@ public sealed partial class MainWindow
         menu.Items.Add(tri);
 
         menu.Items.Add(Item("Actualiser", "", () => _view.Refresh(), "F5"));
+        menu.Items.Add(Item("Ouvrir dans le Terminal", "\uE756", () => ShellExtras.OpenTerminal(_view.Path)));
+        menu.Items.Add(Item("Exécuter…", "\uE7C1", () => ShowRun(), "Ctrl+Maj+R"));
         menu.Items.Add(new Separator());
         menu.Items.Add(Item("Sélectionner tout", "", () => _view.SelectAll(), "Ctrl+A"));
         menu.Items.Add(Item("Propriétés", "", ShowProperties));

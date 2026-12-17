@@ -88,19 +88,19 @@ public static class FolderReader
                 DriveType.CDRom => "Lecteur de disque",
                 _ => "Lecteur",
             };
-            long total = -1;
+            long total = -1, free = -1;
             try
             {
                 if (d.DriveType != DriveType.Network && d.IsReady)
                 {
-                    total = d.TotalSize;
+                    total = d.TotalSize; free = d.AvailableFreeSpace;
                     string v = d.VolumeLabel;
                     label = (string.IsNullOrEmpty(v) ? type : v) + " (" + label + ")";
                 }
                 else if (d.DriveType == DriveType.Network) label = type + " (" + label + ")";
             }
             catch { }
-            res.Add(new FileItem(root, label, true) { IsDrive = true, Path2 = root, Size = total, TypeOverride = type });
+            res.Add(new FileItem(root, label, true) { IsDrive = true, Path2 = root, Size = total, Free = free, TypeOverride = type });
         }
         return res;
     }

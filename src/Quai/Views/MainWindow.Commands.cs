@@ -24,6 +24,11 @@ public sealed partial class MainWindow
         bool inText = Keyboard.FocusedElement is TextBox;
 
         // --- raccourcis valables partout ---
+        if (ctrl && !alt && !shift && key == Key.K) { ShowPalette(); e.Handled = true; return; }
+        if (ctrl && shift && !alt && key == Key.R) { ShowRun(); e.Handled = true; return; }
+        if (ctrl && !shift && !alt && key == Key.N) { ShellExtras.NewWindow(_view.Path); e.Handled = true; return; }
+        if (ctrl && !shift && !alt && key == Key.B) { ToggleSidebar(); e.Handled = true; return; }
+        if (key == Key.F4 && !ctrl && !alt) { _crumb.BeginEdit(); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.L) || (alt && !ctrl && key == Key.D)) { _crumb.BeginEdit(); e.Handled = true; return; }
         if (ctrl && key == Key.T) { OpenInNewTab(_tab.Path.Length > 0 ? _tab.Path : Known.Home); e.Handled = true; return; }
         if (ctrl && key == Key.W) { CloseTab(_tab); e.Handled = true; return; }

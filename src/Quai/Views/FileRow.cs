@@ -73,6 +73,8 @@ public sealed class FileRow : FileVisual
         var it = Item!;
         _date.Text = it.IsDrive ? "" : Format.Date(it.Modified);
         _type.Text = IconCache.TypeName(it);
-        _size.Text = it.IsDir && !it.IsDrive ? "" : Format.Size(it.Size);
+        _size.Text = it.IsDrive ? (it.Free >= 0 && it.Size > 0 ? $"{Format.Size(it.Free)} libres sur {Format.Size(it.Size)}" : "")
+                   : it.IsDir ? (it.FolderSize >= 0 ? Format.Size(it.FolderSize) : "")
+                   : Format.Size(it.Size);
     }
 }

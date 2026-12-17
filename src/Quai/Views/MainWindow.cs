@@ -61,14 +61,17 @@ public sealed partial class MainWindow : Window
     private UIElement BuildLayout()
     {
         var root = new Grid();
+        _overlayRoot = root;
         Toast.Attach(root);
         var main = new Grid();
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) });
         main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         root.Children.Add(main);
+        _railCol = main.ColumnDefinitions[0];
 
         // ----- Rail -----
         var rail = new Border { BorderThickness = new Thickness(0, 0, 1, 0) };
+        _rail = rail;
         rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush");
         rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
         var railGrid = new Grid();
@@ -270,6 +273,7 @@ public sealed partial class MainWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         App.Mark("loaded");
+        ApplySidebar();
         if (App.StartPath is { } sp0)
         {
             string d0 = sp0.Contains('|') ? sp0.Substring(0, sp0.IndexOf('|')) : sp0;
@@ -285,6 +289,7 @@ public sealed partial class MainWindow : Window
         _view.ApplyView(AppSettings.Current.View);
         LoadTab(_tab, _pendingSelect);
         Bench.Run(this, _view);
+        if (App.Secondary) ShowForTest(); // --show palette|run|settings : pour les captures d'écran de test
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -335,13 +340,27 @@ public sealed partial class MainWindow : Window
         if (path != FolderReader.ThisPc)
         {
             if (path.Length == 2 && path[1] == ':') path += "\\";
-            if (!Directory.Exists(path)) { Toast.Show($"Ce dossier est introuvable : {path}", true); return false; }
+            if (!Directory.Exists(path))
+            {
+                // Comme la barre d'adresse de l'Explorateur : une commande (notepad, shell:startup, https://…) est lancée.
+                var rt = RunCommand.Resolve(spec, _view.Path);
+                if (rt.Kind == RunKind.Folder) return Navigate(rt.Target, record);
+                if (rt.Kind is RunKind.Url or RunKind.Shell or RunKind.Program or RunKind.File && !LooksLikePath(spec))
+                {
+                    RunText(spec);
+                    return false;
+                }
+                Toast.Show($"Ce dossier est introuvable : {path}", true);
+                return false;
+            }
         }
         if (record) _tab.Navigate(path); else _tab.Path = path;
         LoadTab(_tab, select);
         SaveTabs();
         return true;
     }
+
+    private static bool LooksLikePath(string s) => s.Length > 2 && (s[1] == ':' && (s[2] == '\\' || s[2] == '/') || s.StartsWith("\\\\"));
 
     private void LoadTab(TabState tab, string? select)
     {
