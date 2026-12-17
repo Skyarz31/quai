@@ -130,7 +130,7 @@ public abstract class FileVisual : Grid, IRenameTarget
     {
         var it = Item;
         if (it == null) return;
-        ImageSource? img = (WantThumb ? it.Thumb : null) ?? it.Icon ?? IconCache.GetFast(it);
+        ImageSource? img = (WantThumb ? it.Thumb : null) ?? it.Icon ?? IconCache.GetFastAsync(it);
         Icon.Source = img;
     }
 

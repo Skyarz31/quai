@@ -41,12 +41,6 @@ public sealed class FileRow : FileVisual
         nameGrid.Children.Add(NameText); nameGrid.Children.Add(Edit);
         Children.Add(nameGrid);
 
-        for (int i = 1; i < ColumnModel.Count; i++)
-        {
-            _cells[i] = Cell(ColumnModel.All[i].RightAlign);
-            SetColumn(_cells[i], i);
-            Children.Add(_cells[i]);
-        }
         SetColumnSpan(nameGrid, 1);
         AddDropMarker();
         SetColumnSpan(Children[Children.Count - 1], ColumnModel.Count + 1);
@@ -69,6 +63,13 @@ public sealed class FileRow : FileVisual
         {
             var c = ColumnModel.All[i];
             _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
+            if (!c.Shown && _cells[i] == null) continue;   // cells exist only for columns that have been shown (a row costs less to build)
+            if (_cells[i] == null)
+            {
+                _cells[i] = Cell(c.RightAlign);
+                SetColumn(_cells[i], i);
+                Children.Insert(1, _cells[i]);   // above the name, below the drop / label / cloud markers
+            }
             _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
         }
         if (Item != null) Refresh();
@@ -90,14 +91,14 @@ public sealed class FileRow : FileVisual
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            if (!c.Shown) continue;
+            if (!c.Shown || _cells[i] == null) continue;
             _cells[i].Text = c.Id switch
             {
                 "date" => it.IsDrive ? "" : Format.Date(it.Modified),
                 "orig" => it.Bin?.Original is { } o ? System.IO.Path.GetDirectoryName(o) ?? "" : "",
                 "deleted" => it.Bin != null ? Format.Date(it.Bin.Deleted) : "",
                 "created" => it.IsDrive ? "" : Format.Date(it.Created),
-                "type" => IconCache.TypeName(it),
+                "type" => IconCache.TypeNameFast(it),
                 "size" => SizeText(it),
                 "attrs" => it.IsDrive ? "" : Attributes(it.Attributes),
                 "dims" => it.Dimensions ?? Dimensions(it),

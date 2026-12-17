@@ -65,6 +65,7 @@ public partial class App : Application
             try { Toast.Show(Tr("Unexpected error: {0}", ex.Exception.Message), true); } catch { }
             ex.Handled = true;
         };
+        Quai.Services.IconCache.WarmStartup();
         var w = new MainWindow(); Mark("ctor");
         MainWindow = w;
         w.Show(); Mark("shown");

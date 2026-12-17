@@ -68,19 +68,74 @@ public static class IconCache
     public static string TypeName(FileItem f)
     {
         if (f.TypeOverride != null) return f.TypeOverride;
-        string key = f.IsDir ? "\\dir" : f.Ext;
+        return TypeNameFor(f.IsDir ? "\\dir" : f.Ext, f.IsDir, f.Ext);
+    }
+
+    private static string TypeNameFor(string key, bool isDir, string ext)
+    {
         if (TypeNames.TryGetValue(key, out var t)) return t;
         var info = new NativeMethods.SHFILEINFO();
-        uint attrs = f.IsDir ? NativeMethods.FILE_ATTRIBUTE_DIRECTORY : NativeMethods.FILE_ATTRIBUTE_NORMAL;
-        string probe = f.IsDir ? "folder" : "file" + f.Ext;
+        uint attrs = isDir ? NativeMethods.FILE_ATTRIBUTE_DIRECTORY : NativeMethods.FILE_ATTRIBUTE_NORMAL;
+        string probe = isDir ? "folder" : "file" + ext;
         NativeMethods.SHGetFileInfo(probe, attrs, ref info, (uint)Marshal.SizeOf<NativeMethods.SHFILEINFO>(),
             NativeMethods.SHGFI_TYPENAME | NativeMethods.SHGFI_USEFILEATTRIBUTES);
         t = info.szTypeName;
         // No registered description (or a bare identifier such as "txtfile"): "GITIGNORE file", like Explorer.
         if (string.IsNullOrEmpty(t) || (t.Length > 0 && t.All(c => char.IsLower(c) || char.IsDigit(c) || c is '.' or '_' or '-')))
-            t = f.Ext.Length > 1 ? Tr("{0} file", f.Ext.Substring(1).ToUpperInvariant()) : Tr("File");
+            t = ext.Length > 1 ? Tr("{0} file", ext.Substring(1).ToUpperInvariant()) : Tr("File");
         TypeNames[key] = t;
         return t;
+    }
+
+    // ---- non-blocking variants for the list rows ----
+    // Asking the shell for the icon and the type name of a new extension costs a few ms each. Done on the UI thread while the rows of a
+    // folder are laid out, a folder with many kinds of files felt slow (a folder with one kind did not). The rows use these instead: a
+    // placeholder (or an empty type) now, the real thing a moment later, loaded on a pool thread and announced by ExtWarmed.
+    private static readonly ConcurrentDictionary<string, byte> Warming = new();
+    private static ImageSource? _plain;
+
+    /// <summary>Starts loading the folder icon and the common types while the window is being built, so the first folder shows them at once.</summary>
+    public static void WarmStartup() { foreach (var k in new[] { "\\dir", ".txt", ".lnk", ".exe", ".png", ".pdf", ".zip" }) WarmAsync(k); }
+
+    /// <summary>Raised on the UI thread when the icon and type name of an extension (or "\dir") became available.</summary>
+    public static event Action<string>? ExtWarmed;
+
+    private static string KeyOf(FileItem f) => f.IsDir ? "\\dir" : f.Ext;
+
+    private static void WarmAsync(string key)
+    {
+        if (!Warming.TryAdd(key, 0)) return;
+        System.Threading.ThreadPool.QueueUserWorkItem(_ =>
+        {
+            try
+            {
+                if (key == "\\dir") { FolderIcon(); TypeNameFor("\\dir", true, ""); }
+                else { GenericFor(key); TypeNameFor(key, false, key); }
+            }
+            catch { }
+            Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => ExtWarmed?.Invoke(key));
+        });
+    }
+
+    /// <summary>Like <see cref="GetFast"/> but never waits for the shell: an extension not seen yet gets a plain file icon and is loaded in the background.</summary>
+    public static ImageSource? GetFastAsync(FileItem f)
+    {
+        if (f.IsDrive) return GetFast(f);
+        if (f.IsDir) { if (_folder != null) return _folder; WarmAsync("\\dir"); return _plain ??= GenericFor("."); }
+        string key = f.Ext.Length == 0 ? "." : f.Ext;
+        if (ByExt.TryGetValue(key, out var icon)) return icon;
+        WarmAsync(f.Ext);
+        return _plain ??= GenericFor(".");
+    }
+
+    /// <summary>Like <see cref="TypeName"/> but never waits for the shell: empty until the background load is done.</summary>
+    public static string TypeNameFast(FileItem f)
+    {
+        if (f.TypeOverride != null) return f.TypeOverride;
+        string key = KeyOf(f);
+        if (TypeNames.TryGetValue(key, out var t)) return t;
+        WarmAsync(key);
+        return "";
     }
 
     /// <summary>Requests the file-specific icon and/or the thumbnail (in the background).</summary>
