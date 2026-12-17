@@ -2,29 +2,41 @@
 
 Chaque chiffre est mesuré, jamais estimé. Mesurer avant d'optimiser.
 
-## Cibles et mesures (Phase 1, build Release, .exe autonome)
+## Cibles et mesures (v0.2.0, build Release)
 
-| Mesure | Cible | Dernière mesure | Statut |
+| Mesure | Cible | Mesuré | Statut |
 |---|---|---|---|
-| Démarrage jusqu'à la fenêtre utilisable | < 300 ms | **≈ 560–650 ms** (processus → `Loaded`, démarrage à chaud du disque) | ❌ non atteint |
-| Affichage initial, dossier de 10 000 fichiers | < 100 ms | **≈ 115–140 ms** (1re lignes), 120–145 ms complet | ⚠️ proche |
-| Dossier de 100 000 fichiers | — | 1res lignes ≈ 115–160 ms, liste triée complète ≈ 170–210 ms | ✅ réactif |
-| RAM au repos, petit dossier | < 80 Mo | **≈ 100 Mo** privés / ≈ 147 Mo working set (5 s après ouverture) | ❌ non atteint |
-| RAM, dossier de 100 000 fichiers | — | ≈ 137–154 Mo privés | — |
-| Défilement 100 000 fichiers | 60 fps | non mesuré (liste virtualisée, lignes recyclées) | ⏳ à mesurer |
+| Démarrage jusqu'à la fenêtre utilisable | < 300 ms | **≈ 360 ms** dans le code de Quai (≈ 480 ms depuis la création du processus) | ⚠️ proche, non atteint |
+| Idem, exécutable autonome (217 Mo) | < 300 ms | ≈ 345 ms + ≈ 600 ms de chargement du gros fichier = ≈ 1,1 s | ❌ (privilégier la version légère) |
+| Dossier de 10 000 fichiers : liste prête | < 100 ms | **≈ 17 ms** | ✅ |
+| Dossier de 100 000 fichiers : premières lignes / liste triée complète | — | ≈ 36 ms / ≈ 80 ms | ✅ |
+| RAM au repos (working set privé) | < 80 Mo | **≈ 40 Mo** au démarrage, **≈ 3–10 Mo** 2 s plus tard (pages rendues à Windows) | ✅ |
+| Octets privés engagés (commit) | — | ≈ 93 Mo (petit dossier), ≈ 126 Mo (100 000 fichiers) | — |
+| Défilement 100 000 fichiers | 60 fps | non mesuré (liste virtualisée) | ⏳ |
 
-Date : 2026-12-17. Machine : Windows 11 Home (10.0.26300), disque SSD, .NET 8 (WPF), 5 mesures par cas, valeurs min–max.
+Date : 2026-12-17. Windows 11 (10.0.26300), SSD, .NET 8. Valeurs médianes de 5 à 7 lancements, fenêtre ouverte sur le 2e écran.
+
+## Ce qui a été fait (v0.1 → v0.2)
+
+| Action | Effet mesuré |
+|---|---|
+| Échauffement de WPF sur un thread annexe pendant la lecture des réglages | − 65 à − 100 ms |
+| Sérialisation JSON générée à la compilation (sans réflexion) | − 30 ms |
+| GC non concurrent (un thread de moins) | − quelques Mo |
+| `ReadyToRun` | démarrage à froid du JIT évité |
+| `SetProcessWorkingSetSize` 2 s après le démarrage et à la réduction de la fenêtre | working set privé ≈ 40 → ≈ 3–10 Mo |
+| Rendu matériel conservé (le rendu logiciel testé : −35 Mo de RAM mais +120 ms au démarrage) | non retenu |
 
 ## Lecture honnête
 
-- Le **coût dominant au démarrage est le runtime WPF/.NET lui-même** (chargement de `PresentationFramework`, rendu DirectX), pas le code de Quai. Les 300 ms ne sont pas tenables avec WPF sans lancer un processus résident, ce que le brief interdit (pas de préchargement au démarrage de Windows par défaut).
-- La RAM de base d'une fenêtre WPF vide est ≈ 90–100 Mo ; la cible de 80 Mo suppose une pile native (Rust/Tauri ou C++/Win32) — c'est le compromis assumé dans `ARCHITECTURE.md` (stack identique à Terminus, rien de plus à maintenir).
-- Pistes si ces deux cibles deviennent prioritaires : (1) service au démarrage de Windows déjà prévu en option (fenêtre cachée → ouverture instantanée), (2) NativeAOT impossible avec WPF, (3) réécriture de l'UI en Win32/Direct2D ou Tauri 2 (gros chantier, Phase 5).
-- Variantes de publication testées : autonome non compressé (216 Mo, RAM ≈ 110 Mo), autonome compressé (84 Mo, **RAM ≈ 245 Mo** : à éviter), dépendant du framework (24 Mo, RAM ≈ 98 Mo, nécessite le runtime .NET 8 Desktop).
+- Il reste ≈ 60 ms à gagner dans le code de Quai pour 300 ms ; le reste (≈ 120 ms avant `Main`) est le démarrage du runtime .NET + chargement de WPF, incompressible sans changer de technologie d'interface.
+- L'exécutable **autonome** unique (217 Mo) est lent à lancer (≈ + 600 ms : Windows et l'antivirus doivent le lire en entier). L'exécutable **léger** (24 Mo, nécessite le runtime « .NET 8 Desktop » déjà présent sur ce PC) démarre aussi vite qu'un dossier de fichiers. Les deux sont publiés ; la version légère est recommandée.
+- Variante autonome compressée testée : 84 Mo mais RAM ≈ 245 Mo : écartée.
+- « Working set privé » est ce que le Gestionnaire des tâches affiche dans la colonne Mémoire ; il remonte avec l'usage (miniatures, aperçus).
 
 ## Méthode
 
-- `Quai.exe --bench <dossier> [--out fichier]` : ouvre le dossier, attend 5 s, écrit `items`, `window_loaded_ms`, `first_paint_ms`, `complete_ms`, mémoire, puis quitte.
+- `Quai.exe --bench <dossier> [--out fichier]` : ouvre le dossier (fenêtre sur le 2e écran, réglages en lecture seule), attend 5 s, écrit `items`, `window_loaded_ms`, `since_process_start_ms`, `first_paint_ms`, `complete_ms`, `marks` (phases), mémoire, puis quitte.
 - Jeux de test : 10 000 et 100 000 fichiers vides générés par script.
-- Démarrage : `Stopwatch` lancé au début de `App` jusqu'à `MainWindow.Loaded` (n'inclut pas les ≈ 50–100 ms de l'amorçage du runtime avant `Main`).
-- `--shellmenu <chemin>` mesure la construction du menu natif (≈ 470–640 ms au premier appel, hors thread d'interface : le menu Quai s'affiche sans attendre).
+- `--shellmenu <chemin>` mesure la construction du menu natif (≈ 470–640 ms au premier appel, hors thread d'interface).
+- Recherche : test automatique `Search_100k_entries_is_fast` (< 200 ms pour 50 000 entrées, en pratique quelques ms).

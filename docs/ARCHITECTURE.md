@@ -57,3 +57,14 @@ Choix retenu = le plus simple et le plus rapide ; noté ici.
 | Menu contextuel natif | `IContextMenu/2/3` sur un thread STA dédié, ajouté en asynchrone après le menu Quai | Pas de latence à l'ouverture ; entrées de 7-Zip, Git, etc. conservées. Les interfaces COM sont déclarées « à plat » (sans héritage) pour garantir l'ordre de la vtable. Les verbes déjà fournis par Quai (copier, couper, supprimer, renommer, propriétés…) sont masqués côté natif. |
 | Publication | Exécutable unique autonome (`PublishSingleFile`, ReadyToRun, non compressé) | Zéro prérequis. La compression divise la taille par 2,5 mais double la RAM. |
 | Suppression | Corbeille par défaut (`SHFileOperation`), définitive seulement via `Maj+Suppr` avec confirmation, ou si la corbeille échoue (confirmation redemandée) | Jamais de perte de données silencieuse. |
+
+
+## Ajouts de la v0.2
+
+- **Aucune dépendance tierce** ajoutée : ZIP par `System.IO.Compression`, raccourcis par COM `WScript.Shell`, corbeille par `Shell.Application`, tubes nommés par `System.IO.Pipes`.
+- **Recherche** (`Services/SearchIndex.cs`) : index des noms en mémoire (tableaux de structures par blocs de 65 536, noms en minuscules), construit en parallèle par dossier de premier niveau avec `FileSystemEnumerable` (liens symboliques non suivis), consultable pendant sa construction, libéré 2 minutes après la fermeture. **Choix : pas de lecture de la MFT / du journal USN**, car elle exige un accès brut au volume, donc une élévation de droits ; la consigne est de ne jamais élever sans le dire. Si un jour souhaité : un second processus élevé, lancé sur demande explicite, qui enverrait l'index par tube nommé.
+- **Annuler/rétablir** (`Services/UndoStack.cs`) : pile d'actions inverses (renommage, déplacement, création, corbeille). La restauration de la corbeille passe par le verbe `undelete` du Shell, donc l'emplacement d'origine et les métadonnées sont ceux de Windows.
+- **Dossier par défaut** (`Services/DefaultHandler.cs`) : HKCU uniquement, sauvegarde/restauration de la valeur d'origine, testé sur une sous-clé de test (jamais les vraies clés dans les tests). `Quai.exe --cleanup` retire tout.
+- **Instance unique** (`Services/SingleInstance.cs`) : mutex nommé + tube nommé réservé à l'utilisateur courant. Le message est un chemin ; il est vérifié (`Directory.Exists`) et jamais exécuté. Désactivé en modes de test (`--secondary`, `--bench`, `--shellmenu`) et avec `--new-instance`.
+- **Double volet** : deux `FolderView` indépendants ; le volet actif porte l'état (`_view`, `_crumb`) utilisé par toutes les commandes.
+- **Étiquettes** (`Services/LabelStore.cs`) : `%APPDATA%\Quai\labels.json` (chemin → couleur), rien n'est écrit dans les fichiers ni leurs flux NTFS.

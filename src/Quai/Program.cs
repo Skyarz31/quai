@@ -12,6 +12,13 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // « Quai.exe --cleanup » : retire toutes les entrées de registre que Quai a pu créer (démarrage de Windows, dossier par défaut). Utilisé par la désinstallation.
+        if (Array.IndexOf(args, "--cleanup") >= 0)
+        {
+            new DefaultHandler().Disable();
+            StartupRegistration.Set(false);
+            return 0;
+        }
         // Instance unique (sauf modes de test, « --new-instance » et lancement au démarrage de Windows sans chemin) : un 2e lancement confie son dossier à la fenêtre ouverte.
         bool testing = Array.IndexOf(args, "--secondary") >= 0 || Array.IndexOf(args, "--bench") >= 0 || Array.IndexOf(args, "--shellmenu") >= 0 || Array.IndexOf(args, "--new-instance") >= 0;
         if (!testing && !SingleInstance.TryBecomeFirst(App.ParseStartPath(args))) return 0;
