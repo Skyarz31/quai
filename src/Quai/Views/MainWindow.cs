@@ -32,9 +32,9 @@ public sealed partial class MainWindow : Window
 
     private static Border MakeCard()
     {
-        var card = new Border { Style = (Style)Application.Current.Resources["Card"], ClipToBounds = true };
+        var card = new Border { Style = (Style)Application.Current.Resources["Card"], ClipToBounds = true, CornerRadius = new CornerRadius(20) };
         // rounded clip: the header and rows do not stick out of the corners
-        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
+        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 19, 19);
         return card;
     }
     private FolderView _view => _active == 0 ? _viewL : _viewR;
@@ -94,7 +94,7 @@ public sealed partial class MainWindow : Window
         _railCol = main.ColumnDefinitions[0];
 
         // ----- Rail -----
-        var rail = new Border { BorderThickness = new Thickness(0, 0, 1, 0) };
+        var rail = new Border { BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(22), Margin = new Thickness(12, 12, 12, 12) };
         _rail = rail;
         rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush");
         rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
@@ -102,7 +102,7 @@ public sealed partial class MainWindow : Window
         {
             rail.Resources = Skin.BlueRail ? Skin.RailResources() : new ResourceDictionary();
             if (Skin.BlueRail) { rail.Background = new SolidColorBrush(Skin.Current.Accent); rail.BorderBrush = Brushes.Transparent; }
-            else { rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush"); rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush"); }
+            else { rail.SetResourceReference(Border.BackgroundProperty, "TRaisedBrush"); rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush"); }
         }
         Skin.Applied += SkinRail; Closed += (_, _) => Skin.Applied -= SkinRail;
         SkinRail();
@@ -151,19 +151,16 @@ public sealed partial class MainWindow : Window
         // ----- Contenu -----
         var content = new Grid();
         Grid.SetColumn(content, 1);
-        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
-        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(52) });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(66) });
         content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
         main.Children.Add(content);
 
-        var band = new Border();
-        Grid.SetRowSpan(band, 2);
-        content.Children.Add(band);
         content.Children.Add(_tabs);
 
         // Barre d'outils
-        var tools = new Grid { Margin = new Thickness(14, 0, 14, 6) };
+        var tools = new Grid { Margin = new Thickness(8, 0, 8, 0) };
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -208,22 +205,14 @@ public sealed partial class MainWindow : Window
         gear.Click += (_, _) => SettingsDialog.Show(this);
         right.Children.Add(gear);
         tools.Children.Add(right);
-        Grid.SetRow(tools, 1);
-        content.Children.Add(tools);
 
-        // Vice City: tabs and toolbar sit on a blue band that continues the blue left panel; the fields stay white.
-        void SkinBand()
-        {
-            bool on = Skin.BlueRail;
-            band.Background = on ? new SolidColorBrush(Skin.Current.Accent) : Brushes.Transparent;
-            _tabs.Resources = on ? Skin.BandResources() : new ResourceDictionary();
-            tools.Resources = on ? Skin.BandResources() : new ResourceDictionary();
-            filterBox.Resources = on ? Skin.NormalResources() : new ResourceDictionary();
-            _crumbL.Resources = on ? Skin.NormalResources() : new ResourceDictionary();
-            seg.Resources = on ? Skin.BandResources() : new ResourceDictionary();
-        }
-        Skin.Applied += SkinBand; Closed += (_, _) => Skin.Applied -= SkinBand;
-        SkinBand();
+        // The toolbar is one floating rounded card; the fields inside it take the window's tone so they read as inset, not as more white boxes.
+        var toolsCard = new Border { Style = (Style)Application.Current.Resources["Card"], CornerRadius = new CornerRadius(18), Margin = new Thickness(0, 0, 12, 10), Child = tools };
+        Grid.SetRow(toolsCard, 1);
+        content.Children.Add(toolsCard);
+        void SkinTools() => tools.Resources = Skin.FieldResources();
+        Skin.Applied += SkinTools; Closed += (_, _) => Skin.Applied -= SkinTools;
+        SkinTools();
 
         // Panes: left | right (dual pane) | preview — each in a rounded card
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -232,7 +221,7 @@ public sealed partial class MainWindow : Window
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0), MinWidth = 0 });
         _cardL = MakeCard(); _cardL.Child = _viewL;
-        _cardL.Margin = new Thickness(14, 0, 0, 0);
+        _cardL.Margin = new Thickness(0);
         _panes.Children.Add(_cardL);
 
         var rightGrid = new Grid();
@@ -256,17 +245,18 @@ public sealed partial class MainWindow : Window
         _split2 = new GridSplitter { Width = 8, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Visibility = Visibility.Collapsed };
         Grid.SetColumn(_split2, 3);
         _panes.Children.Add(_split2);
-        _cardP.Margin = new Thickness(0, 0, 14, 0);
+        _cardP.Margin = new Thickness(0);
         _cardR.Margin = new Thickness(0);
         _cardL.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => SetActivePane(0)), true);
         _cardR.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => SetActivePane(1)), true);
         _cardL.GotKeyboardFocus += (_, _) => SetActivePane(0);
         _cardR.GotKeyboardFocus += (_, _) => SetActivePane(1);
+        _panes.Margin = new Thickness(0, 0, 12, 4);
         Grid.SetRow(_panes, 2);
         content.Children.Add(_panes);
 
         // Status bar
-        var statusBar = new Grid { Margin = new Thickness(26, 0, 26, 0) };
+        var statusBar = new Grid { Margin = new Thickness(14, 0, 28, 0) };
         _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         _statusRight.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         _cloudText.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
@@ -515,7 +505,6 @@ public sealed partial class MainWindow : Window
         var list = back ? _tab.Back : _tab.Forward;
         if (list.Count == 0) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
-        menu.Resources = Skin.BlueRail ? Skin.NormalResources() : new ResourceDictionary();   // a menu must not inherit the blue band's colors
         for (int steps = 1; steps <= Math.Min(list.Count, 15); steps++)
         {
             string path = list[^steps];

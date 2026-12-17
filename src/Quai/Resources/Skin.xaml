@@ -382,7 +382,7 @@
                         <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TTextBrush}" /></Trigger>
                         <Trigger Property="IsChecked" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TThumbBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TThumbFgBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -618,6 +618,33 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border BorderBrush="{DynamicResource TLineBrush}" BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Background="Transparent">
+                        <Grid>
+                            <ContentPresenter />
+                            <Border x:Name="Hot" Background="{DynamicResource TOverlayBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
+                            <Border x:Name="Sel" Background="{DynamicResource TSelectBrush}" IsHitTestVisible="False" Visibility="Collapsed" />
+                            <Border x:Name="Focus" BorderBrush="{DynamicResource TAccentBrush}" BorderThickness="1" IsHitTestVisible="False" Visibility="Collapsed" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hot" Property="Visibility" Value="Visible" /></Trigger>
+                        <Trigger Property="IsSelected" Value="True"><Setter TargetName="Sel" Property="Visibility" Value="Visible" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Details row: same as QuaiRow, but only as wide as the columns (FolderView sets the ListBox Tag): the room to its right stays truly empty -->
+    <Style x:Key="QuaiDetailsRow" TargetType="ListBoxItem">
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="Margin" Value="0" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border HorizontalAlignment="Left" Width="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" BorderBrush="{DynamicResource TLineBrush}" BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Background="Transparent">
                         <Grid>
                             <ContentPresenter />
                             <Border x:Name="Hot" Background="{DynamicResource TOverlayBrush}" IsHitTestVisible="False" Visibility="Collapsed" />

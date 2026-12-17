@@ -1,0 +1,3 @@
+### Modifié
+- **Nouveau look du haut de la fenêtre**, dans l'esprit macOS : tout flotte maintenant en cartes arrondies sur la fenêtre bleu pâle. Le panneau bleu de gauche est une carte arrondie, la barre d'outils est une seule carte blanche arrondie (boutons bleus, champs en creux, sélecteur de vue bleu, engrenage des réglages), l'onglet est une pastille blanche et la liste de fichiers est une grande carte arrondie. Fini la dalle bleue découpée en rectangles.
+- **L'espace vide à droite des colonnes est vraiment vide** : pas de ligne entre les fichiers, pas de survol et pas de fond de sélection. Cliquer-glisser dedans trace le rectangle de sélection.

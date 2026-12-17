@@ -121,6 +121,10 @@ public sealed partial class FolderView : Grid
         _list.SelectionMode = SelectionMode.Extended;
         _list.SetValue(TextSearch.TextPathProperty, "Name");
         _list.IsTextSearchEnabled = true; // type the first letters of a name to jump to it, like in Explorer
+        _list.SizeChanged += (_, _) => UpdateRowWidth();
+        _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.ViewportWidthChange != 0) UpdateRowWidth(); }));
+        _list.Loaded += (_, _) => { _scroll = null; UpdateRowWidth(); ColumnModel.Changed += UpdateRowWidth; };
+        _list.Unloaded += (_, _) => ColumnModel.Changed -= UpdateRowWidth;
         _list.SelectionChanged += (_, _) => { _restoreBtn.IsEnabled = _list.SelectedItems.Count > 0; StateChanged?.Invoke(); };
         _list.PreviewMouseLeftButtonDown += OnPreviewMouseDown;
         _list.PreviewMouseMove += OnPreviewMouseMove;
@@ -447,7 +451,7 @@ public sealed partial class FolderView : Grid
                 panel = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
                 panel.SetValue(VirtualizingPanel.IsVirtualizingProperty, true);
                 panel.SetValue(VirtualizingPanel.VirtualizationModeProperty, VirtualizationMode.Recycling);
-                _list.ItemContainerStyle = (Style)Application.Current.Resources["QuaiRow"];
+                _list.ItemContainerStyle = (Style)Application.Current.Resources["QuaiDetailsRow"];
                 _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
                 _list.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
                 _list.Padding = new Thickness(0);
@@ -458,6 +462,35 @@ public sealed partial class FolderView : Grid
         _list.ItemsPanel = new ItemsPanelTemplate(panel);
         _header.Update();
         ApplyGrouping();
+        UpdateRowWidth();
+    }
+
+    private ScrollViewer? _scroll;
+
+    /// <summary>
+    /// Details rows are only as wide as their columns: no rule, hover or selection fill runs into the empty room on the right.
+    /// The width goes to the ListBox Tag, which the QuaiDetailsRow template binds.
+    /// </summary>
+    private void UpdateRowWidth()
+    {
+        if (_view != "details") { _list.Tag = null; return; }
+        _scroll ??= FindScrollViewer(_list);
+        double viewport = _scroll is { ViewportWidth: > 0 } ? _scroll.ViewportWidth : _list.ActualWidth;
+        if (viewport <= 0) return;
+        double fixedWidth = 0;
+        for (int i = 1; i < ColumnModel.Count; i++) if (ColumnModel.All[i].Shown) fixedWidth += ColumnModel.All[i].Width;
+        _list.Tag = Math.Min(viewport, ColumnModel.NameMaxWidth + fixedWidth);
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject d)
+    {
+        for (int i = 0, n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i < n; i++)
+        {
+            var ch = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+            if (ch is ScrollViewer sv) return sv;
+            if (FindScrollViewer(ch) is { } f) return f;
+        }
+        return null;
     }
 
     // =====================================================================================================
