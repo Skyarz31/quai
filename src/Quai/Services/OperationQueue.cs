@@ -39,6 +39,18 @@ public sealed class OperationJob
     public int DoneItems;
     public List<string> Errors { get; } = new();
     internal void AddError(string message) { lock (Gate) Errors.Add(message); }
+    /// <summary>One entry per item that failed, with the reason and what to do (shown in the problem window).</summary>
+    public List<Problem> Problems { get; } = new();
+    /// <summary>Records why <paramref name="path"/> failed: a one-line error and a full diagnosis.</summary>
+    internal void AddProblem(string path, Exception? ex, string? messageFormat = null)
+    {
+        var pr = FileProblem.Diagnose(path, ex);
+        lock (Gate)
+        {
+            if (Problems.Count < 200 && !Problems.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) Problems.Add(pr);
+            Errors.Add(messageFormat != null ? string.Format(messageFormat, pr.Name, pr.Reason) : $"{pr.Name} : {pr.Reason}");
+        }
+    }
     /// <summary>Source folders of a move, removed once empty when the whole job is done.</summary>
     internal List<string> SourceDirs { get; } = new();
     internal CopyPool? Pool;
@@ -207,7 +219,7 @@ public static class FileOperations
                 if (job.ResumeMode && !PathUtil.Exists(src)) { Interlocked.Increment(ref job.DoneItems); continue; } // already handled before the interruption
                 try { Process(job, src, job.DestDir, move, null); }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception ex) { job.AddError($"{System.IO.Path.GetFileName(src)} : {Describe(ex)}"); }
+                catch (Exception ex) { job.AddProblem(src, ex); }
             }
             pool.Drain();
             if (move) foreach (var dir in job.SourceDirs.OrderByDescending(d => d.Length)) { try { Directory.Delete(PathUtil.ToLong(dir)); } catch { /* not empty (errors or skipped files): left in place */ } }
@@ -307,7 +319,7 @@ public static class FileOperations
                 {
                     try { Process(job, child.FullName, dest, move, child); }
                     catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { job.AddError($"{child.Name} : {Describe(ex)}"); }
+                    catch (Exception ex) { job.AddProblem(child.FullName, ex); }
                 }
             }
             return;
@@ -366,12 +378,12 @@ public static class FileOperations
             if (move)
             {
                 try { File.SetAttributes(PathUtil.ToLong(src), FileAttributes.Normal); File.Delete(PathUtil.ToLong(src)); lock (job.Gate) job.Moved.Add((src, dest)); }
-                catch (Exception ex) { job.AddError(Tr("{0}: copied, but the original could not be deleted ({1})", name, Describe(ex))); }
+                catch (Exception ex) { job.AddProblem(src, ex, Tr("{0}: copied, but the original could not be deleted ({1})", "{0}", "{1}")); }
             }
             else lock (job.Gate) job.CopiedTo.Add(dest);
         }
         catch (OperationCanceledException) { throw; }
-        catch (Exception ex) { job.AddError($"{name} : {Describe(ex)}"); }
+        catch (Exception ex) { job.AddProblem(src, ex); }
     }
 
     private static long SafeLength(string p) { try { return new FileInfo(PathUtil.ToLong(p)).Length; } catch { return 0; } }
@@ -535,10 +547,10 @@ public static class FileOperations
             job.Current = System.IO.Path.GetFileName(p);
             try
             {
-                DeleteTree(p, job.Token, found => job.TotalItems += found - 1, () => Interlocked.Increment(ref job.DoneItems));
+                DeleteTree(p, job.Token, found => job.TotalItems += found - 1, () => Interlocked.Increment(ref job.DoneItems), (path, ex) => job.AddProblem(path, ex));
             }
             catch (OperationCanceledException) { throw; }
-            catch (Exception ex) { job.AddError($"{System.IO.Path.GetFileName(p)} : {Describe(ex)}"); }
+            catch (Exception ex) { job.AddProblem(p, ex); }
         }
     }
 
@@ -562,12 +574,13 @@ public static class FileOperations
     /// Deletes a file or a whole tree: files are removed by several threads at once (deleting is latency-bound), then the folders from the
     /// deepest up. Links are removed, never followed. <paramref name="found"/> receives the number of items once counted, <paramref name="deleted"/> is called per item.
     /// </summary>
-    public static void DeleteTree(string path, CancellationToken ct = default, Action<int>? found = null, Action? deleted = null)
+    public static void DeleteTree(string path, CancellationToken ct = default, Action<int>? found = null, Action? deleted = null, Action<string, Exception>? failed = null)
     {
         string lp = PathUtil.ToLong(path);
         FileAttributes attrs;
         try { attrs = File.GetAttributes(lp); } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return; }
         if ((attrs & FileAttributes.Directory) == 0) { RemoveFile(lp); found?.Invoke(1); deleted?.Invoke(); return; }
+        int failures = 0;   // with a "failed" callback the deletion goes on past an item that cannot be removed, and reports each one
 
         var dirs = new List<string>();
         var files = new List<string>();
@@ -591,14 +604,30 @@ public static class FileOperations
         }
         found?.Invoke(files.Count + dirs.Count + 1);
 
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, f => { RemoveFile(f); deleted?.Invoke(); });
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, f =>
+        {
+            try { RemoveFile(f); }
+            catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { Interlocked.Increment(ref failures); failed(f, ex); }
+            deleted?.Invoke();
+        });
         // Folders: deepest first, the siblings of one level in parallel.
         foreach (var level in dirs.GroupBy(d => d.Count(c => c == System.IO.Path.DirectorySeparatorChar)).OrderByDescending(g => g.Key))
         {
             ct.ThrowIfCancellationRequested();
-            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, d => { RemoveDir(d); deleted?.Invoke(); });
+            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, d =>
+            {
+                try { RemoveDir(d); }
+                catch (Exception ex) when (failed != null && ex is not OperationCanceledException)
+                {
+                    // A folder that stays only because something inside it failed is not a problem of its own.
+                    if (Volatile.Read(ref failures) == 0) failed(d, ex);
+                    Interlocked.Increment(ref failures);
+                }
+                deleted?.Invoke();
+            });
         }
-        RemoveDir(lp);
+        try { RemoveDir(lp); }
+        catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { if (Volatile.Read(ref failures) == 0) failed(path, ex); }
         deleted?.Invoke();
     }
 

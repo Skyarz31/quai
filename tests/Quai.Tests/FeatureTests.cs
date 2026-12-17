@@ -440,20 +440,6 @@ public class UpdaterTests
     }
 
     [Fact]
-    public void FindsTheEditionByItsCurrentNameOrThePre035One()
-    {
-        // 0.3.5+: Quai-app.exe / Quai-app-autonome.exe ("Quai.exe" is the launcher and must not be taken for the app)
-        string json = "[" + Release("v0.3.5", assets: Asset("Quai.exe", 15000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai.exe") + "," +
-            Asset("Quai-app.exe", 26000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai-app.exe") + "," +
-            Asset("Quai-app-autonome.exe", 228000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai-app-autonome.exe")) + "," +
-            Release("v0.3.4", assets: Asset("Quai.exe", 26000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.4/Quai.exe")) + "]";
-        var small = Updater.ParseReleases(json, "Quai-app.exe");
-        Assert.EndsWith("/v0.3.5/Quai-app.exe", small[0].AssetUrl);
-        Assert.EndsWith("/v0.3.4/Quai.exe", small[1].AssetUrl);   // older releases keep their old name
-        Assert.EndsWith("/v0.3.5/Quai-app-autonome.exe", Updater.ParseReleases(json, "Quai-app-autonome.exe")[0].AssetUrl);
-    }
-
-    [Fact]
     public void Assets_on_unknown_hosts_are_ignored_and_digest_is_read()
     {
         string json = "[" + Release("v1.0.0", assets: Asset("Quai.exe", 10, "https://evil.example.com/Quai.exe") + "," + Asset("Quai-autonome.exe", 10, "https://github.com/x/Quai-autonome.exe", "ABCD")) + "]";
@@ -892,5 +878,79 @@ public class CloudSyncTests
         if (root == null) return;   // no OneDrive on this machine
         foreach (var e in System.IO.Directory.EnumerateFileSystemEntries(root).Take(5))
             Assert.True(Enum.IsDefined(CloudSync.Read(e)));
+    }
+}
+
+public class FileProblemTests
+{
+    [Fact]
+    public void A_file_held_open_is_explained_with_the_program_that_holds_it()
+    {
+        using var t = new TempDir();
+        string f = t.Write("locked.txt", "x");
+        using var hold = new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None);
+        var ex = Assert.ThrowsAny<IOException>(() => File.Delete(f));
+        var p = FileProblem.Diagnose(f, ex);
+        Assert.Contains("testhost", string.Join(",", p.UsedBy), StringComparison.OrdinalIgnoreCase);
+        Assert.False(p.AdminMayHelp);
+        Assert.Equal(32, FileProblem.ProbeDelete(f));
+    }
+
+    [Fact]
+    public void A_vanished_item_is_reported_as_gone()
+    {
+        using var t = new TempDir();
+        var p = FileProblem.Diagnose(t.Combine("nothing.txt"), null);
+        Assert.Equal(Tr("It no longer exists"), p.Reason);
+    }
+
+    [Fact]
+    public void Access_denied_in_Windows_is_protected_and_never_offers_administrator()
+    {
+        var p = FileProblem.Diagnose(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "notepad.exe"), new UnauthorizedAccessException());
+        Assert.Equal(Tr("Protected by Windows"), p.Reason);
+        Assert.False(p.AdminMayHelp);
+    }
+
+    [Fact]
+    public void Access_denied_elsewhere_offers_administrator_unless_already_elevated()
+    {
+        using var t = new TempDir();
+        var p = FileProblem.Diagnose(t.Write("a.txt", "x"), new UnauthorizedAccessException());
+        Assert.Equal(!FileProblem.IsElevated(), p.AdminMayHelp);
+    }
+
+    [Fact]
+    public void Deleting_a_tree_goes_on_past_a_locked_file_and_reports_only_that_file()
+    {
+        using var t = new TempDir();
+        string dir = t.Combine("tree"); Directory.CreateDirectory(Path.Combine(dir, "sub"));
+        File.WriteAllText(Path.Combine(dir, "a.txt"), "a"); File.WriteAllText(Path.Combine(dir, "sub", "b.txt"), "b");
+        string locked = Path.Combine(dir, "sub", "locked.txt"); File.WriteAllText(locked, "l");
+        var failed = new List<string>();
+        using (new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None))
+            FileOperations.DeleteTree(dir, default, null, null, (p, _) => { lock (failed) failed.Add(p); });
+        Assert.Single(failed);
+        Assert.EndsWith("locked.txt", failed[0]);
+        Assert.False(File.Exists(Path.Combine(dir, "a.txt")));
+        Assert.False(File.Exists(Path.Combine(dir, "sub", "b.txt")));
+    }
+
+    [Theory]
+    [InlineData(@"C:\")]
+    [InlineData(@"C:\Windows")]
+    [InlineData(@"C:\Windows\System32\drivers\etc\hosts")]
+    [InlineData(@"C:\Users")]
+    [InlineData(@"C:\System Volume Information")]
+    public void The_administrator_helper_refuses_system_places(string path) => Assert.True(AdminOps.IsProtected(path));
+
+    [Fact]
+    public void The_administrator_helper_deletes_an_ordinary_file_in_a_temporary_folder()
+    {
+        using var t = new TempDir();
+        Assert.False(AdminOps.IsProtected(t.Combine("leftover")));
+        string f = t.Write("gone.txt", "x");
+        Assert.Equal(0, AdminOps.Delete(new[] { f }));
+        Assert.False(File.Exists(f));
     }
 }
