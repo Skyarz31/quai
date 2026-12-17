@@ -324,3 +324,100 @@ public class FolderReaderTests
         Assert.ThrowsAny<IOException>(() => FolderReader.Read(@"C:\this\does\not\exist\quai", false, "name", false, default, (_, _) => { }));
     }
 }
+
+public class RunCommandTests
+{
+    private static readonly string Cwd = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+
+    [Theory]
+    [InlineData("https://example.com/a?b=1", RunKind.Url)]
+    [InlineData("www.example.com", RunKind.Url)]
+    [InlineData("ms-settings:display", RunKind.Shell)]
+    [InlineData("shell:startup", RunKind.Shell)]
+    [InlineData("mailto:a@b.fr", RunKind.Shell)]
+    public void Schemes_are_recognised(string input, RunKind kind) => Assert.Equal(kind, RunCommand.Resolve(input, Cwd).Kind);
+
+    [Fact]
+    public void Drive_letter_is_a_folder_not_a_scheme()
+    {
+        var t = RunCommand.Resolve("C:", Cwd);
+        Assert.Equal(RunKind.Folder, t.Kind);
+        Assert.Equal(RunKind.Folder, RunCommand.Resolve(@"C:\Windows", Cwd).Kind);
+    }
+
+    [Fact]
+    public void Environment_variables_are_expanded()
+    {
+        var t = RunCommand.Resolve("%SystemRoot%", Cwd);
+        Assert.Equal(RunKind.Folder, t.Kind);
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.Windows), t.Target, ignoreCase: true);
+    }
+
+    [Fact]
+    public void Program_and_arguments_are_split()
+    {
+        var t = RunCommand.Resolve("cmd /k dir", Cwd);
+        Assert.Equal(RunKind.Program, t.Kind);
+        Assert.Equal("cmd", t.Target.Contains('\\') ? System.IO.Path.GetFileNameWithoutExtension(t.Target) : t.Target, ignoreCase: true);
+        Assert.Equal("/k dir", t.Args);
+    }
+
+    [Fact]
+    public void Quoted_program_with_spaces_keeps_its_arguments()
+    {
+        var t = RunCommand.Resolve("\"C:\\Program Files\\x y\\app.exe\" -v --flag", Cwd);
+        Assert.Equal(RunKind.Program, t.Kind);
+        Assert.Equal(@"C:\Program Files\x y\app.exe", t.Target);
+        Assert.Equal("-v --flag", t.Args);
+    }
+
+    [Fact]
+    public void Existing_file_is_opened_with_its_default_app()
+    {
+        using var t = new TempDir();
+        string f = t.Write("note.txt");
+        var r = RunCommand.Resolve("\"" + f + "\"", Cwd);
+        Assert.Equal(RunKind.File, r.Kind);
+        Assert.Equal(f, r.Target);
+    }
+
+    [Fact]
+    public void Relative_names_resolve_against_the_current_folder()
+    {
+        using var t = new TempDir();
+        t.Write("sub/readme.md");
+        Assert.Equal(RunKind.Folder, RunCommand.Resolve("sub", t.Path).Kind);
+        Assert.Equal(RunKind.File, RunCommand.Resolve(@"sub\readme.md", t.Path).Kind);
+    }
+
+    [Fact]
+    public void Empty_input_does_nothing() => Assert.Equal(RunKind.None, RunCommand.Resolve("   ", Cwd).Kind);
+
+    [Fact]
+    public void Unknown_program_is_reported_not_crashing()
+    {
+        var t = RunCommand.Resolve("quai-programme-qui-n-existe-pas", Cwd);
+        Assert.Equal(RunKind.Program, t.Kind);
+        string? err = RunCommand.Start(t, Cwd, false);
+        Assert.NotNull(err);
+    }
+
+    [Fact]
+    public void History_has_no_duplicates_and_is_capped()
+    {
+        Quai.Core.AppSettings.ReadOnly = true;
+        Quai.Core.AppSettings.Current.RunHistory.Clear();
+        for (int i = 0; i < 40; i++) RunCommand.Remember("cmd" + i);
+        RunCommand.Remember("CMD39");
+        var h = Quai.Core.AppSettings.Current.RunHistory;
+        Assert.Equal(25, h.Count);
+        Assert.Equal("CMD39", h[0]);
+        Assert.Single(h, x => x.Equals("cmd39", StringComparison.OrdinalIgnoreCase));
+    }
+}
+
+public class PaletteTests
+{
+    [Fact]
+    public void Normalize_removes_accents_and_case() => Assert.Equal("elements caches", Quai.Views.CommandPalette.Normalize("Éléments Cachés"));
+}

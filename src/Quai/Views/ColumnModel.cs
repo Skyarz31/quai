@@ -23,7 +23,7 @@ public static class ColumnModel
         new ColumnDef { Id = "name", Title = "Nom", Width = 0, MinWidth = 220 },
         new ColumnDef { Id = "date", Title = "Modifié le", Width = 150 },
         new ColumnDef { Id = "type", Title = "Type", Width = 150 },
-        new ColumnDef { Id = "size", Title = "Taille", Width = 96, RightAlign = true },
+        new ColumnDef { Id = "size", Title = "Taille", Width = 150, RightAlign = true },
     };
 
     public static event Action? Changed;

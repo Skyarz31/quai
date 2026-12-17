@@ -19,7 +19,7 @@ public partial class App : Application
         for (int i = 0; i < args.Length; i++)
         {
             string a = args[i].Trim('"');
-            if (a.StartsWith("--")) { if (a is "--bench" or "--out" or "--shellmenu" or "--theme" or "--view") i++; continue; }
+            if (a.StartsWith("--")) { if (a is "--bench" or "--out" or "--shellmenu" or "--theme" or "--view" or "--show") i++; continue; }
             if (a.StartsWith("/select,", StringComparison.OrdinalIgnoreCase))
             {
                 string f = a.Substring(8).Trim('"');

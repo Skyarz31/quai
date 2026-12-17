@@ -12,6 +12,10 @@ public sealed class FileItem : INotifyPropertyChanged
     public string Name { get; private set; }
     public bool IsDir { get; }
     public long Size { get; set; }
+    /// <summary>Espace libre (lecteurs seulement), -1 si inconnu.</summary>
+    public long Free { get; set; } = -1;
+    /// <summary>Taille calculée d'un dossier (-1 : inconnue).</summary>
+    public long FolderSize { get; set; } = -1;
     public DateTime Modified { get; set; }
     public FileAttributes Attributes { get; set; }
     public bool IsDrive { get; init; }

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -33,6 +34,9 @@ public sealed class AppSettings
     public List<string> Tabs { get; set; } = new();
     public int ActiveTab { get; set; }
     public List<string> Favorites { get; set; } = new();
+    public List<string> RunHistory { get; set; } = new();
+    public bool ShowSidebar { get; set; } = true;
+    public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
     public double Left { get; set; } = double.NaN;
     public double Top { get; set; } = double.NaN;
@@ -60,11 +64,10 @@ public sealed class AppSettings
             Current.Theme = Current.Palette == "classic" ? (Current.Theme == "auto" ? "system" : Current.Theme) : "vice";
             Current.Palette = "v2";
         }
-        if (Current.Favorites.Count == 0 && !File.Exists(FilePath))
-        {
-            foreach (var p in new[] { Known.Desktop, Known.Downloads, Known.Documents, Known.Pictures })
-                if (!string.IsNullOrEmpty(p) && Directory.Exists(p)) Current.Favorites.Add(p);
-        }
+        // Les favoris sont à l'utilisateur ; les dossiers usuels sont déjà sous « Emplacements ». Retire l'ancien amorçage automatique.
+        var seeded = new[] { Known.Desktop, Known.Downloads, Known.Documents, Known.Pictures };
+        if (Current.Favorites.Count == seeded.Length && Current.Favorites.SequenceEqual(seeded, StringComparer.OrdinalIgnoreCase))
+            Current.Favorites.Clear();
     }
 
     /// <summary>Vrai en mode test (--secondary / --bench) : rien n'est écrit dans les réglages de l'utilisateur.</summary>

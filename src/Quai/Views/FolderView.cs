@@ -83,6 +83,7 @@ public sealed class FolderView : Grid
         _list.AllowDrop = true;
         _list.SelectionMode = SelectionMode.Extended;
         _list.SetValue(TextSearch.TextPathProperty, "Name");
+        _list.IsTextSearchEnabled = true; // taper les premières lettres d'un nom pour s'y rendre, comme dans l'Explorateur
         _list.SelectionChanged += (_, _) => StateChanged?.Invoke();
         _list.PreviewMouseLeftButtonDown += OnPreviewMouseDown;
         _list.PreviewMouseMove += OnPreviewMouseMove;
