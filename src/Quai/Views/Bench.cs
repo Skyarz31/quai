@@ -14,6 +14,26 @@ namespace Quai.Views;
 ///   Quai.exe --bench &lt;dossier&gt; [--out fichier]   ouvre le dossier, écrit les temps, la mémoire, puis quitte.
 ///   Quai.exe --shellmenu &lt;chemin&gt; [--out fichier]  liste les entrées du menu contextuel natif, puis quitte.
 /// </summary>
+internal static class MemoryInfo
+{
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct PMC2
+    {
+        public uint cb, PageFaultCount;
+        public UIntPtr PeakWorkingSetSize, WorkingSetSize, QuotaPeakPagedPoolUsage, QuotaPagedPoolUsage, QuotaPeakNonPagedPoolUsage, QuotaNonPagedPoolUsage, PagefileUsage, PeakPagefileUsage, PrivateUsage, PrivateWorkingSetSize;
+        public ulong SharedCommitUsage;
+    }
+    [System.Runtime.InteropServices.DllImport("psapi.dll")]
+    private static extern bool GetProcessMemoryInfo(IntPtr h, out PMC2 c, uint cb);
+
+    /// <summary>Working set privé (ce que le Gestionnaire des tâches affiche comme « Mémoire »).</summary>
+    public static double PrivateWorkingSetMb()
+    {
+        var c = new PMC2 { cb = (uint)System.Runtime.InteropServices.Marshal.SizeOf<PMC2>() };
+        return GetProcessMemoryInfo(Process.GetCurrentProcess().Handle, out c, c.cb) ? (double)(ulong)c.PrivateWorkingSetSize / 1048576.0 : -1;
+    }
+}
+
 internal static class Bench
 {
     public static void Run(MainWindow window, FolderView view)
@@ -24,6 +44,7 @@ internal static class Bench
         if (bench == null && shell == null) return;
         string outFile = Arg("--out") ?? Path.Combine(Path.GetTempPath(), "quai-bench.txt");
         double startupMs = App.Clock.Elapsed.TotalMilliseconds;
+        double sinceProcessMs = (DateTime.Now - Process.GetCurrentProcess().StartTime).TotalMilliseconds;
 
         if (bench != null)
         {
@@ -44,6 +65,9 @@ internal static class Bench
                     sb.AppendLine($"folder={bench}");
                     sb.AppendLine($"items={items}");
                     sb.AppendLine($"window_loaded_ms={startupMs:F0}");
+                    sb.AppendLine("marks=" + string.Join(" ", App.Marks));
+                    sb.AppendLine($"since_process_start_ms={sinceProcessMs:F0}");
+                    sb.AppendLine($"private_ws_mb_after_5s={MemoryInfo.PrivateWorkingSetMb():F1}");
                     sb.AppendLine($"first_paint_ms={firstPaint:F1}");
                     sb.AppendLine($"complete_ms={complete:F1}");
                     sb.AppendLine($"private_mb_after_5s={p.PrivateMemorySize64 / 1048576.0:F1}");
