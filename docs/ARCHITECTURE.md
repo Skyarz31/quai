@@ -36,12 +36,12 @@ docs/
 
 ## Dépendances (une ligne de justification chacune)
 
-À remplir au fil de l'ajout. Candidats, **non encore ajoutés** :
+**Phase 1 : aucune dépendance tierce** dans l'application (seulement .NET 8 + WPF). Tests : `xunit` (MIT, projet de tests uniquement).
 
-| Bibliothèque | Licence | Justification |
+| Bibliothèque | Licence | Statut |
 |---|---|---|
-| `WPF-UI` 4.x | MIT | Contrôles Windows 11, déjà utilisée et surchargée par Terminus : on reprend la même base visuelle. |
-| `Microsoft.Data.Sqlite` | MIT | Cache des tailles de dossiers, étiquettes de couleur et favoris (Phase 2). |
+| `WPF-UI` 4.x | MIT | **Écartée.** Terminus l'utilise, mais ses contrôles sont presque tous surchargés ; la retirer réduit le démarrage et la RAM. Les styles sont réécrits dans `Resources/Skin.xaml` avec les valeurs exactes de Terminus, icônes Segoe Fluent. |
+| `Microsoft.Data.Sqlite` | MIT | Candidate pour la Phase 2 (cache des tailles de dossiers, étiquettes de couleur). Pas encore ajoutée. |
 
 ## Décisions ambiguës
 
@@ -53,3 +53,7 @@ Choix retenu = le plus simple et le plus rapide ; noté ici.
 | Stack | .NET 8 + WPF | Voir ci-dessus. |
 | Durées d'animation | ≤ 150 ms partout | Le brief l'exige (Terminus va jusqu'à 300 ms). |
 | Visibilité du dépôt | Privé | Par défaut, modifiable à tout moment. |
+| Lancement au démarrage de Windows | Option **désactivée par défaut**, clé `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (valeur `Quai`, lance `Quai.exe --startup`) | Demandé explicitement ; réversible depuis Réglages, sans droits administrateur, ne touche jamais `explorer.exe`. |
+| Menu contextuel natif | `IContextMenu/2/3` sur un thread STA dédié, ajouté en asynchrone après le menu Quai | Pas de latence à l'ouverture ; entrées de 7-Zip, Git, etc. conservées. Les interfaces COM sont déclarées « à plat » (sans héritage) pour garantir l'ordre de la vtable. Les verbes déjà fournis par Quai (copier, couper, supprimer, renommer, propriétés…) sont masqués côté natif. |
+| Publication | Exécutable unique autonome (`PublishSingleFile`, ReadyToRun, non compressé) | Zéro prérequis. La compression divise la taille par 2,5 mais double la RAM. |
+| Suppression | Corbeille par défaut (`SHFileOperation`), définitive seulement via `Maj+Suppr` avec confirmation, ou si la corbeille échoue (confirmation redemandée) | Jamais de perte de données silencieuse. |
