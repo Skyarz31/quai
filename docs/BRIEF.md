@@ -1,74 +1,74 @@
-# Cahier des charges — Quai
+# Requirements — Quai
 
-Explorateur de fichiers pour Windows 10/11 qui remplace l'Explorateur Windows : plus rapide, plus beau, plus utile, sans le superflu. Projet personnel : pas de télémétrie, pas de compte, pas de pub, 100 % gratuit.
+A file explorer for Windows 10/11 that replaces Windows Explorer: faster, nicer, more useful, without the superfluous. A personal project: no telemetry, no account, no ads, 100% free.
 
-Travail par phases. À la fin de chaque phase : l'app compile, se lance, est testée, résumé en 5 lignes max, puis phase suivante.
+Work in phases. At the end of each phase: the app builds, starts, is tested, a summary of at most 5 lines, then the next phase.
 
-## 0. Avant d'écrire du code
+## 0. Before writing code
 
-1. Lire le projet Terminus (`~/Desktop/Projets/Terminus`) et extraire : stack technique, design tokens (palette, typographies, rayons, ombres, espacements, densité), composants récurrents (barre de titre, liste, menu clic droit, boutons, recherche, scrollbars, tooltips, animations), ton visuel. Résultat dans `docs/DESIGN.md` : seule source de vérité visuelle, valeurs exactes de Terminus, pas de nouvelle identité. Composants absents de Terminus (arborescence, onglets, aperçu, fil d'Ariane) : dérivés dans le même langage.
-2. Choix de stack : garder celle de Terminus si native/légère. Si Electron ou équivalent lourd : Tauri 2 (Rust + UI web avec les mêmes tokens CSS) ou stack native équivalente. Justification en 3 lignes dans `docs/ARCHITECTURE.md`.
-3. Nom court dans l'esprit de « Terminus » : **Quai**.
+1. Read the Terminus project (`~/Desktop/Projets/Terminus`) and extract: tech stack, design tokens (palette, typefaces, radii, shadows, spacing, density), recurring components (title bar, list, context menu, buttons, search, scroll bars, tooltips, animations), visual tone. The result goes into `docs/DESIGN.md`: the only source of visual truth, exact Terminus values, no new identity. Components absent from Terminus (tree, tabs, preview, breadcrumb) are derived in the same language.
+2. Stack choice: keep Terminus's if it is native/light. If Electron or an equally heavy equivalent: Tauri 2 (Rust + web UI with the same CSS tokens) or an equivalent native stack. Three lines of justification in `docs/ARCHITECTURE.md`.
+3. A short name in the spirit of "Terminus": **Quai**.
 
-## 1. Reproches faits à l'Explorateur Windows (par priorité)
+## 1. Complaints about Windows Explorer (by priority)
 
-1. Lenteur et lags (ouverture de dossier, fermeture, clic droit, renommage, fuites mémoire, plantages).
-2. Fonctions manquantes : dual-pane, taille des dossiers, renommage en masse, aperçu, étiquettes de couleur, onglets rapides, raccourcis avancés.
-3. Recherche cassée ou lente (référence : Everything).
-4. Encombrement : recommandations, Copilot, boutons partout, trop de clics pour renommer / nouveau dossier.
-5. Alternatives et défauts : Files (lent, lourd), OneCommander (contrôles nombreux, navigation déroutante), Directory Opus / Total Commander (payants ou laids, courbe d'apprentissage), outils gratuits (datés ou complexes).
+1. Slowness and lag (opening a folder, closing, right-click, renaming, memory leaks, crashes).
+2. Missing features: dual pane, folder sizes, bulk rename, preview, color labels, fast tabs, advanced shortcuts.
+3. Broken or slow search (reference: Everything).
+4. Clutter: recommendations, Copilot, buttons everywhere, too many clicks to rename / create a folder.
+5. Alternatives and their flaws: Files (slow, heavy), OneCommander (many controls, confusing navigation), Directory Opus / Total Commander (paid or ugly, learning curve), free tools (dated or complex).
 
-Positionnement : aussi rapide que Directory Opus, aussi beau et simple que Files/OneCommander, gratuit, sans courbe d'apprentissage.
+Positioning: as fast as Directory Opus, as beautiful and simple as Files/OneCommander, free, no learning curve.
 
-## 2. Principes non négociables
+## 2. Non-negotiable principles
 
-- **Performance d'abord** (mesures dans `docs/PERF.md`) : démarrage à froid < 300 ms, dossier de 10 000 fichiers < 100 ms pour l'affichage initial, défilement 60 fps, RAM au repos < 80 Mo. Énumération asynchrone par lots, liste virtualisée, icônes/miniatures différées avec cache disque, rien sur le thread UI, annulation au changement de dossier. Pas de préchargement au démarrage de Windows.
-- **Simplicité** : rien d'inutile à l'écran. Actions courantes (renommer = F2 ou 1 clic, nouveau dossier, copier, coller, supprimer) en une seule action.
-- **Clavier partout** et palette de commandes (`Ctrl+K`).
-- **Sûr** : corbeille par défaut, suppression définitive avec confirmation explicite, file d'opérations avec progression, pause/annulation, gestion des conflits (remplacer / ignorer / renommer / appliquer à tous). Jamais de perte de données silencieuse.
-- **Fidèle à Terminus** : thème sombre d'abord, clair en option, animations ≤ 150 ms, respect de « réduire les animations » de Windows.
+- **Performance first** (measurements in `docs/PERF.md`): cold start < 300 ms, a 10,000-file folder < 100 ms for the initial display, 60 fps scrolling, idle RAM < 80 MB. Asynchronous batched enumeration, virtualized list, deferred icons/thumbnails with disk cache, nothing on the UI thread, cancellation when changing folder. No preloading at Windows startup.
+- **Simplicity**: nothing useless on screen. Common actions (rename = F2 or 1 click, new folder, copy, paste, delete) in a single action.
+- **Keyboard everywhere** and a command palette (`Ctrl+K`).
+- **Safe**: Recycle Bin by default, permanent deletion with explicit confirmation, operation queue with progress, pause/cancel, conflict handling (replace / skip / rename / apply to all). Never a silent loss of data.
+- **Faithful to Terminus**: dark theme first, light as an option, animations ≤ 150 ms, respect Windows' "reduce animations".
 
 ## 3. Phases
 
-### Phase 1 — Socle (MVP utilisable)
-- Barre de titre personnalisée style Terminus, fil d'Ariane cliquable et éditable (`Ctrl+L` / `Alt+D`, autocomplétion).
-- Arborescence latérale : Accès rapide / Favoris, lecteurs, dossiers utilisateur. Favoris par glisser-déposer.
-- Vues Détails, Liste, Icônes/miniatures. Tri et colonnes configurables. Sélection souris + clavier + rectangle.
-- Onglets (ouvrir, fermer, réordonner, restaurer), Précédent / Suivant / Parent.
-- Copier, couper, coller, glisser-déposer, renommer, supprimer, nouveau dossier/fichier, propriétés. File d'opérations avec progression.
-- Ouvrir avec l'application par défaut, « Ouvrir avec ».
-- Menu clic droit style Terminus incluant les entrées du menu contextuel natif Windows (via l'API shell), sans lenteur.
-- Fichiers cachés, extensions visibles, bascule rapide.
+### Phase 1 — Foundation (usable MVP)
+- Custom Terminus-style title bar, clickable and editable breadcrumb (`Ctrl+L` / `Alt+D`, autocompletion).
+- Side tree: Quick access / Favorites, drives, user folders. Favorites by drag and drop.
+- Details, List, Icons/thumbnails views. Configurable sorting and columns. Mouse + keyboard + rectangle selection.
+- Tabs (open, close, reorder, restore), Back / Forward / Parent.
+- Copy, cut, paste, drag and drop, rename, delete, new folder/file, properties. Operation queue with progress.
+- Open with the default application, "Open with".
+- Terminus-style right-click menu including the native Windows context menu entries (through the shell API), without slowness.
+- Hidden files, visible extensions, quick toggle.
 
-### Phase 2 — Ce que Windows refuse de faire
-- Double volet (`F6` / `Ctrl+Shift+D`), onglets par volet, copier/déplacer vers l'autre volet en un geste.
-- Taille des dossiers en arrière-plan, non bloquante, avec cache, bouton « calculer » à la demande.
-- Renommage en masse : numérotation, date, remplacement, regex, aperçu avant/après, annulation.
-- Volet d'aperçu : images, PDF, texte/code coloré, audio/vidéo, archives. Aperçu rapide à la barre d'espace.
-- Étiquettes de couleur et favoris par fichier/dossier, filtrables.
-- Annuler / Rétablir (`Ctrl+Z` / `Ctrl+Y`) pour déplacement, renommage, corbeille.
+### Phase 2 — What Windows refuses to do
+- Dual pane (`F6` / `Ctrl+Shift+D`), tabs per pane, copy/move to the other pane in one gesture.
+- Folder sizes in the background, non-blocking, cached, "calculate" button on demand.
+- Bulk rename: numbering, date, replace, regex, before/after preview, undo.
+- Preview pane: images, PDF, colored text/code, audio/video, archives. Quick preview on the space bar.
+- Color labels and favorites per file/folder, filterable.
+- Undo / Redo (`Ctrl+Z` / `Ctrl+Y`) for move, rename, Recycle Bin.
 
-### Phase 3 — Recherche instantanée
-- Recherche de noms quasi instantanée sur un lecteur NTFS (journal USN / MFT, dans l'esprit d'Everything), fallback sans droits. Filtres type, taille, date, dossier. Recherche à la frappe, tri par pertinence.
-- Recherche de contenu optionnelle dans le dossier courant.
+### Phase 3 — Instant search
+- Near-instant name search on an NTFS drive (USN journal / MFT, in the spirit of Everything), with a fallback that needs no special rights. Filters for type, size, date, folder. Search as you type, relevance sorting.
+- Optional content search in the current folder.
 
-### Phase 4 — Remplacer vraiment l'Explorateur
-- Gestionnaire par défaut pour l'ouverture de dossiers/lecteurs, `Win+E` si possible, **réversible** : bouton « Rétablir l'Explorateur Windows » + script de désinstallation.
-- Ne jamais toucher à `explorer.exe` comme shell (barre des tâches, bureau, Démarrer).
-- « Afficher dans le dossier » depuis les autres applis, réseau/SMB, lecteurs amovibles + éjection, OneDrive sans ralentir la liste.
-- Fenêtre unique réutilisée, restauration de session.
+### Phase 4 — Really replace Explorer
+- Default handler for opening folders/drives, `Win+E` if possible, **reversible**: a "Restore Windows Explorer" button + an uninstall script.
+- Never touch `explorer.exe` as the shell (taskbar, desktop, Start).
+- "Show in folder" from other applications, network/SMB, removable drives + eject, OneDrive without slowing the list.
+- A single reused window, session restore.
 
-### Phase 5 — Finitions
-- Paramètres simples, thèmes, densité (compact / confortable), raccourcis personnalisables.
-- Accessibilité : contrastes, clavier complet, lecteur d'écran, DPI.
-- Installeur léger + version portable, mise à jour manuelle.
-- Tests : conflits, chemins > 260 caractères, Unicode, noms réservés Windows, jeux de 100 000 fichiers pour valider `docs/PERF.md`.
+### Phase 5 — Polish
+- Simple settings, themes, density (compact / comfortable), customizable shortcuts.
+- Accessibility: contrast, full keyboard, screen reader, DPI.
+- Light installer + portable version, manual update.
+- Tests: conflicts, paths > 260 characters, Unicode, Windows reserved names, 100,000-file sets to validate `docs/PERF.md`.
 
-## 4. Livrables et méthode
+## 4. Deliverables and method
 
-- Dépôt propre : `README.md`, `docs/DESIGN.md`, `docs/ARCHITECTURE.md`, `docs/PERF.md`.
-- Commits petits et clairs, un par fonctionnalité.
-- Pas de dépendance inutile, chacune justifiée en une ligne dans `docs/ARCHITECTURE.md`.
-- Mesurer avant d'optimiser, noter les chiffres.
-- Décision ambiguë : option la plus simple et rapide, notée dans `docs/ARCHITECTURE.md`.
-- Aucune modification système/registre hors fonction réversible et documentée. Jamais d'élévation de droits sans prévenir.
+- A clean repository: `README.md`, `docs/DESIGN.md`, `docs/ARCHITECTURE.md`, `docs/PERF.md`.
+- Small, clear commits, one per feature.
+- No needless dependency, each justified in one line in `docs/ARCHITECTURE.md`.
+- Measure before optimizing, record the numbers.
+- Ambiguous decision: the simplest and fastest option, noted in `docs/ARCHITECTURE.md`.
+- No system/registry change outside a reversible, documented function. Never elevate rights without warning.

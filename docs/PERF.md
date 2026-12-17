@@ -1,42 +1,42 @@
 # PERF
 
-Chaque chiffre est mesuré, jamais estimé. Mesurer avant d'optimiser.
+Every figure is measured, never estimated. Measure before optimizing.
 
-## Cibles et mesures (v0.2.0, build Release)
+## Targets and measurements (v0.3.0, Release build)
 
-| Mesure | Cible | Mesuré | Statut |
+| Measure | Target | Measured | Status |
 |---|---|---|---|
-| Démarrage jusqu'à la fenêtre utilisable | < 300 ms | **≈ 360 ms** dans le code de Quai (≈ 480 ms depuis la création du processus) | ⚠️ proche, non atteint |
-| Idem, exécutable autonome (217 Mo) | < 300 ms | ≈ 345 ms + ≈ 600 ms de chargement du gros fichier = ≈ 1,1 s | ❌ (privilégier la version légère) |
-| Dossier de 10 000 fichiers : liste prête | < 100 ms | **≈ 17 ms** | ✅ |
-| Dossier de 100 000 fichiers : premières lignes / liste triée complète | — | ≈ 36 ms / ≈ 80 ms | ✅ |
-| RAM au repos (working set privé) | < 80 Mo | **≈ 40 Mo** au démarrage, **≈ 3–10 Mo** 2 s plus tard (pages rendues à Windows) | ✅ |
-| Octets privés engagés (commit) | — | ≈ 93 Mo (petit dossier), ≈ 126 Mo (100 000 fichiers) | — |
-| Défilement 100 000 fichiers | 60 fps | non mesuré (liste virtualisée) | ⏳ |
+| Startup until the window is usable | < 300 ms | **≈ 363 ms** inside Quai's code (≈ 484 ms from process creation; re-measured on v0.3.0, unchanged by the new features) | ⚠️ close, not reached |
+| Same, self-contained executable (217 MB) | < 300 ms | ≈ 345 ms + ≈ 600 ms to load the big file = ≈ 1.1 s | ❌ (prefer the light version) |
+| 10,000-file folder: list ready | < 100 ms | **≈ 17 ms** | ✅ |
+| 100,000-file folder: first rows / complete sorted list | — | ≈ 36 ms / ≈ 80 ms | ✅ |
+| Idle RAM (private working set) | < 80 MB | **≈ 40 MB** at startup, **≈ 3–10 MB** 2 s later (pages handed back to Windows) | ✅ |
+| Committed private bytes | — | ≈ 93 MB (small folder), ≈ 126 MB (100,000 files) | — |
+| Scrolling 100,000 files | 60 fps | not measured (virtualized list) | ⏳ |
 
-Date : 2026-12-17. Windows 11 (10.0.26300), SSD, .NET 8. Valeurs médianes de 5 à 7 lancements, fenêtre ouverte sur le 2e écran.
+Date: 2026-12-17. Windows 11 (10.0.26300), SSD, .NET 8. Median values of 5 to 7 launches, window opened on the 2nd screen.
 
-## Ce qui a été fait (v0.1 → v0.2)
+## What was done (v0.1 → v0.2)
 
-| Action | Effet mesuré |
+| Action | Measured effect |
 |---|---|
-| Échauffement de WPF sur un thread annexe pendant la lecture des réglages | − 65 à − 100 ms |
-| Sérialisation JSON générée à la compilation (sans réflexion) | − 30 ms |
-| GC non concurrent (un thread de moins) | − quelques Mo |
-| `ReadyToRun` | démarrage à froid du JIT évité |
-| `SetProcessWorkingSetSize` 2 s après le démarrage et à la réduction de la fenêtre | working set privé ≈ 40 → ≈ 3–10 Mo |
-| Rendu matériel conservé (le rendu logiciel testé : −35 Mo de RAM mais +120 ms au démarrage) | non retenu |
+| Warm up WPF on a side thread while the settings are read | −65 to −100 ms |
+| JSON serialization generated at compile time (no reflection) | −30 ms |
+| Non-concurrent GC (one thread less) | −a few MB |
+| `ReadyToRun` | avoids the JIT cold start |
+| `SetProcessWorkingSetSize` 2 s after startup and when the window is minimized | private working set ≈ 40 → ≈ 3–10 MB |
+| Hardware rendering kept (software rendering tested: −35 MB RAM but +120 ms startup) | not adopted |
 
-## Lecture honnête
+## Honest reading
 
-- Il reste ≈ 60 ms à gagner dans le code de Quai pour 300 ms ; le reste (≈ 120 ms avant `Main`) est le démarrage du runtime .NET + chargement de WPF, incompressible sans changer de technologie d'interface.
-- L'exécutable **autonome** unique (217 Mo) est lent à lancer (≈ + 600 ms : Windows et l'antivirus doivent le lire en entier). L'exécutable **léger** (24 Mo, nécessite le runtime « .NET 8 Desktop » déjà présent sur ce PC) démarre aussi vite qu'un dossier de fichiers. Les deux sont publiés ; la version légère est recommandée.
-- Variante autonome compressée testée : 84 Mo mais RAM ≈ 245 Mo : écartée.
-- « Working set privé » est ce que le Gestionnaire des tâches affiche dans la colonne Mémoire ; il remonte avec l'usage (miniatures, aperçus).
+- About 60 ms remain to be gained inside Quai's code to reach 300 ms; the rest (≈ 120 ms before `Main`) is the .NET runtime startup + WPF loading, incompressible without changing UI technology.
+- The single **self-contained** executable (217 MB) is slow to launch (≈ +600 ms: Windows and the antivirus must read it entirely). The **light** executable (24 MB, needs the ".NET 8 Desktop" runtime already present on this PC) starts as fast as a plain folder of files. Both are published; the light version is recommended.
+- Compressed self-contained variant tested: 84 MB but RAM ≈ 245 MB: rejected.
+- "Private working set" is what Task Manager shows in the Memory column; it grows back with use (thumbnails, previews).
 
-## Méthode
+## Method
 
-- `Quai.exe --bench <dossier> [--out fichier]` : ouvre le dossier (fenêtre sur le 2e écran, réglages en lecture seule), attend 5 s, écrit `items`, `window_loaded_ms`, `since_process_start_ms`, `first_paint_ms`, `complete_ms`, `marks` (phases), mémoire, puis quitte.
-- Jeux de test : 10 000 et 100 000 fichiers vides générés par script.
-- `--shellmenu <chemin>` mesure la construction du menu natif (≈ 470–640 ms au premier appel, hors thread d'interface).
-- Recherche : test automatique `Search_100k_entries_is_fast` (< 200 ms pour 50 000 entrées, en pratique quelques ms).
+- `Quai.exe --bench <folder> [--out file]`: opens the folder (window on the 2nd screen, read-only settings), waits 5 s, writes `items`, `window_loaded_ms`, `since_process_start_ms`, `first_paint_ms`, `complete_ms`, `marks` (phases), memory, then exits.
+- Test sets: 10,000 and 100,000 empty files generated by script.
+- `--shellmenu <path>` measures the construction of the native menu (≈ 470–640 ms on the first call, off the UI thread).
+- Search: automatic test `Search_100k_entries_is_fast` (< 200 ms for 50,000 entries, a few ms in practice).
