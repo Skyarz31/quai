@@ -1,73 +1,93 @@
 # Quai
 
-Explorateur de fichiers pour Windows 10/11, pensé pour remplacer l'Explorateur Windows : sobre, clavier d'abord, même identité visuelle que Terminus. Gratuit, sans télémétrie, sans compte, sans pub.
+A fast, minimal file explorer for Windows 10/11, designed to replace Windows Explorer: keyboard first, calm, with the same visual identity as Terminus. Free, no telemetry, no account, no ads.
 
-> **Version 0.2.0.** Voir le [cahier des charges](docs/BRIEF.md), l'[architecture](docs/ARCHITECTURE.md), le [design](docs/DESIGN.md), la [parité avec l'Explorateur](docs/PARITY.md) et les [mesures de performance](docs/PERF.md) (démarrage ≈ 360 ms : la cible de 300 ms n'est pas atteinte, détails dans PERF).
+> **Version 0.3.0.** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). English and French are built in (Settings → Language).
 
-## Fonctions
+## Features
 
-- **Quatre thèmes** : Vice City (identité Terminus, nuit bleu-violet et rose), Système (suit Windows), Clair, Sombre (un vrai mode sombre neutre, pas un Vice City assombri). Réglages → Apparence.
-- **Exécuter (équivalent de Win+R)** : `Ctrl+Maj+R`, ou tapez n'importe quoi dans la barre d'adresse ou la palette : dossier, programme, `shell:startup`, `ms-settings:`, URL, variables `%APPDATA%`. Historique ; Ctrl+Maj+Entrée pour lancer en administrateur (invite UAC de Windows, jamais automatique).
-- **Palette de commandes** `Ctrl+K` : toutes les actions, la recherche ignore les accents.
-- **Recherche dans les sous-dossiers** `Ctrl+E` : index des noms en mémoire, résultats instantanés, ce dossier ou tout le lecteur, jokers `*` et `?`. Rien n'est écrit sur le disque.
-- **Double volet** `F3` (`Tab` change de volet, `F5`/`F6` copient/déplacent vers l'autre volet) et **volet d'aperçu** `Alt+P` (images, texte, propriétés, dossiers).
-- **Renommage en masse** (`F2` sur plusieurs éléments) : rechercher/remplacer, expressions régulières, compteur, modèle `{name}` `{n:3}` `{date}`, casse, aperçu en direct, conflits détectés avant d'écrire.
-- **Annuler / rétablir** `Ctrl+Z` / `Ctrl+Y` : copie, déplacement, renommage, création, corbeille (restauration réelle).
-- **Étiquettes de couleur** (clic droit → Étiquette de couleur) : enregistrées dans `%APPDATA%\Quai\labels.json`, elles suivent les renommages et déplacements faits dans Quai.
-- **Taille des dossiers** (Réglages, ou clic droit → Calculer la taille), calculée en arrière-plan.
-- Fil d'Ariane cliquable et modifiable, onglets restaurés au démarrage, précédent / suivant / parent, barre latérale (Favoris, Récents, OneDrive, Corbeille, Réseau, lecteurs avec espace libre).
-- Vues Détails / Liste / Icônes (miniatures), tri et colonnes, sélection au clavier, à la souris et au rectangle.
-- Copier / couper / coller / glisser-déposer avec file d'opérations (progression, pause, annulation, conflits), suppression vers la corbeille ; suppression définitive seulement avec `Maj+Suppr` + confirmation.
-- Menu clic droit Terminus complété par les entrées natives de Windows (7-Zip, Git…), Nouveau ▸ (types de fichiers Windows), ZIP / extraire, raccourci, Terminal.
-- Chemins de plus de 260 caractères, noms Unicode, noms réservés Windows refusés proprement.
+- **Four themes**: Vice City (Terminus identity, blue-purple night and pink), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.
+- **Run (the Win+R equivalent)**: `Ctrl+Shift+R`, or type anything into the address bar or the palette: folder, program, `shell:startup`, `ms-settings:`, URL, `%APPDATA%` variables. History; `Ctrl+Shift+Enter` runs as administrator (Windows UAC prompt, never automatic).
+- **Command palette** `Ctrl+K`: every action; search ignores accents.
+- **Quick Look**: `Space` on a file shows it large (images, text, PDF first page, audio, video); arrows browse the folder.
+- **Search in subfolders** `Ctrl+E`: in-memory name index, instant results, this folder or the whole drive, wildcards `*` and `?`, and filters: `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, `content:word` (searches inside text files). Nothing is written to disk.
+- **Disk usage analysis** (Tools menu or palette): folders by size, the largest files, exact duplicate files (size, then 64 KB, then SHA-256), with a safe "move to Recycle Bin".
+- **Select by pattern** (`Num +` / `Num -`, `Num *` inverts), with the selection size in the status bar.
+- **Dual pane** `F3` (`Tab` switches pane, `F5`/`F6` copy/move to the other pane), pane comparison, and a **preview pane** `Alt+P`.
+- **Bulk rename** (`F2` on several items): find/replace, regular expressions, counter, pattern `{name}` `{n:3}` `{date}`, case, live preview, conflicts detected before anything is written.
+- **Undo / redo** `Ctrl+Z` / `Ctrl+Y`: copy, move, rename, create, Recycle Bin (real restore).
+- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts; optional checksum verification; operations interrupted by a crash can be resumed at the next start.
+- **Color labels**, **folder sizes**, **grouping** (type, date, size), optional columns (date created, dimensions, attributes), icon zoom (`Ctrl` + wheel), interface size.
+- **Back / Forward history**: right-click either button for the list of visited folders.
+- **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Quai\keys.json`), **portable mode** (create an empty `portable.txt` next to `Quai.exe`: settings then live in a `data` folder beside it).
+- **Tools** in the context menu: checksum, symbolic links and junctions, copy path as…, open in Visual Studio Code.
+- **Versions and updates**: a discreet badge next to Settings when a new release is out; a window lists every release with its download size and notes, shows a progress bar, and can install any older version too. See [Updates](#updates).
+- Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives with free space).
+- Details / List / Icons views (thumbnails), sorting and columns, selection by keyboard, mouse and rectangle.
+- Right-click menu completed by the native Windows entries (7-Zip, Git…), New ▸ (Windows file types), ZIP / extract, shortcut, Terminal.
+- Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.
 
-## Raccourcis
+## Shortcuts
 
 | | |
 |---|---|
-| `Ctrl+K` | Palette de commandes |
-| `Ctrl+Maj+R` | Exécuter… |
-| `Ctrl+E` | Rechercher dans les sous-dossiers |
-| `Ctrl+L` / `Alt+D` / `F4` | Modifier le chemin |
-| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | Nouvel onglet / fermer / suivant (`Maj` : précédent) |
-| `Ctrl+N` | Nouvelle fenêtre |
-| `Alt+←` / `Alt+→` / `Alt+↑` / `Retour arrière` | Précédent / suivant / dossier parent |
-| `Entrée` / `Alt+Entrée` | Ouvrir / propriétés |
-| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copier / couper / coller |
-| `Ctrl+Z` / `Ctrl+Y` | Annuler / rétablir |
-| `F2` | Renommer (en masse si plusieurs éléments) |
-| `Suppr` / `Maj+Suppr` | Corbeille / suppression définitive (confirmée) |
-| `Ctrl+Maj+N` | Nouveau dossier |
-| `Ctrl+Maj+C` | Copier le chemin |
-| `Ctrl+A` / `Échap` | Tout sélectionner / désélectionner |
-| `Ctrl+1` `Ctrl+2` `Ctrl+3` | Vue Détails / Liste / Icônes |
-| `Ctrl+H` | Fichiers cachés |
-| `Ctrl+F` | Filtrer le dossier |
-| `Ctrl+B` | Barre latérale |
-| `F3` / `Tab` / `F5` `F6` | Double volet / changer de volet / copier, déplacer vers l'autre volet |
-| `Alt+P` | Volet d'aperçu |
-| `F5` | Actualiser (hors double volet) |
+| `Ctrl+K` | Command palette |
+| `Ctrl+Shift+R` | Run… |
+| `Ctrl+E` | Search in subfolders |
+| `Space` | Quick Look |
+| `Ctrl+L` / `Alt+D` / `F4` | Edit the path |
+| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New tab / close / next (`Shift`: previous) |
+| `Ctrl+N` | New window |
+| `Alt+←` / `Alt+→` / `Alt+↑` / `Backspace` | Back / forward / parent folder |
+| `Enter` / `Alt+Enter` | Open / properties |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy / cut / paste |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `F2` | Rename (bulk when several items) |
+| `Del` / `Shift+Del` | Recycle Bin / permanent deletion (confirmed) |
+| `Ctrl+Shift+N` | New folder |
+| `Ctrl+Shift+C` | Copy path |
+| `Ctrl+A` / `Esc` | Select all / deselect |
+| `Num +` / `Num -` / `Num *` | Select by pattern / deselect by pattern / invert |
+| `Ctrl+1` `Ctrl+2` `Ctrl+3` | Details / List / Icons view |
+| `Ctrl+=` `Ctrl+-` `Ctrl+0` | Icon zoom in / out / reset |
+| `Ctrl+H` | Hidden files |
+| `Ctrl+F` | Filter the folder |
+| `Ctrl+B` | Sidebar |
+| `F3` / `Tab` / `F5` `F6` | Dual pane / switch pane / copy, move to the other pane |
+| `Alt+P` | Preview pane |
+| `F5` | Refresh (outside dual pane) |
 
-## Installer
+## Install
 
-Deux exécutables uniques sur la page [Releases](https://github.com/Skyarz31/quai/releases) :
+Two single executables on the [Releases](https://github.com/Skyarz31/quai/releases) page:
 
-- **`Quai.exe`** (≈ 24 Mo, recommandé) : nécessite le *.NET 8 Desktop Runtime* (déjà présent sur beaucoup de PC ; Windows propose de l'installer sinon). Démarrage le plus rapide.
-- **`Quai-autonome.exe`** (≈ 217 Mo) : aucun prérequis, mais plus lent à démarrer (≈ + 600 ms).
+- **`Quai.exe`** (about 24 MB, recommended): needs the *.NET 8 Desktop Runtime* (already present on many PCs; Windows offers to install it otherwise). Fastest startup.
+- **`Quai-autonome.exe`** (about 217 MB): no prerequisite, but slower to start (about +600 ms). ("autonome" is French for "standalone".)
 
-Lancez-le où vous voulez, ou utilisez `installer/Install-Quai.ps1` (copie dans `%LOCALAPPDATA%\Programs\Quai`, raccourci du menu Démarrer, entrée « Applications » ; `-Uninstall` retire tout, sans droits administrateur).
+Run it from anywhere, or use `installer/Install-Quai.ps1` (copies to `%LOCALAPPDATA%\Programs\Quai`, Start menu shortcut, "Apps" entry; `-Uninstall` removes everything, no administrator rights).
 
-Windows SmartScreen peut avertir : l'exécutable n'est pas signé.
+Windows SmartScreen may warn: the executable is not signed. Each release publishes `SHA256SUMS.txt` so you can verify your download.
 
-### Options qui modifient le registre (toutes désactivées par défaut, réversibles, sans droits administrateur)
+### Options that change the registry (all off by default, reversible, no administrator rights)
 
-- **Lancer au démarrage de Windows** : valeur `Quai` dans `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-- **Ouvrir les dossiers avec Quai** : verbe `Quai` défini comme action par défaut de `HKCU\Software\Classes\Directory\shell` et `Drive\shell`. La valeur d'origine est sauvegardée (`HKCU\Software\Quai\DefaultHandlerBackup`) et restaurée à la désactivation. Win+E, le bureau et la barre des tâches restent à l'Explorateur de Windows ; Quai ne touche jamais à `explorer.exe`.
-- `Quai.exe --cleanup` retire ces deux options en une commande.
+- **Start with Windows**: value `Quai` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
+- **Open folders with Quai**: verb `Quai` set as the default action of `HKCU\Software\Classes\Directory\shell` and `Drive\shell`. The original value is backed up (`HKCU\Software\Quai\DefaultHandlerBackup`) and restored when turned off. Win+E, the desktop and the taskbar stay with Windows Explorer; Quai never touches `explorer.exe`.
+- `Quai.exe --cleanup` removes both options in one command.
 
-Données : `%APPDATA%\Quai\settings.json` et `labels.json` (supprimez-les pour tout réinitialiser).
+Data: `%APPDATA%\Quai\settings.json`, `labels.json`, `keys.json` (delete them to reset everything).
 
-## Construire
+## Updates
+
+Quai can tell you when a new version is out, and lets you install any published version, older ones included.
+
+- **What it does**: at most once every 12 hours it asks `api.github.com` for the public list of this repository's releases (one anonymous request, no identifier, nothing else is sent). Only stable releases count; drafts and pre-releases are ignored. You can turn it off in Settings → Updates and still check by hand in the Versions window.
+- **Nothing is installed without your click.** The Versions window shows each release with its date, the size you would download, and its notes (in your language when a translation is published, in English otherwise).
+- **Verification**: the download must come from a GitHub host over HTTPS, match the published size and SHA-256 (the release asset digest or `SHA256SUMS.txt`), be a Windows program, and report the version it is supposed to be. Otherwise nothing is replaced.
+- **Rollback**: the running exe is renamed to `Quai.exe.old`, the new one takes its place, Quai restarts, and the `.old` file is deleted at the next start. Your settings are untouched.
+- **No elevation**: if Quai sits in a folder you cannot write to, it says so instead of asking for administrator rights.
+- **Scripting**: `Quai.exe --install-version 0.2.0 [--no-restart] [--out result.txt]` installs a published version without opening a window.
+
+## Build
 
 ```powershell
 dotnet build src/Quai/Quai.csproj -c Release
@@ -75,8 +95,16 @@ dotnet test tests/Quai.Tests/Quai.Tests.csproj
 dotnet publish src/Quai/Quai.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:IncludeNativeLibrariesForSelfExtract=true -o pub-fd
 ```
 
-Mesures : `Quai.exe --bench <dossier>` (voir [PERF](docs/PERF.md)).
+Measurements: `Quai.exe --bench <folder>` (see [PERF](docs/PERF.md)).
 
-## Licence
+### Translations
+
+The source text is English and is its own key: `Tr("Open")`. French lives in `src/Quai/Locales/fr.json`; a unit test fails when a string has no French entry. To add a language, add `Locales/xx.json`, one line in `Loc.Languages`, and a `release-notes/<version>/xx.md` file per release.
+
+### Releasing
+
+Release notes live in `release-notes/<version>/en.md` (and one file per language). `tools/Build-Release.ps1` publishes both executables and produces `SHA256SUMS.txt` and `release-notes.json` (`{"en": "…", "fr": "…"}`), which the in-app Versions window reads. The GitHub release body and `CHANGELOG.md` are in English.
+
+## License
 
 MIT

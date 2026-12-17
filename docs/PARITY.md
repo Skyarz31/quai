@@ -1,74 +1,76 @@
-# Parité avec l'Explorateur de fichiers Windows
+# Parity with Windows File Explorer
 
-État au 2026-12-17 (v0.2.0). ✅ fait · ⚠️ partiel (voir note) · ❌ pas fait · ➕ en plus de l'Explorateur.
+State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕ on top of Explorer.
 
 ## Navigation
 
-| Fonction de l'Explorateur | Quai | Note |
+| Explorer feature | Quai | Note |
 |---|---|---|
-| Barre d'adresse modifiable, fil d'Ariane cliquable avec sous-dossiers | ✅ | `Ctrl+L`, `Alt+D`, `F4`, autocomplétion |
-| Taper une commande dans la barre d'adresse (`notepad`, `shell:startup`, URL) | ✅ | Même comportement que l'Explorateur |
-| Précédent / suivant / parent, boutons 4 et 5 de la souris | ✅ | `Alt+←/→/↑`, `Retour arrière` |
-| Liste déroulante de l'historique | ❌ | Historique par onglet, accessible avec précédent/suivant |
-| Onglets (Windows 11) | ✅ | Glisser pour réordonner, clic milieu pour fermer, restaurés au démarrage |
-| Nouvelle fenêtre | ✅ | `Ctrl+N` (un 2e lancement de Quai ouvre un onglet dans la fenêtre existante) |
-| Accès rapide / favoris par glisser-déposer | ✅ | Section « Favoris » |
-| Fichiers récents | ✅ | « Récents » (dossier Récents de Windows) |
-| Ce PC avec espace libre des lecteurs | ✅ | « X libres sur Y » |
-| Dossiers utilisateur, OneDrive | ✅ | OneDrive si présent |
-| Arborescence avec dossiers dépliables | ✅ | |
-| Corbeille | ⚠️ | S'ouvre dans la fenêtre Windows ; la restauration depuis Quai se fait avec `Ctrl+Z` |
-| Réseau, chemins UNC `\\serveur\partage` | ⚠️ | Les chemins UNC se tapent et se naviguent ; « Réseau » ouvre la vue Windows |
-| Bibliothèques, Linux/WSL dans le volet | ❌ | `\\wsl$\` se tape dans la barre d'adresse |
+| Editable address bar, clickable breadcrumb with subfolders | ✅ | `Ctrl+L`, `Alt+D`, `F4`, autocompletion |
+| Typing a command in the address bar (`notepad`, `shell:startup`, URL) | ✅ | Same behavior as Explorer |
+| Back / forward / parent, mouse buttons 4 and 5 | ✅ | `Alt+←/→/↑`, `Backspace` |
+| History drop-down | ✅ | Right-click on Back / Forward: the list of visited folders |
+| Tabs (Windows 11) | ✅ | Drag to reorder, middle click to close, restored at startup |
+| New window | ✅ | `Ctrl+N` (a 2nd launch of Quai opens a tab in the existing window) |
+| Quick access / favorites by drag and drop | ✅ | "Favorites" section |
+| Recent files | ✅ | "Recent" (the Windows Recent folder) |
+| This PC with free space of drives | ✅ | "X free of Y" |
+| User folders, OneDrive | ✅ | OneDrive if present |
+| Tree with expandable folders | ✅ | |
+| Recycle Bin | ⚠️ | Opens in the Windows window; restoring from Quai is done with `Ctrl+Z` |
+| Network, UNC paths `\\server\share` | ⚠️ | UNC paths can be typed and browsed; "Network" opens the Windows view |
+| Libraries, Linux/WSL in the pane | ❌ | `\\wsl$\` can be typed in the address bar |
 
-## Affichage
+## Display
 
-| Fonction | Quai | Note |
+| Feature | Quai | Note |
 |---|---|---|
-| Détails, Liste, Icônes | ✅ | `Ctrl+1/2/3` |
-| Miniatures d'images et de vidéos | ✅ | Cache de miniatures de Windows |
-| Colonnes triables, redimensionnables, masquables | ⚠️ | Nom, Date de modification, Type, Taille (les colonnes supplémentaires de l'Explorateur : ❌) |
-| Fichiers cachés, extensions | ✅ | `Ctrl+H` |
-| Volet de navigation (afficher/masquer) | ✅ | `Ctrl+B` |
-| Volet d'aperçu et de détails | ✅ | `Alt+P` : images, texte, dossiers, propriétés |
-| Tailles d'icônes multiples, mosaïques, contenu | ❌ | Une seule taille d'icône |
-| Regrouper par | ❌ | |
-| Cases à cocher de sélection | ❌ | |
-| Densité compacte | ✅ | Réglages |
-| Taper les premières lettres d'un nom pour y aller | ✅ | |
+| Details, List, Icons | ✅ | `Ctrl+1/2/3` |
+| Image and video thumbnails | ✅ | Windows thumbnail cache |
+| Sortable, resizable, hideable columns | ✅ | Name, Date modified, Type, Size, plus optional Date created, Dimensions, Attributes (right-click the header) |
+| Hidden files, extensions | ✅ | `Ctrl+H` |
+| Navigation pane (show/hide) | ✅ | `Ctrl+B` |
+| Preview and details pane | ✅ | `Alt+P`: images, text, folders, properties |
+| Several icon sizes | ✅ | `Ctrl` + wheel in the Icons view (tiles and content layouts: ❌) |
+| Group by | ✅ | Type, date, size (right-click the header) |
+| Selection check boxes | ❌ | |
+| Compact density | ✅ | Settings |
+| Type the first letters of a name to jump to it | ✅ | |
 
-## Opérations sur les fichiers
+## File operations
 
-| Fonction | Quai | Note |
+| Feature | Quai | Note |
 |---|---|---|
-| Copier, couper, coller, glisser-déposer (`Ctrl` copie, `Maj` déplace) | ✅ | File d'attente avec progression, pause, annulation |
-| Conflits : remplacer / ignorer / garder les deux / appliquer à tous | ✅ | |
-| Renommer (`F2`, clic lent) | ✅ | |
-| Renommer en masse | ➕ | `F2` sur plusieurs éléments : recherche/remplacement, expressions régulières, compteur, modèle, casse, aperçu |
-| Supprimer vers la corbeille, définitivement (`Maj+Suppr`) | ✅ | Confirmation pour la suppression définitive |
-| Annuler / rétablir (`Ctrl+Z` / `Ctrl+Y`) | ✅ | Copie, déplacement, renommage, création, mise à la corbeille (restauration réelle) |
-| Nouveau dossier / fichier / raccourci / types Windows (Word, BMP…) | ✅ | Entrées `ShellNew` lues dans le registre |
-| Propriétés, « Ouvrir avec », « Envoyer vers », partage, 7-Zip, Git… | ✅ | Menu natif de Windows ajouté sous le menu Quai |
-| Exécuter en tant qu'administrateur | ✅ | Par le menu natif ; invite UAC de Windows |
-| Compresser en ZIP, extraire | ✅ | ZIP uniquement dans Quai (7z, rar : via le menu natif si installé) |
-| Copier le chemin | ✅ | `Ctrl+Maj+C` |
-| Ouvrir dans le Terminal | ✅ | Terminal Windows, sinon PowerShell |
-| Rotation d'image, graver, imprimer, formater, éjecter | ⚠️ | Seulement via le menu natif (verbes de Windows) |
-| Statut de synchronisation OneDrive (pastilles) | ❌ | |
+| Copy, cut, paste, drag and drop (`Ctrl` copies, `Shift` moves) | ✅ | Queue with progress, speed, time left, pause, cancel; resumes after a crash |
+| Conflicts: replace / skip / keep both / apply to all | ✅ | |
+| Rename (`F2`, slow click) | ✅ | |
+| Bulk rename | ➕ | `F2` on several items: find/replace, regular expressions, counter, pattern, case, preview |
+| Delete to the Recycle Bin, permanently (`Shift+Del`) | ✅ | Confirmation for permanent deletion |
+| Undo / redo (`Ctrl+Z` / `Ctrl+Y`) | ✅ | Copy, move, rename, create, Recycle Bin (real restore) |
+| New folder / file / shortcut / Windows types (Word, BMP…) | ✅ | `ShellNew` entries read from the registry |
+| Properties, "Open with", "Send to", sharing, 7-Zip, Git… | ✅ | Native Windows menu added below the Quai menu |
+| Run as administrator | ✅ | Through the native menu; Windows UAC prompt |
+| Compress to ZIP, extract | ✅ | ZIP only in Quai (7z, rar: through the native menu if installed) |
+| Copy path | ✅ | `Ctrl+Shift+C`, and "Copy as…" (quoted, forward slashes, file:// link) |
+| Open in Terminal | ✅ | Windows Terminal, otherwise PowerShell |
+| Image rotation, burn, print, format, eject | ⚠️ | Only through the native menu (Windows verbs) |
+| OneDrive sync status (badges) | ❌ | |
+| Verify copies with a checksum | ➕ | Optional, Settings |
+| Checksum, links and junctions, open in VS Code | ➕ | Context menu → Tools |
 
-## Recherche et lancement
+## Search and launch
 
-| Fonction | Quai | Note |
+| Feature | Quai | Note |
 |---|---|---|
-| Recherche dans les sous-dossiers | ✅ | `Ctrl+E` : noms de fichiers, instantanée, ce dossier ou tout le lecteur, jokers `*` `?` |
-| Recherche dans le contenu des fichiers, filtres date/taille | ❌ | |
-| Filtre du dossier courant | ➕ | `Ctrl+F` |
-| Index NTFS instantané via le journal USN | ⚠️ | Remplacé par un index en mémoire sans droits administrateur (voir ARCHITECTURE.md) |
-| **Exécuter (Win+R)** | ✅ | `Ctrl+Maj+R`, ou taper dans la palette `Ctrl+K`, ou dans la barre d'adresse |
+| Search in subfolders | ✅ | `Ctrl+E`: instant file names, this folder or the whole drive, wildcards `*` `?` |
+| Search inside file contents, date/size/type filters | ✅ | `content:`, `date:`, `size:`, `type:`, `ext:` |
+| Filter the current folder | ➕ | `Ctrl+F` |
+| Instant NTFS index through the USN journal | ⚠️ | Replaced by an in-memory index that needs no administrator rights (see ARCHITECTURE.md) |
+| **Run (Win+R)** | ✅ | `Ctrl+Shift+R`, or type in the palette `Ctrl+K`, or in the address bar |
 
-## En plus
+## On top
 
-Double volet (`F3`), palette de commandes (`Ctrl+K`), étiquettes de couleur, taille des dossiers, 4 thèmes (Vice City, Système, Clair, Sombre), dossier par défaut réversible, instance unique.
+Dual pane (`F3`) and pane comparison, command palette (`Ctrl+K`), Quick Look (`Space`), disk usage analysis with duplicates, select by pattern, color labels, folder sizes, workspaces, custom shortcuts, portable mode, 4 themes (Vice City, System, Light, Dark), reversible default folder handler, single instance, English and French, versions and updates with rollback.
 
-## Ce que Quai ne fera pas
-Remplacer `explorer.exe` comme shell Windows (bureau, barre des tâches, `Win+E`) : explicitement exclu par le cahier des charges.
+## What Quai will not do
+Replace `explorer.exe` as the Windows shell (desktop, taskbar, `Win+E`): explicitly excluded by the requirements.

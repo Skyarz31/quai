@@ -1,191 +1,193 @@
-# DESIGN — source de vérité visuelle
+# DESIGN — visual source of truth
 
-Extrait de **Terminus** (`Desktop/Projets/Terminus`, fichiers `Views/Skin.cs`, `Resources/Skin.xaml`, `Views/MainWindow.xaml`, `Views/RowView.cs`, `Views/ProcessesPage.xaml(.cs)`, `Views/ContextMenuBuilder.cs`, `Views/Badges.cs`). Les valeurs ci-dessous sont **exactes**. Quand une valeur est dérivée pour un composant qui n'existe pas dans Terminus, elle est marquée **(dérivé)**. On n'invente pas de nouvelle identité.
+Extracted from **Terminus** (`Desktop/Projets/Terminus`, files `Views/Skin.cs`, `Resources/Skin.xaml`, `Views/MainWindow.xaml`, `Views/RowView.cs`, `Views/ProcessesPage.xaml(.cs)`, `Views/ContextMenuBuilder.cs`, `Views/Badges.cs`). The values below are **exact**. When a value is derived for a component that does not exist in Terminus, it is marked **(derived)**. No new identity is invented.
 
-## Ton général
+## General tone
 
-Épuré et feutré, inspiré d'Apple. Fonds unis (pas de Mica, pas d'acrylique), cartes aux grands arrondis, **un seul accent** (avec un second ton pour les dégradés), filets très fins et discrets, contrôles segmentés, survols en voile translucide, police système « Segoe UI Variable ». Thème sombre en priorité, clair en option. Palette par défaut : « Vice » (bleu `#395FCE` et rose `#FF8395`) ; palette « Classique » (bleu seul) en alternative. Réglage : thème Système (suit Windows) / Clair / Sombre.
+Clean and muted, Apple-inspired. Solid backgrounds (no Mica, no acrylic), cards with large radii, **a single accent** (with a second tone for gradients), very thin discreet rules, segmented controls, translucent hover veils, the system font "Segoe UI Variable". Dark theme first, light as an option. Default palette: "Vice" (blue `#395FCE` and pink `#FF8395`); a "Classic" palette (blue only) as an alternative. Setting: System theme (follows Windows) / Light / Dark.
 
 ## Palettes
 
-Chaque palette a 18 rôles. Sombre par défaut = **Vice nuit**, clair par défaut = **Vice jour**.
+Each palette has 18 roles. Default dark = **Vice night**, default light = **Vice day**.
 
-| Rôle | Vice nuit (sombre) | Vice jour (clair) | Minuit (sombre classique) | Neige (clair classique) |
+| Role | Vice night (dark) | Vice day (light) | Midnight (classic dark) | Snow (classic light) |
 |---|---|---|---|---|
-| Bg (fond fenêtre) | `#0D1128` | `#F6F8FF` | `#1C1C1E` | `#F6F6F9` |
-| Panel (rail, en-têtes, barres) | `#141A3D` | `#ECF0FC` | `#252527` | `#ECECF1` |
-| Raised (cartes, menus, champs) | `#1B2350` | `#FFFFFF` | `#2C2C2E` | `#FFFFFF` |
-| Hover (pistes, survol plein) | `#28336B` | `#E3E9FA` | `#3A3A3C` | `#E5E5EB` |
-| Line (filet) | `#2A3466` | `#DDE3F5` | `#38383B` | `#E0E0E7` |
-| LineStrong (bordure de fenêtre, menus) | `#44509A` | `#C3CCE8` | `#545458` | `#C6C6CE` |
+| Bg (window background) | `#0D1128` | `#F6F8FF` | `#1C1C1E` | `#F6F6F9` |
+| Panel (rail, headers, bars) | `#141A3D` | `#ECF0FC` | `#252527` | `#ECECF1` |
+| Raised (cards, menus, fields) | `#1B2350` | `#FFFFFF` | `#2C2C2E` | `#FFFFFF` |
+| Hover (tracks, solid hover) | `#28336B` | `#E3E9FA` | `#3A3A3C` | `#E5E5EB` |
+| Line (rule) | `#2A3466` | `#DDE3F5` | `#38383B` | `#E0E0E7` |
+| LineStrong (window border, menus) | `#44509A` | `#C3CCE8` | `#545458` | `#C6C6CE` |
 | Text | `#F6F7FF` | `#14193A` | `#F5F5F7` | `#1D1D1F` |
 | Muted | `#A9B2DC` | `#566090` | `#9A9AA1` | `#6C6C72` |
 | Faint | `#7882B5` | `#8791BA` | `#68686E` | `#9B9BA3` |
 | Accent | `#FF8395` | `#395FCE` | `#0A84FF` | `#0071E3` |
 | OnAccent | `#2A0A14` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
-| Accent2 (fin de dégradé) | `#5B84F0` | `#FF8395` | `#0A84FF` | `#0071E3` |
+| Accent2 (gradient end) | `#5B84F0` | `#FF8395` | `#0A84FF` | `#0071E3` |
 | Danger | `#FF5A4F` | `#D92D20` | `#FF453A` | `#E5372E` |
 | Warn | `#FFD60A` | `#A66F00` | `#FFD60A` | `#B38600` |
 | Ok | `#34D399` | `#1F8A4C` | `#30D158` | `#248A3D` |
-| Thumb (pastille de segment, bouton de switch) | `#5B67B0` | `#FFFFFF` | `#636366` | `#FFFFFF` |
+| Thumb (segment pill, switch button) | `#5B67B0` | `#FFFFFF` | `#636366` | `#FFFFFF` |
 
-### Teintes dérivées (calculées à partir de la palette)
+### Derived tints (computed from the palette)
 
-| Clé | Définition sombre | Définition claire |
+| Key | Dark definition | Light definition |
 |---|---|---|
-| `TSelect` (sélection, survol actif) | Accent, alpha 46 | Accent, alpha 26 |
-| `TSection` (bandeau de section) | Accent, alpha 26 | Accent, alpha 16 |
-| `TOverlay` (survol de ligne) | Text, alpha 14 | Text, alpha 9 |
-| `TAccentGrad` | dégradé horizontal Accent → Accent2 | idem |
-| `TWarnSoft` / `TOkSoft` / `TDangerSoft` | Warn 46 / Ok 40 / Danger 34 (alpha) | idem |
-| Accent secondaire / tertiaire (survol et pressé d'un bouton accent) | Accent alpha 230 / 190 | idem |
-| Fond désactivé, accent désactivé | LineStrong | LineStrong |
-| Voile derrière les dialogues | noir alpha 160 | noir alpha 90 |
+| `TSelect` (selection, active hover) | Accent, alpha 46 | Accent, alpha 26 |
+| `TSection` (section band) | Accent, alpha 26 | Accent, alpha 16 |
+| `TOverlay` (row hover) | Text, alpha 14 | Text, alpha 9 |
+| `TAccentGrad` | horizontal gradient Accent → Accent2 | same |
+| `TWarnSoft` / `TOkSoft` / `TDangerSoft` | Warn 46 / Ok 40 / Danger 34 (alpha) | same |
+| Secondary / tertiary accent (hover and pressed of an accent button) | Accent alpha 230 / 190 | same |
+| Disabled background, disabled accent | LineStrong | LineStrong |
+| Veil behind dialogs | black alpha 160 | black alpha 90 |
 
-### Couleurs sémantiques fixes (indépendantes du thème)
+### Fixed semantic colors (theme-independent)
 
-| Usage | Valeur |
+| Use | Value |
 |---|---|
-| Badge critique, fond / texte | `#D13438` alpha 56 / `#E55B5F` |
-| Badge prudence, fond / texte | `#E08A00` alpha 56 / `#F0A020` |
-| Badge sûr, fond / texte | `#2EA05C` alpha 56 / `#4CC07A` |
-| « À vérifier » (violet) barre / teinte | `#B85CE0` / alpha 40 |
-| « Protégé / système » (turquoise) barre / teinte | `#30B0C7` / alpha 34 |
+| Critical badge, background / text | `#D13438` alpha 56 / `#E55B5F` |
+| Caution badge, background / text | `#E08A00` alpha 56 / `#F0A020` |
+| Safe badge, background / text | `#2EA05C` alpha 56 / `#4CC07A` |
+| "To check" (purple) bar / tint | `#B85CE0` / alpha 40 |
+| "Protected / system" (turquoise) bar / tint | `#30B0C7` / alpha 34 |
 
-Quai réutilise ces trois badges pour les états de fichiers (erreur, avertissement, ok) et le turquoise pour « système / protégé ».
+Quai reuses the three badges for file states (error, warning, ok) and the turquoise for "system / protected".
 
-## Typographie
+## Typography
 
-Famille : `Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft JhengHei UI, Malgun Gothic`. Icônes : `Segoe Fluent Icons, Segoe MDL2 Assets` (glyphes dans la barre de titre, les chevrons de menus) et pictos Fluent 24 de WPF-UI pour les menus et boutons.
+Family: `Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft JhengHei UI, Malgun Gothic`. Icons: `Segoe Fluent Icons, Segoe MDL2 Assets` (glyphs in the title bar and menu chevrons).
 
-| Usage | Taille | Graisse |
+| Use | Size | Weight |
 |---|---|---|
-| Titre de page | 24 | SemiBold |
-| Valeur de tuile (chiffre clé) | 27 | SemiBold |
-| Marque dans le rail (« Terminus ») | 18 | SemiBold |
-| Titre de fiche (panneau de détails) | 16 | SemiBold |
-| Entrée de navigation, ligne de réglage | 14 | Medium |
-| Texte courant (listes, lignes) | 14 (défaut WPF-UI) | Regular |
-| Menu contextuel | 13 | Regular (titre du menu : SemiBold) |
-| Titre de fenêtre de dialogue | 12.5 | SemiBold, couleur Muted |
-| Légende (`Caption`) | 12 | Medium, Muted |
-| En-tête de colonne | 12 | SemiBold, Muted (Accent si colonne triée) ; flèche `▲` / `▼` |
-| Sous-ligne d'en-tête, texte secondaire de ligne | 10.5 – 11.5 | Regular, Faint (ou Muted dans un menu) |
-| Badge | 11 | SemiBold ou Regular |
+| Page title | 24 | SemiBold |
+| Tile value (key figure) | 27 | SemiBold |
+| Brand in the rail ("Terminus") | 18 | SemiBold |
+| Card title (details panel) | 16 | SemiBold |
+| Navigation entry, settings row | 14 | Medium |
+| Body text (lists, rows) | 14 (WPF-UI default) | Regular |
+| Context menu | 13 | Regular (menu title: SemiBold) |
+| Dialog window title | 12.5 | SemiBold, Muted color |
+| Caption | 12 | Medium, Muted |
+| Column header | 12 | SemiBold, Muted (Accent if sorted column); arrow `▲` / `▼` |
+| Header sub-line, secondary row text | 10.5 – 11.5 | Regular, Faint (or Muted in a menu) |
+| Badge | 11 | SemiBold or Regular |
 
-## Formes, espacements, ombres
+## Shapes, spacing, shadows
 
-| Élément | Valeur |
+| Element | Value |
 |---|---|
-| Rayon contrôle (WPF-UI `ControlCornerRadius`) | 8 |
-| Rayon popup / overlay | 12 |
-| Rayon dialogue | 14 (pied : `0,0,14,14`) |
-| Rayon carte (`Card`, `Tile`) | 14 |
-| Rayon menu contextuel / sous-menu | 10 ; item de menu : 6 |
-| Rayon pastille de navigation | 9 ; interrupteur : piste 9, pastille ronde |
-| Rayon piste de segment / segment | 10 / 8 |
-| Rayon badge, bandeau « à vérifier » | 8 |
-| Rayon chevron cliquable | 7 |
-| Rayon jauge | 3 (hauteur 5) |
-| Bordure de fenêtre | 1 px `LineStrong` |
-| Bordure de carte et de champ | 1 px `Line` |
-| Séparateur | 1 px `Line`, marge `14,5` |
-| Ombre douce (`SoftShadow`) | flou 20, profondeur 2, direction 270°, opacité 0.10, noir (cartes en relief uniquement) |
-| Marge de page | `30, 50, 30, 22` (haut 50 : réserve la place des boutons de fenêtre flottants) |
-| Largeur du rail latéral | 228 |
-| Padding de carte (`Tile`) | `16,13,16,15` |
-| Entrée de navigation | hauteur 38, marge `10,1`, contenu `12,0,10,0` |
-| Segment | hauteur 28, padding `14,0` ; piste padding 2, marge `0,0,14,6` |
-| Champ de recherche | largeur 260, placeholder, bouton d'effacement |
-| Ligne de liste | **hauteur min. 30**, filet bas 1 px `Line`, retrait de 22 par niveau, colonne chevron 24, colonne icône 26, icône 18 × 18 |
-| Colonnes de données | marge `8,0,8,0` ; en-tête : marge gauche 32 pour le nom |
-| En-tête de tableau | fond Panel, padding vertical 6, filet bas, arrondi haut `13,13,0,0` |
-| Panneau de détails | largeur 340, marge gauche 14, carte `Tile`, padding `18,16` |
-| Menu contextuel | padding vertical 6, item min. hauteur 30, marge `6,0`, contenu `8,0,10,0`, colonne icône 26, sous-menu largeur min. 170 |
+| Control radius (WPF-UI `ControlCornerRadius`) | 8 |
+| Popup / overlay radius | 12 |
+| Dialog radius | 14 (footer: `0,0,14,14`) |
+| Card radius (`Card`, `Tile`) | 14 |
+| Context menu / submenu radius | 10; menu item: 6 |
+| Navigation pill radius | 9; switch: track 9, round thumb |
+| Segment track / segment radius | 10 / 8 |
+| Badge, "to check" band radius | 8 |
+| Clickable chevron radius | 7 |
+| Gauge radius | 3 (height 5) |
+| Window border | 1 px `LineStrong` |
+| Card and field border | 1 px `Line` |
+| Separator | 1 px `Line`, margin `14,5` |
+| Soft shadow (`SoftShadow`) | blur 20, depth 2, direction 270°, opacity 0.10, black (raised cards only) |
+| Page margin | `30, 50, 30, 22` (top 50: leaves room for the floating window buttons) |
+| Side rail width | 228 |
+| Card (`Tile`) padding | `16,13,16,15` |
+| Navigation entry | height 38, margin `10,1`, content `12,0,10,0` |
+| Segment | height 28, padding `14,0`; track padding 2, margin `0,0,14,6` |
+| Search field | width 260, placeholder, clear button |
+| List row | **min. height 30**, 1 px `Line` bottom rule, 22 indent per level, chevron column 24, icon column 26, icon 18 × 18 |
+| Data columns | margin `8,0,8,0`; header: left margin 32 for the name |
+| Table header | Panel background, vertical padding 6, bottom rule, top rounding `13,13,0,0` |
+| Details panel | width 340, left margin 14, `Tile` card, padding `18,16` |
+| Context menu | vertical padding 6, item min. height 30, margin `6,0`, content `8,0,10,0`, icon column 26, submenu min. width 170 |
 
-## Composants
+## Components
 
-**Fenêtre principale.** Pas de barre de titre dessinée : le contenu occupe toute la hauteur, et seuls les boutons Réduire / Agrandir / Restaurer / Fermer flottent en haut à droite (style `TerminusWindowOverlay`). Cadre de 1 px `LineStrong` ; en plein écran, marge égale à la bordure de redimensionnement système. `WindowChrome` : `CaptionHeight 40`, `ResizeBorderThickness 6`, `GlassFrameThickness 0`. Taille de départ 1320 × 800, minimum 940 × 540. Fond uni `Bg`, jamais de Mica.
+**Main window.** No drawn title bar: the content fills the whole height, and only the Minimize / Maximize / Restore / Close buttons float at the top right (style `TerminusWindowOverlay`). 1 px `LineStrong` frame; when maximized, a margin equal to the system resize border. `WindowChrome`: `CaptionHeight 40`, `ResizeBorderThickness 6`, `GlassFrameThickness 0`. Starting size 1320 × 800, minimum 940 × 540. Solid `Bg` background, never Mica.
 
-**Fenêtres de dialogue.** Style `TerminusWindow` : mêmes bordures et cadre, mais une barre de titre de 40 px fond `Panel` avec le titre centré (12.5, SemiBold, Muted) et les boutons à droite.
+**Dialog windows.** Style `TerminusWindow`: same borders and frame, but a 40 px title bar with `Panel` background, the title centered (12.5, SemiBold, Muted) and the buttons on the right.
 
-**Boutons de barre de titre.** 46 × 40, glyphes Segoe Fluent Icons taille 10 (`E921` réduire, `E922` agrandir, `E923` restaurer, `E8BB` fermer), couleur Muted. Survol : fond `TSelect` + glyphe Accent. Pressé : fond Accent + glyphe OnAccent. Fermer au survol : fond Danger + glyphe blanc ; pressé : opacité 0.8.
+**Title bar buttons.** 46 × 40, Segoe Fluent Icons glyphs size 10 (`E921` minimize, `E922` maximize, `E923` restore, `E8BB` close), Muted color. Hover: `TSelect` background + Accent glyph. Pressed: Accent background + OnAccent glyph. Close on hover: Danger background + white glyph; pressed: opacity 0.8.
 
-**Rail de navigation.** Fond `Panel`, filet droit 1 px `Line`, pleine hauteur. En haut : pastille de marque 30 × 30 (rayon 8, dégradé accent) avec une lettre 17 Bold `OnAccent`, puis le nom (18 SemiBold) avec marge de 11. Entrées : pastille arrondie (rayon 9, hauteur 38). Survol : voile `TOverlay`. Sélectionnée : fond `TSelect`, texte Accent. En bas : interrupteur « Mode expert » (piste 32 × 18, pastille 12 × 12, Accent quand actif), puis « À propos ».
+**Navigation rail.** `Panel` background, 1 px `Line` right rule, full height. At the top: a 30 × 30 brand pill (radius 8, accent gradient) with a 17 Bold `OnAccent` letter, then the name (18 SemiBold) with an 11 margin. Entries: rounded pill (radius 9, height 38). Hover: `TOverlay` veil. Selected: `TSelect` background, Accent text. At the bottom: the "Expert mode" switch (track 32 × 18, thumb 12 × 12, Accent when on), then "About".
 
-**Liste / tableau.** Une carte arrondie (rayon 14) contient l'en-tête de colonnes et une `ListBox` virtualisée (`Recycling`), sélection étendue. Lignes à filet bas fin ; survol = voile `TOverlay` en surimpression ; sélection = voile `TSelect`. Une section se distingue par `TSection` et se colle en haut pendant le défilement (fond `Raised`, filet bas). Le tri se fait au clic sur l'en-tête (texte Accent + `▲`/`▼`). Les colonnes sont construites en code pour correspondre exactement à l'en-tête. Cellules « chaleur » : fond teinté jaune → orange → rouge selon la charge. Un fin liseré coloré à gauche d'une ligne signale un état (violet : à vérifier ; turquoise : protégé).
+**List / table.** A rounded card (radius 14) holds the column header and a virtualized `ListBox` (`Recycling`), extended selection. Rows with a thin bottom rule; hover = `TOverlay` veil overlay; selection = `TSelect` veil. A section stands out with `TSection` and sticks to the top while scrolling (`Raised` background, bottom rule). Sorting happens on header click (Accent text + `▲`/`▼`). Columns are built in code to match the header exactly. "Heat" cells: background tinted yellow → orange → red according to load. A thin colored strip at the left of a row signals a state (purple: to check; turquoise: protected).
 
-**Menu clic droit.** Fond `Raised`, bordure 1 px `LineStrong`, rayon 10, padding vertical 6, **pas d'ombre** (`HasDropShadow False`). En-tête de menu : icône 24 × 24 + titre SemiBold 13 + sous-ligne 11.5 Muted, suivi d'un séparateur. Items : icône Fluent 24 (colonne de 26), hauteur 30, rayon 6, marge `6,0`. Survol (`IsHighlighted`) : **fond Accent plein + texte OnAccent** (≠ du voile des listes). Désactivé : texte Faint, icône à 45 %. Coche d'état : suffixe `  ✓` sur l'item. Chevron de sous-menu : glyphe `E76C` taille 10. Les actions rares n'apparaissent qu'en mode expert.
+**Right-click menu.** `Raised` background, 1 px `LineStrong` border, radius 10, vertical padding 6, **no shadow** (`HasDropShadow False`). Menu header: 24 × 24 icon + SemiBold 13 title + 11.5 Muted sub-line, followed by a separator. Items: Fluent icon 24 (26 column), height 30, radius 6, margin `6,0`. Hover (`IsHighlighted`): **solid Accent background + OnAccent text** (≠ the list veil). Disabled: Faint text, icon at 45%. State check: suffix `  ✓` on the item. Submenu chevron: glyph `E76C` size 10. Rare actions only appear in expert mode.
 
-**Boutons.** Standard : boutons WPF-UI (`ui:Button`) habillés par la palette (fond `Raised`, bordure `Line`, rayon 8, icône Fluent 24 à gauche du texte). Primaire : fond Accent, texte OnAccent. Danger : `Appearance="Danger"`. **Bouton discret (`QuietButton`)** pour une action en bout de ligne : texte Muted, rayon 8, au survol fond `TDangerSoft` + texte Danger ; n'apparaît que lorsque la souris est sur la ligne ou qu'il a le focus.
+**Buttons.** Standard: WPF-UI buttons (`ui:Button`) dressed by the palette (`Raised` background, `Line` border, radius 8, Fluent icon 24 to the left of the text). Primary: Accent background, OnAccent text. Danger: `Appearance="Danger"`. **Quiet button (`QuietButton`)** for an action at the end of a row: Muted text, radius 8, on hover `TDangerSoft` background + Danger text; only appears when the mouse is over the row or it has focus.
 
-**Contrôle segmenté.** Piste fond `Hover` (rayon 10, padding 2) ; segments hauteur 28, rayon 8, texte Muted Medium. Survol : texte Text. Actif : fond `Thumb`, texte Text SemiBold.
+**Segmented control.** Track with `Hover` background (radius 10, padding 2); segments height 28, radius 8, Muted Medium text. Hover: Text color. Active: `Thumb` background, SemiBold Text.
 
-**Champ de recherche.** `ui:TextBox`, largeur 260, placeholder, croix d'effacement ; bordure `Line`, focus : bordure Accent. Barre d'outils en `WrapPanel`, éléments espacés de 14 px entre groupes et 6 px sous chaque ligne.
+**Search field.** `ui:TextBox`, width 260, placeholder, clear cross; `Line` border, focus: Accent border. Toolbar in a `WrapPanel`, items spaced 14 px between groups and 6 px under each line.
 
-**Scrollbars.** Barre fine du thème WPF-UI, qui se superpose au contenu (aucune largeur réservée dans les listes). Aucun style maison : les couleurs viennent des clés de thème surchargées (`ControlStrongFillColorDefault` = Muted, désactivé = Faint).
+**Scroll bars.** The thin WPF-UI theme bar, which overlays the content (no width reserved in lists). No custom style: the colors come from the overridden theme keys (`ControlStrongFillColorDefault` = Muted, disabled = Faint).
 
-**Tooltips.** Info-bulle WPF-UI, police système (surcharge globale de `TextElement`, `TextBlock`, `ContextMenu`, `MenuItem`, `ToolTip`) ; pas de style maison, couleurs héritées des clés de thème surchargées (fond `Raised`, bordure `Line`, texte Text). Une info-bulle explique le « pourquoi » (ex. badge « à vérifier »).
+**Tooltips.** WPF-UI tooltip, system font (global override of `TextElement`, `TextBlock`, `ContextMenu`, `MenuItem`, `ToolTip`); no custom style, colors inherited from the overridden theme keys (`Raised` background, `Line` border, Text text). A tooltip explains the "why" (e.g. the "to check" badge).
 
-**Badges.** Pilule de rayon 8, padding `8,1,8,2`, texte 11 ; couleurs : voir *Couleurs sémantiques*.
+**Badges.** Pill with radius 8, padding `8,1,8,2`, text 11; colors: see *Fixed semantic colors*.
 
-**Cartes et tuiles.** `Card` : fond `Raised`, bordure 1 px `Line`, rayon 14. `Tile` : idem + padding `16,13,16,15`. `TileShadow` : ajoute l'ombre douce. **Jauge** : hauteur 5, rayon 3, piste `Hover`, remplissage en dégradé accent.
+**Cards and tiles.** `Card`: `Raised` background, 1 px `Line` border, radius 14. `Tile`: same + padding `16,13,16,15`. `TileShadow`: adds the soft shadow. **Gauge**: height 5, radius 3, `Hover` track, accent gradient fill.
 
-**Mini-graphique (sparkline).** Hauteur 54 dans une carte, légende 12 en dessous (couleur de trait non relevée : à vérifier dans `Views/Sparkline.cs` si on en a besoin).
+**Mini chart (sparkline).** Height 54 in a card, 12 caption underneath (stroke color not recorded: check `Views/Sparkline.cs` if needed).
 
 ## Animations
 
-Terminus : fondus et zooms doux, `QuinticEase` / `CubicEase` `EaseOut`.
+Terminus: soft fades and zooms, `QuinticEase` / `CubicEase` `EaseOut`.
 
-| Animation | Durée Terminus | Valeur **retenue pour Quai** |
+| Animation | Terminus duration | Value **kept for Quai** |
 |---|---|---|
-| Apparition de page, de carte (fondu 0 → 1, glissement de 6 px) | 180 – 260 ms | **≤ 150 ms** |
-| Réduction en barre des tâches (zoom 1 → 0.9 + fondu, `CubicEase` `EaseIn`) | 160 ms | 150 ms |
-| Agrandir / restaurer (zoom de 0.94 → 1 + fondu) | 280 ms | 150 ms |
-| Rotation du chevron (clic isolé, `CubicEase` `EaseOut`) | 60 – 180 ms, adaptée à la cadence des clics, aucune sous 110 ms | 60 – 150 ms, mêmes règles |
-| Délai du menu contextuel (survol d'un sous-menu) | 120 ms | 120 ms |
+| Page / card appearance (fade 0 → 1, 6 px slide) | 180 – 260 ms | **≤ 150 ms** |
+| Minimize to the taskbar (zoom 1 → 0.9 + fade, `CubicEase` `EaseIn`) | 160 ms | 150 ms |
+| Maximize / restore (zoom 0.94 → 1 + fade) | 280 ms | 150 ms |
+| Chevron rotation (single click, `CubicEase` `EaseOut`) | 60 – 180 ms, adapted to the click rate, none under 110 ms | 60 – 150 ms, same rules |
+| Context menu delay (hovering a submenu) | 120 ms | 120 ms |
 
-Règles : **aucune animation ne bloque l'interface ni la liste** ; l'animation s'adapte à la cadence de l'utilisateur et jamais l'inverse. Quai plafonne toutes les durées à 150 ms (le brief l'exige) et supprime toutes les animations si Windows indique « réduire les animations » (`SystemParameters.ClientAreaAnimation` à `false`).
+Rules: **no animation blocks the interface or the list**; the animation adapts to the user's pace and never the reverse. Quai caps every duration at 150 ms (the brief requires it) and removes all animations if Windows says "reduce animations" (`SystemParameters.ClientAreaAnimation` is `false`).
 
-## Composants absents de Terminus, dérivés dans le même langage
+## Components absent from Terminus, derived in the same language
 
-Tous **(dérivé)**. On n'ajoute aucune couleur, aucun rayon ni aucune ombre en dehors des valeurs ci-dessus.
+All **(derived)**. No color, radius or shadow is added outside the values above.
 
-| Composant | Dérivation |
+| Component | Derivation |
 |---|---|
-| **Barre d'onglets** | Fond `Panel`, hauteur 40 (même que la barre de titre de Terminus). Onglet = pastille de rayon 9 (comme la navigation), hauteur 30, marge `2,0`. Survol : `TOverlay`. Actif : fond `Raised` + bordure 1 px `Line` + texte Text SemiBold (comme le segment actif, qui prend `Thumb`). Bouton « × » 18 × 18 rayon 6, visible au survol, survol `TDangerSoft` + Danger (comme `QuietButton`). Bouton « + » 30 × 30, glyphe `E710`. Réordonnancement : glisser l'onglet ; indicateur = filet Accent de 2 px. Les boutons de fenêtre flottent à droite, la zone de glisser de la barre reste libre. |
-| **Fil d'Ariane** | Champ `Raised`, hauteur 34, rayon 8, bordure 1 px `Line`. Segments = pastilles de rayon 6 (survol `TOverlay`), séparés par un chevron fin (la flèche de `RowView` : `M 0,0 L 5,5 L 0,10`, trait 1.9, Muted). Au clic dans l'espace libre (ou `Ctrl+L` / `Alt+D`) : devient un champ texte, bordure Accent. Autocomplétion = menu contextuel du style Terminus. |
-| **Arborescence latérale** | Dans le rail (largeur 228, fond `Panel`). Sections « Favoris » / « Lecteurs » avec légende 12 Medium Muted, marge `22,…`. Entrées comme celles de navigation (hauteur 32 au lieu de 38 pour tenir plus de lignes, rayon 9). Retrait 14 par niveau, chevron identique à celui de `RowView` (rotation 0° → 90°). Glisser-déposer : filet Accent 2 px entre deux favoris, ou fond `TSelect` sur un dossier cible. Jauge d'espace disque : composant `Gauge` (hauteur 5) sous le nom du lecteur, devient Danger au-delà de 90 %. |
-| **Volet d'aperçu** | Carte `Tile` à droite, largeur 340 (comme le panneau de détails), padding `18,16`. Titre 16 SemiBold, sous-titre Muted. Champs sous forme de grille 96 / `*`. L'image est dessinée dans une carte de rayon 10. |
-| **Double volet (dual-pane)** | Deux cartes `Card` côte à côte, séparées par 14 px de fond `Bg`. Le volet actif a une bordure 1 px Accent (au lieu de `Line`). |
-| **Vues Liste / Icônes** | Mêmes lignes et même voile de survol / sélection. Vue Icônes : cases de 96 × 96 (rayon 10), vignette 48, nom centré sur 2 lignes (12), sélection = fond `TSelect` + bordure 1 px Accent. |
-| **Rectangle de sélection** | Fond `TSelect`, bordure 1 px Accent, pas d'arrondi. |
-| **Étiquettes de couleur** | 7 pastilles de 10 × 10 : rouge `Danger`, orange `#E08A00`, jaune `Warn`, vert `Ok`, bleu `Accent`/`#395FCE`, violet `#B85CE0`, gris `Faint`. Les couleurs viennent de la palette de Terminus (aucune nouvelle teinte). Affichées dans la colonne Nom, avant l'icône, et sous forme de filtre dans le segment du haut. |
-| **Palette de commandes (`Ctrl+K`)** | Dialogue centré, largeur 560, fond `Raised`, bordure 1 px `LineStrong`, rayon 14 ; champ en haut (hauteur 44, sans bordure, texte 14), filet `Line`, liste de résultats (lignes de 34, survol `TOverlay`, sélection `TSelect`) ; raccourci à droite en `Faint`. Voile `Smoke` derrière (alpha 160 / 90). |
-| **File d'opérations** | Carte `Tile` flottante en bas à droite (largeur 340, marge 22) : titre 14 SemiBold, `Gauge` de 5 px avec dégradé accent, vitesse et temps restant en 12 Muted, boutons discrets Pause / Annuler. En cas d'échec : badge `Danger`. |
-| **Dialogue de conflit** | Fenêtre de style `TerminusWindow` : deux lignes (source / destination) avec icône, taille, date ; boutons « Remplacer », « Ignorer », « Renommer » + case « Appliquer à tous ». Bouton primaire = Accent. Jamais d'option qui supprime sans le dire. |
-| **Dialogue de suppression définitive** | Dérivé de `ConfirmKillWindow` (non relu en détail) : titre, nom des éléments, bouton `Danger`, bouton secondaire par défaut (focus sur « Annuler »). Jamais de case « ne plus demander ». |
-| **Barre d'état** | Bas de fenêtre, hauteur 28, fond `Panel`, filet haut `Line`, texte 12 Muted : « 12 éléments · 3 sélectionnés · 4,2 Mo ». |
-| **Densité** | Confortable (défaut) = ligne de 30 comme Terminus. Compact **(dérivé)** = ligne de 26, icône 16, texte 13. |
+| **Tab bar** | `Panel` background, height 40 (same as the Terminus title bar). Tab = pill with radius 9 (like navigation), height 30, margin `2,0`. Hover: `TOverlay`. Active: `Raised` background + 1 px `Line` border + SemiBold Text (like the active segment, which takes `Thumb`). "×" button 18 × 18 radius 6, visible on hover, hover `TDangerSoft` + Danger (like `QuietButton`). "+" button 30 × 30, glyph `E710`. Reordering: drag the tab; indicator = 2 px Accent rule. The window buttons float on the right, the drag area of the bar stays free. |
+| **Breadcrumb** | `Raised` field, height 34, radius 8, 1 px `Line` border. Segments = pills with radius 6 (hover `TOverlay`), separated by a thin chevron (the `RowView` arrow: `M 0,0 L 5,5 L 0,10`, stroke 1.9, Muted). On click in the free space (or `Ctrl+L` / `Alt+D`): becomes a text field, Accent border. Autocompletion = a Terminus-style context menu. |
+| **Side tree** | In the rail (width 228, `Panel` background). "Favorites" / "Drives" sections with a 12 Medium Muted caption, margin `22,…`. Entries like the navigation ones (height 32 instead of 38 to fit more rows, radius 9). Indent 14 per level, chevron identical to `RowView`'s (rotation 0° → 90°). Drag and drop: 2 px Accent rule between two favorites, or `TSelect` background on a target folder. Disk space gauge: `Gauge` component (height 5) under the drive name, turns Danger above 90%. |
+| **Preview pane** | `Tile` card on the right, width 340 (like the details panel), padding `18,16`. 16 SemiBold title, Muted subtitle. Fields as a 96 / `*` grid. The image is drawn in a card with radius 10. |
+| **Dual pane** | Two `Card`s side by side, separated by 14 px of `Bg`. The active pane has a 1 px Accent border (instead of `Line`). |
+| **List / Icons views** | Same rows and same hover / selection veil. Icons view: 96 × 96 cells (radius 10), 48 thumbnail, name centered on 2 lines (12), selection = `TSelect` background + 1 px Accent border. |
+| **Selection rectangle** | `TSelect` background, 1 px Accent border, no rounding. |
+| **Color labels** | 7 dots of 10 × 10: red `Danger`, orange `#E08A00`, yellow `Warn`, green `Ok`, blue `Accent`/`#395FCE`, purple `#B85CE0`, gray `Faint`. The colors come from the Terminus palette (no new tint). Shown in the Name column, before the icon. |
+| **Command palette (`Ctrl+K`)** | Centered dialog, width 560, `Raised` background, 1 px `LineStrong` border, radius 14; field at the top (height 44, no border, 14 text), `Line` rule, results list (34 rows, hover `TOverlay`, selection `TSelect`); shortcut on the right in `Faint`. `Smoke` veil behind (alpha 160 / 90). |
+| **Operation queue** | Floating `Tile` card at the bottom right (width 340, margin 22): 14 SemiBold title, 5 px `Gauge` with accent gradient, speed and time left in 12 Muted, quiet Pause / Cancel buttons. On failure: `Danger` badge. |
+| **Conflict dialog** | `TerminusWindow`-style window: two rows (source / destination) with icon, size, date; buttons "Replace", "Skip", "Keep both" + an "Apply to all" check box. Primary button = Accent. Never an option that deletes without saying so. |
+| **Permanent deletion dialog** | Derived from `ConfirmKillWindow` (not re-read in detail): title, item names, `Danger` button, secondary button as default (focus on "Cancel"). Never a "don't ask again" box. |
+| **Status bar** | Bottom of the window, height 28, `Panel` background, `Line` top rule, 12 Muted text: "12 items · 3 selected · 4.2 MB". |
+| **Density** | Comfortable (default) = 30 row like Terminus. Compact **(derived)** = 26 row, 16 icon, 13 text. |
+| **Versions window** (v0.3) | Dialog with a header (installed version, status line, "Check for updates" button) and a scrolling list of `Tile` cards, one per release: version in 15 SemiBold, "Installed" / "Latest" badges (pill, 1 px outline in `Ok` / `Accent`), date and download size in 12.5 Muted, a chevron that unfolds the notes (Markdown-lite view), and a button on the right (Accent for an update, standard for a rollback or reinstall). While downloading, the button turns into a 6 px `Gauge`, "done / total · speed" in 12 Muted and a cancel button. |
+| **Update badge** (v0.3) | Beside "Settings" at the bottom of the rail: the version in 12.5 Faint; when a newer release exists, an up-arrow glyph and the new version in SemiBold Accent. No pop-up, no dot elsewhere. |
+| **What's new pop-up** (v0.3) | Shown once, the first time a version starts after an update: dialog (width 560) with the notes of this very version in the app language, "All versions" and "Close" buttons. |
 
-## Règles d'application
+## Application rules
 
-1. Toute couleur vient d'une clé `T…` (`TBg`, `TPanel`, `TRaised`, `THover`, `TLine`, `TLineStrong`, `TText`, `TMuted`, `TFaint`, `TAccent`, `TOnAccent`, `TAccent2`, `TDanger`, `TWarn`, `TOk`, `TThumb`, `TSelect`, `TSection`, `TOverlay`, `TWarnSoft`, `TOkSoft`, `TDangerSoft`, `TAccentGrad`). Aucune couleur n'est écrite en dur dans un écran.
-2. Un seul accent visible à la fois. Le second ton (`Accent2`) ne sert que dans les dégradés (logo, jauges).
-3. Les couleurs de WPF-UI sont **surchargées une par une** pour que tous ses contrôles suivent la palette (voir `Skin.Apply` dans Terminus, 150 lignes : fonds, filets, textes, états, formes). Quai reprend le même mécanisme.
-4. Survol de liste = voile ; survol de menu = fond Accent plein ; survol destructeur = `TDangerSoft` + texte Danger.
-5. Rien d'autre que du texte, des icônes Fluent et des filets : pas d'ombres lourdes, pas de dégradés hors logo et jauges.
+1. Every color comes from a `T…` key (`TBg`, `TPanel`, `TRaised`, `THover`, `TLine`, `TLineStrong`, `TText`, `TMuted`, `TFaint`, `TAccent`, `TOnAccent`, `TAccent2`, `TDanger`, `TWarn`, `TOk`, `TThumb`, `TSelect`, `TSection`, `TOverlay`, `TWarnSoft`, `TOkSoft`, `TDangerSoft`, `TAccentGrad`). No color is hard-coded in a screen.
+2. A single accent visible at a time. The second tone (`Accent2`) is only used in gradients (logo, gauges).
+3. WPF-UI colors are **overridden one by one** so that all its controls follow the palette (see `Skin.Apply` in Terminus, 150 lines: backgrounds, rules, texts, states, shapes). Quai uses the same mechanism.
+4. List hover = veil; menu hover = solid Accent background; destructive hover = `TDangerSoft` + Danger text.
+5. Nothing but text, Fluent icons and rules: no heavy shadows, no gradients outside the logo and gauges.
 
+## Quai themes
 
-## Thèmes de Quai (v0.2)
+Four choices, in Settings → Appearance:
 
-Quatre choix, dans Réglages → Apparence :
-
-| Thème | Palette | Description |
+| Theme | Palette | Description |
 |---|---|---|
-| **Vice City** | Vice nuit (Terminus) | Nuit bleu-violet, accent rose `#FF8395`. C'est l'identité de Terminus. |
-| **Système** | Sombre ou Clair | Suit le thème d'applications de Windows en direct. |
-| **Clair** | Neige | Gris très clair neutre, accent bleu `#0071E3`. Aucune teinte Vice City. |
-| **Sombre** | Minuit | Un vrai mode sombre : gris/noir neutres (`#1C1C1E`), accent bleu `#0A84FF`. **Pas** un Vice City assombri. |
+| **Vice City** | Vice night (Terminus) | Blue-purple night, pink accent `#FF8395`. This is the Terminus identity. |
+| **System** | Dark or Light | Follows the Windows application theme live. |
+| **Light** | Snow | A very light neutral gray, blue accent `#0071E3`. No Vice City tint. |
+| **Dark** | Midnight | A true dark mode: neutral gray/black (`#1C1C1E`), blue accent `#0A84FF`. **Not** a darkened Vice City. |
 
-La palette « Vice jour » de Terminus n'est plus proposée (remplacée par Clair).
+The Terminus "Vice day" palette is no longer offered (replaced by Light).

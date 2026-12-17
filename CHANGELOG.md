@@ -1,0 +1,33 @@
+# Changelog
+
+Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
+
+## 0.3.0
+
+### New
+- **Updates and versions**: a small badge next to Settings tells you when a new release is out. The Versions window lists every release with its size and notes, shows a download bar, and lets you go back to any older version. Downloads are verified (size, SHA-256, version) before anything is replaced.
+- **Quick Look**: press `Space` on a file to see it large (images, text, PDF, audio, video). `Left` / `Right` browse the folder.
+- **Disk usage analysis**: folders by size, the largest files, and exact duplicate files, from the Tools menu or the palette.
+- **Advanced search** (`Ctrl+E`): `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, and `content:word` to search inside text files.
+- **Select by pattern** (`Num +` / `Num -`, `Num *` to invert), selection size in the status bar.
+- **Back / Forward history**: right-click either button for the list of visited folders.
+- **Details view**: optional columns (date created, dimensions, attributes), group by type, date or size, `Ctrl` + wheel zoom in the Icons view.
+- **Safer copies**: speed and time remaining, optional checksum verification, and interrupted copies can be resumed after a crash.
+- **Language**: English and French, following Windows by default (Settings → Language).
+- **Tools menu** in the context menu: checksum, links and junctions, copy path as, open in Visual Studio Code.
+- **Workspaces** (saved sets of tabs and panes), pane comparison, custom shortcuts (`keys.json`), portable mode (`portable.txt`), interface size.
+
+### Changed
+- The repository, code comments and documentation are now entirely in English.
+
+## 0.2.0
+
+- Four themes: Vice City, System, Light and Dark (a true neutral dark mode).
+- Run (the Win+R equivalent) with `Ctrl+Shift+R`, command palette with `Ctrl+K`, search in subfolders with `Ctrl+E`.
+- Dual pane (`F3`), preview pane (`Alt+P`), bulk rename, undo and redo, color labels and folder sizes.
+- Optional and reversible: open folders with Quai by default, launch at Windows startup. One window per session.
+- Performance: a folder of 10,000 files shows in about 17 ms, memory stays around 3-10 MB at rest. Startup is about 360 ms.
+
+## 0.1.0
+
+- First usable version: tabs, breadcrumb, sidebar, Details / List / Icons views, copy / move / delete through a queue with progress, native context menu entries.

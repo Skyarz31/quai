@@ -1,70 +1,79 @@
 # ARCHITECTURE
 
-## Choix de stack
+## Stack choice
 
-Terminus est une application **native .NET 8 / WPF** (`net8.0-windows10.0.17763.0`, x64), publiée en exécutable unique autonome. Ce n'est ni Electron ni un équivalent lourd : **Quai garde la même stack**, ce qui permet aussi de recopier tels quels `Skin.cs` et `Skin.xaml` (voir `DESIGN.md`).
+Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`, x64). It is not Electron or any heavy equivalent: **Quai keeps the same stack**, which also lets `Skin.cs` and `Skin.xaml` be reused as they are (see `DESIGN.md`).
 
-- **Pourquoi WPF et pas Tauri ?** Les tokens de Terminus sont déjà écrits en XAML et en C#, et les API shell (menu contextuel natif, icônes, corbeille, `IFileOperation`, journal USN) sont toutes du Win32/COM, mieux servies par .NET (P/Invoke, `ComImport`) que par un pont Rust → webview.
-- **Pas de WebView** : aucun processus de rendu supplémentaire, donc moins de RAM et pas de latence de pont.
-- **Risques perf connus** : le démarrage à froid de WPF et la RAM de base (≈ 50 – 70 Mo) sont proches des cibles (< 300 ms, < 80 Mo). Contre-mesures : publication **ReadyToRun**, pas de WinForms (Terminus l'embarque seulement pour `NotifyIcon` : à éviter ici ou à charger en différé), `TieredPGO` désactivé si mesuré inutile, fenêtre affichée avant tout chargement de données. Chaque contre-mesure est mesurée avant adoption et consignée dans `docs/PERF.md`. Si WPF ne tient pas les cibles malgré cela, on l'écrira noir sur blanc dans `PERF.md` plutôt que de maquiller les chiffres.
+- **Why WPF and not Tauri?** The Terminus tokens are already written in XAML and C#, and the shell APIs (native context menu, icons, Recycle Bin, `IFileOperation`) are all Win32/COM, better served by .NET (P/Invoke, `ComImport`) than by a Rust → webview bridge.
+- **No WebView**: no extra rendering process, so less RAM and no bridge latency.
+- **Known performance risks**: WPF cold start and base RAM (about 50-70 MB) are close to the targets (< 300 ms, < 80 MB). Countermeasures: **ReadyToRun** publishing, no WinForms, window shown before any data loads. Each countermeasure is measured before adoption and recorded in `docs/PERF.md`. If WPF cannot meet the targets despite this, `PERF.md` says so in black and white rather than dressing up the numbers.
 
-## Structure prévue
-
-Même découpage que Terminus, pour que l'on s'y retrouve :
+## Layout
 
 ```
 src/Quai/
-  Core/        logique pure, sans UI ni I/O (tri, motifs de renommage, résolution de conflits, formatage)
-  Native/      P/Invoke et COM (shell, corbeille, IFileOperation, USN, icônes)
-  Services/    énumération de dossiers, cache d'icônes/miniatures, file d'opérations, index de recherche
-  ViewModels/  état des onglets, volets, sélection, file d'opérations
-  Views/       Skin.cs, fenêtres, listes, menus
-  Resources/   Skin.xaml, chaînes
+  Core/        pure logic, no UI or I/O (sorting, rename patterns, grouping, formatting, settings)
+  Native/      P/Invoke and COM (shell, context menu, icons)
+  Services/    folder reading, icon/thumbnail cache, operation queue, search index, updater, localization
+  Views/       Skin.cs, windows, lists, menus, dialogs
+  Resources/   Skin.xaml
+  Locales/     fr.json (the English text is its own key)
 tests/Quai.Tests/
+release-notes/ <version>/en.md, fr.md — notes shipped with each release
 docs/
+installer/
 ```
 
-## Principes
+## Principles
 
-- Tout accès disque est asynchrone, par lots, annulable (`CancellationToken`) ; le thread UI ne fait que du rendu.
-- Liste virtualisée (`VirtualizingPanel`, mode `Recycling`), comme Terminus.
-- Les opérations de fichiers passent par une **file** unique (progression, pause, annulation, conflits) et écrivent un journal d'annulation (`Ctrl+Z`).
-- Suppression : corbeille par défaut (`IFileOperation` avec `FOF_ALLOWUNDO`) ; suppression définitive uniquement après confirmation explicite.
-- Menu contextuel natif Windows : via `IContextMenu` / `IShellFolder`, chargé en différé après l'affichage du menu Quai pour ne jamais retarder le clic droit.
-- Aucune télémétrie, aucun accès réseau.
-- Pas de modification du système ou du registre en dehors d'une fonction réversible et documentée (Phase 4).
+- Every disk access is asynchronous, batched and cancellable (`CancellationToken`); the UI thread only renders.
+- Virtualized list (`VirtualizingPanel`, `Recycling` mode), like Terminus.
+- File operations go through a single **queue** (progress, pause, cancel, conflicts) and write an undo journal (`Ctrl+Z`).
+- Deletion: Recycle Bin by default; permanent deletion only after explicit confirmation.
+- Native Windows context menu: through `IContextMenu` / `IShellFolder`, loaded lazily after the Quai menu is shown so a right-click is never delayed.
+- No telemetry. The only network access is the optional, user-visible update check (see below).
+- No change to the system or the registry outside a reversible, documented function.
 
-## Dépendances (une ligne de justification chacune)
+## Dependencies (one line of justification each)
 
-**Phase 1 : aucune dépendance tierce** dans l'application (seulement .NET 8 + WPF). Tests : `xunit` (MIT, projet de tests uniquement).
+The application has **no third-party dependency** (only .NET 8 + WPF). Tests: `xunit` (MIT, test project only).
 
-| Bibliothèque | Licence | Statut |
+| Library | License | Status |
 |---|---|---|
-| `WPF-UI` 4.x | MIT | **Écartée.** Terminus l'utilise, mais ses contrôles sont presque tous surchargés ; la retirer réduit le démarrage et la RAM. Les styles sont réécrits dans `Resources/Skin.xaml` avec les valeurs exactes de Terminus, icônes Segoe Fluent. |
-| `Microsoft.Data.Sqlite` | MIT | Candidate pour la Phase 2 (cache des tailles de dossiers, étiquettes de couleur). Pas encore ajoutée. |
+| `WPF-UI` 4.x | MIT | **Rejected.** Terminus uses it, but almost all its controls are overridden; dropping it reduces startup and RAM. The styles are rewritten in `Resources/Skin.xaml` with the exact Terminus values, Segoe Fluent icons. |
+| `Microsoft.Data.Sqlite` | MIT | **Not needed.** Folder sizes are cached in memory and labels live in a small JSON file. |
 
-## Décisions ambiguës
+## Decisions where the brief was ambiguous
 
-Choix retenu = le plus simple et le plus rapide ; noté ici.
+The simplest and fastest choice was kept; it is noted here.
 
-| Décision | Choix | Pourquoi |
+| Decision | Choice | Why |
 |---|---|---|
-| Nom du projet | **Quai** | Court, dans l'esprit de « Terminus » (le quai d'une gare). |
-| Stack | .NET 8 + WPF | Voir ci-dessus. |
-| Durées d'animation | ≤ 150 ms partout | Le brief l'exige (Terminus va jusqu'à 300 ms). |
-| Visibilité du dépôt | Privé | Par défaut, modifiable à tout moment. |
-| Lancement au démarrage de Windows | Option **désactivée par défaut**, clé `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (valeur `Quai`, lance `Quai.exe --startup`) | Demandé explicitement ; réversible depuis Réglages, sans droits administrateur, ne touche jamais `explorer.exe`. |
-| Menu contextuel natif | `IContextMenu/2/3` sur un thread STA dédié, ajouté en asynchrone après le menu Quai | Pas de latence à l'ouverture ; entrées de 7-Zip, Git, etc. conservées. Les interfaces COM sont déclarées « à plat » (sans héritage) pour garantir l'ordre de la vtable. Les verbes déjà fournis par Quai (copier, couper, supprimer, renommer, propriétés…) sont masqués côté natif. |
-| Publication | Exécutable unique autonome (`PublishSingleFile`, ReadyToRun, non compressé) | Zéro prérequis. La compression divise la taille par 2,5 mais double la RAM. |
-| Suppression | Corbeille par défaut (`SHFileOperation`), définitive seulement via `Maj+Suppr` avec confirmation, ou si la corbeille échoue (confirmation redemandée) | Jamais de perte de données silencieuse. |
+| Project name | **Quai** | Short, in the spirit of "Terminus" (a station platform). |
+| Stack | .NET 8 + WPF | See above. |
+| Animation durations | ≤ 150 ms everywhere | The brief requires it (Terminus goes up to 300 ms). |
+| Repository visibility | Private by default | Can be changed at any time. Note: the update check reads the public release list, so it needs a public repository. |
+| Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Quai`, runs `Quai.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
+| Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Quai menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Quai already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |
+| Publishing | Single-file executable (`PublishSingleFile`, ReadyToRun, uncompressed), framework-dependent by default, self-contained as an alternative | Framework-dependent starts about 600 ms faster; self-contained needs no prerequisite. Compression divides the size by 2.5 but doubles the RAM. |
+| Deletion | Recycle Bin by default (`SHFileOperation`), permanent only through `Shift+Del` with confirmation, or if the Recycle Bin fails (confirmation asked again) | Never a silent loss of data. |
 
+## v0.2
 
-## Ajouts de la v0.2
+- **No third-party dependency** added: ZIP through `System.IO.Compression`, shortcuts through COM `WScript.Shell`, Recycle Bin through `Shell.Application`, named pipes through `System.IO.Pipes`.
+- **Search** (`Services/SearchIndex.cs`): in-memory name index (arrays of structs in blocks of 65,536, lower-case names), built in parallel per top-level folder with `FileSystemEnumerable` (symbolic links not followed), searchable while it is being built, released 2 minutes after the search is closed. **Choice: no MFT / USN journal reading**, because it needs raw volume access and therefore elevation; the rule is never to elevate without saying so. If ever wanted: a second elevated process, started on explicit request, sending the index over a named pipe.
+- **Undo / redo** (`Services/UndoStack.cs`): stack of inverse actions (rename, move, create, Recycle Bin). Restoring from the Recycle Bin goes through the Shell `undelete` verb, so the original location and metadata are Windows'.
+- **Default folder handler** (`Services/DefaultHandler.cs`): HKCU only, backup/restore of the original value, tested on a test subkey (never the real keys in tests). `Quai.exe --cleanup` removes everything.
+- **Single instance** (`Services/SingleInstance.cs`): named mutex + a named pipe restricted to the current user. The message is a path; it is checked (`Directory.Exists`) and never executed. Disabled in test modes (`--secondary`, `--bench`, `--shellmenu`) and with `--new-instance`.
+- **Dual pane**: two independent `FolderView`s; the active pane carries the state (`_view`, `_crumb`) used by every command.
+- **Labels** (`Services/LabelStore.cs`): `%APPDATA%\Quai\labels.json` (path → color); nothing is written into the files or their NTFS streams.
 
-- **Aucune dépendance tierce** ajoutée : ZIP par `System.IO.Compression`, raccourcis par COM `WScript.Shell`, corbeille par `Shell.Application`, tubes nommés par `System.IO.Pipes`.
-- **Recherche** (`Services/SearchIndex.cs`) : index des noms en mémoire (tableaux de structures par blocs de 65 536, noms en minuscules), construit en parallèle par dossier de premier niveau avec `FileSystemEnumerable` (liens symboliques non suivis), consultable pendant sa construction, libéré 2 minutes après la fermeture. **Choix : pas de lecture de la MFT / du journal USN**, car elle exige un accès brut au volume, donc une élévation de droits ; la consigne est de ne jamais élever sans le dire. Si un jour souhaité : un second processus élevé, lancé sur demande explicite, qui enverrait l'index par tube nommé.
-- **Annuler/rétablir** (`Services/UndoStack.cs`) : pile d'actions inverses (renommage, déplacement, création, corbeille). La restauration de la corbeille passe par le verbe `undelete` du Shell, donc l'emplacement d'origine et les métadonnées sont ceux de Windows.
-- **Dossier par défaut** (`Services/DefaultHandler.cs`) : HKCU uniquement, sauvegarde/restauration de la valeur d'origine, testé sur une sous-clé de test (jamais les vraies clés dans les tests). `Quai.exe --cleanup` retire tout.
-- **Instance unique** (`Services/SingleInstance.cs`) : mutex nommé + tube nommé réservé à l'utilisateur courant. Le message est un chemin ; il est vérifié (`Directory.Exists`) et jamais exécuté. Désactivé en modes de test (`--secondary`, `--bench`, `--shellmenu`) et avec `--new-instance`.
-- **Double volet** : deux `FolderView` indépendants ; le volet actif porte l'état (`_view`, `_crumb`) utilisé par toutes les commandes.
-- **Étiquettes** (`Services/LabelStore.cs`) : `%APPDATA%\Quai\labels.json` (chemin → couleur), rien n'est écrit dans les fichiers ni leurs flux NTFS.
+## v0.3
+
+- **Localization** (`Services/Loc.cs`): the English source text is its own key, `Tr("Open")`, so there are no resource files to keep in step with the code. `Locales/<lang>.json` maps English → translation and is embedded; a missing entry falls back to English. A unit test checks that every `Tr("…")` literal has a French entry with the same placeholders.
+- **Updates** (`Services/Updater.cs`, `Views/VersionsWindow.cs`): inspired by the update flow of the VODKA launcher (stable releases only, SHA-256 and size verification, host allow-list, rename-based install with a `.old` backup, rollback to older releases). Details and privacy in the README. The notes shown in the app come from the build itself after an update (`Quai.Notes.*.md` embedded resources, from `release-notes/<version>/`) and from the `release-notes.json` asset for other versions; Markdown is rendered by a tiny dedicated view (`Views/NotesView.cs`).
+- **Queue durability** (`Services/QueueJournal.cs`): one small journal file per process under `%APPDATA%\Quai\queue\`; at the next start, journals of processes that no longer exist are offered for resumption (already copied files are skipped).
+- **Copy verification**: after a copy, SHA-256 of source and destination are compared before the original is deleted (moves) or the temporary file replaces the target (overwrites).
+- **Disk usage** (`Services/DiskUsage.cs`): parallel scan per top-level folder, reparse points skipped; duplicates by size, then a 64 KB hash, then full SHA-256.
+- **Search filters** (`Services/SearchQuery.cs`): `type:`, `ext:`, `size:`, `date:`, `content:` parsed into a small query object applied to the in-memory index; content search reads text files up to 5 MB in parallel.
+- **Quick Look** (`Views/QuickLook.cs`): images, text, PDF first page (`Windows.Data.Pdf`, part of the Windows SDK projection, no package), audio and video through `MediaElement`.
