@@ -153,13 +153,13 @@
                                 <ContentPresenter />
                             </AdornerDecorator>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                <Button x:Name="MinBtn" Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                                <Button x:Name="MinBtn" AutomationProperties.Name="Minimize" Style="{StaticResource CaptionButton}" Content="&#xE921;"
                                         Command="{x:Static SystemCommands.MinimizeWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button x:Name="MaxBtn" Style="{StaticResource CaptionButton}" Content="&#xE922;"
+                                <Button x:Name="MaxBtn" AutomationProperties.Name="Maximize" Style="{StaticResource CaptionButton}" Content="&#xE922;"
                                         Command="{x:Static SystemCommands.MaximizeWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button x:Name="RestoreBtn" Style="{StaticResource CaptionButton}" Content="&#xE923;" Visibility="Collapsed"
+                                <Button x:Name="RestoreBtn" AutomationProperties.Name="Restore" Style="{StaticResource CaptionButton}" Content="&#xE923;" Visibility="Collapsed"
                                         Command="{x:Static SystemCommands.RestoreWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;"
+                                <Button AutomationProperties.Name="Close" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;"
                                         Command="{x:Static SystemCommands.CloseWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
                             </StackPanel>
                         </Grid>

@@ -492,6 +492,8 @@ public sealed partial class FolderView : Grid
         return n;
     }
 
+    public System.Collections.Generic.IList<FileItem> ShownItems => _items;
+
     public void SelectByName(string name)
     {
         if (_byName.TryGetValue(name, out var it) && _items.Contains(it))

@@ -54,6 +54,7 @@ internal static class Bench
             void OnDone()
             {
                 view.LoadCompleted -= OnDone;
+                _ = ClickBench(window, view);
                 double firstPaint = view.LastFirstPaintMs, complete = view.LastCompleteMs;
                 int items = view.TotalCount;
                 var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
@@ -72,6 +73,7 @@ internal static class Bench
                     sb.AppendLine($"complete_ms={complete:F1}");
                     sb.AppendLine($"private_mb_after_5s={p.PrivateMemorySize64 / 1048576.0:F1}");
                     sb.AppendLine($"working_set_mb_after_5s={p.WorkingSet64 / 1048576.0:F1}");
+                    sb.AppendLine(_clickReport);
                     File.WriteAllText(outFile, sb.ToString());
                     Application.Current.Shutdown();
                 };
@@ -82,6 +84,25 @@ internal static class Bench
         {
             _ = Task(shell, window, outFile);
         }
+    }
+
+    private static string _clickReport = "";
+
+    /// <summary>Selects ten items one after the other and times how long the UI thread needs to handle and draw each one (the "click" lag).</summary>
+    private static async System.Threading.Tasks.Task ClickBench(MainWindow window, FolderView view)
+    {
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        var names = view.ShownItems.Take(10).Select(i => i.Name).ToList();
+        var times = new System.Collections.Generic.List<double>();
+        foreach (var n in names)
+        {
+            var sw = Stopwatch.StartNew();
+            view.SelectByName(n);
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Render);
+            await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            times.Add(sw.Elapsed.TotalMilliseconds);
+        }
+        _clickReport = "select_to_idle_ms=" + string.Join(" ", times.Select(t => t.ToString("F1")));
     }
 
     private static async System.Threading.Tasks.Task Task(string path, MainWindow window, string outFile)

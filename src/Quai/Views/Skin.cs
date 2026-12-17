@@ -28,16 +28,17 @@ public static class Skin
         C("F5F5F7"), C("9A9AA1"), C("68686E"), C("0A84FF"), C("FFFFFF"),
         C("FF453A"), C("FFD60A"), C("30D158"), C("636366"), C("0A84FF"));
 
-    // Vice City as in the game's artwork: dusk purple, flamingo pink, sea teal, sunset orange, sand cream. Muted, no neon.
+    // Vice City = the two colors of the GTA VI logo, blue #395FCE and pink #FF8395, on a deep navy (night) or a pale blue-white (day).
+    // Flat and muted: no neon, no glow, no purple. The accent is the pink at night and the blue by day (the pink is too light for text on white).
     public static readonly Palette ViceDay = new("vice-day", false,
-        C("FFF4E4"), C("FBE6D2"), C("FFFBF4"), C("F6DCC6"), C("EBD3BC"), C("D6B79C"),
-        C("3A2447"), C("7A5A74"), C("A88A9C"), C("D9567F"), C("FFFFFF"),
-        C("C23A2E"), C("B26A00"), C("1E8A6E"), C("FFFBF4"), C("2BA89A"));
+        C("F6F8FF"), C("ECF0FC"), C("FFFFFF"), C("E3E9FA"), C("DDE3F5"), C("C3CCE8"),
+        C("14193A"), C("566090"), C("8791BA"), C("395FCE"), C("FFFFFF"),
+        C("C23A2E"), C("B26A00"), C("1E8A6E"), C("FFFFFF"), C("FF8395"));
 
     public static readonly Palette ViceNight = new("vice-night", true,
-        C("231733"), C("2D1E41"), C("3A2850"), C("4A3463"), C("46305F"), C("6A4C88"),
-        C("FFF1E0"), C("D9BFD0"), C("A58BA6"), C("F0789C"), C("2B1022"),
-        C("F0614F"), C("F2B35E"), C("4FC3A1"), C("8F72A8"), C("3FBFAE"));
+        C("0D1128"), C("141A3D"), C("1B2350"), C("28336B"), C("2A3466"), C("44509A"),
+        C("F6F7FF"), C("A9B2DC"), C("7882B5"), C("FF8395"), C("2A0A14"),
+        C("F0614F"), C("F2B35E"), C("5CC8A8"), C("5B67B0"), C("395FCE"));
 
     public static Palette Current { get; private set; } = ViceNight;
     public static bool Dark => Current.Dark;
@@ -63,8 +64,8 @@ public static class Skin
         catch { return true; }
     }
 
-    /// <summary>Animations allowed? False if Windows asks to reduce them. Always ≤ 150 ms.</summary>
-    public static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
+    /// <summary>Quai has no animation at all (the owner's rule): the loading skeleton and the gauges are static, whatever Windows says.</summary>
+    public static bool AnimationsOn => false;
 
     /// <summary>
     /// The gauge's sheen (determinate) and glide (indeterminate) are started here rather than by a template trigger: they are loading
@@ -96,7 +97,7 @@ public static class Skin
 
     /// <summary>
     /// The 4 themes:
-    ///   vice   = Vice City, the Terminus identity (purple/pink night);
+    ///   vice   = Vice City, the Terminus identity (blue #395FCE and pink #FF8395 on navy);
     ///   system = follows Windows (neutral Dark or Light);
     ///   light  = neutral Light; dark = neutral Dark (gray/black, no Vice City tint).
     /// </summary>

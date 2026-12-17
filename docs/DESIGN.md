@@ -23,10 +23,10 @@ Each palette has 18 roles. Default dark = **Vice night**, default light = **Vice
 | Faint | `#7882B5` | `#8791BA` | `#68686E` | `#9B9BA3` |
 | Accent | `#FF8395` | `#395FCE` | `#0A84FF` | `#0071E3` |
 | OnAccent | `#2A0A14` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
-| Accent2 (gradient end) | `#5B84F0` | `#FF8395` | `#0A84FF` | `#0071E3` |
-| Danger | `#FF5A4F` | `#D92D20` | `#FF453A` | `#E5372E` |
-| Warn | `#FFD60A` | `#A66F00` | `#FFD60A` | `#B38600` |
-| Ok | `#34D399` | `#1F8A4C` | `#30D158` | `#248A3D` |
+| Accent2 (gradient end) | `#395FCE` | `#FF8395` | `#0A84FF` | `#0071E3` |
+| Danger | `#F0614F` | `#C23A2E` | `#FF453A` | `#E5372E` |
+| Warn | `#F2B35E` | `#B26A00` | `#FFD60A` | `#B38600` |
+| Ok | `#5CC8A8` | `#1E8A6E` | `#30D158` | `#248A3D` |
 | Thumb (segment pill, switch button) | `#5B67B0` | `#FFFFFF` | `#636366` | `#FFFFFF` |
 
 ### Derived tints (computed from the palette)
@@ -185,7 +185,7 @@ Four choices, in Settings → Appearance:
 
 | Theme | Palette | Description |
 |---|---|---|
-| **Vice City** | Vice night (Terminus) | Blue-purple night, pink accent `#FF8395`. This is the Terminus identity. |
+| **Vice City** | Vice night (Terminus) | Deep navy night, pink accent `#FF8395` and blue `#395FCE` (the two colors of the GTA VI logo). Flat and muted, never neon or purple. This is the Terminus identity. |
 | **System** | Dark or Light | Follows the Windows application theme live. |
 | **Light** | Snow | A very light neutral gray, blue accent `#0071E3`. No Vice City tint. |
 | **Dark** | Midnight | A true dark mode: neutral gray/black (`#1C1C1E`), blue accent `#0A84FF`. **Not** a darkened Vice City. |
