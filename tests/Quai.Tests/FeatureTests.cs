@@ -1,0 +1,577 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows.Input;
+using Quai.Core;
+using Quai.Services;
+using Quai.Views;
+using Xunit;
+using static Quai.Services.Loc;
+
+namespace Quai.Tests;
+
+public class LocalizationTests
+{
+    private static string SourceDir()
+    {
+        var d = new DirectoryInfo(AppContext.BaseDirectory);
+        while (d != null && !File.Exists(Path.Combine(d.FullName, "Quai.sln"))) d = d.Parent;
+        return Path.Combine(d!.FullName, "src", "Quai");
+    }
+
+    private static Dictionary<string, string> French() =>
+        JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(Path.Combine(SourceDir(), "Locales", "fr.json")))!;
+
+    private static string Unescape(string s) => s.Replace("\\\"", "\"").Replace("\\\\", "\\").Replace("\\n", "\n");
+
+    /// <summary>Every English literal given to Tr(...), Plural(...) or Format.Count(...) in the source.</summary>
+    private static HashSet<string> Keys()
+    {
+        var keys = new HashSet<string>();
+        var lit = "\"((?:[^\"\\\\]|\\\\.)*)\"";
+        var tr = new Regex(@"\bTr\(\s*" + lit);
+        var plural = new Regex(@"\bPlural\([^,]+,\s*" + lit + @"\s*,\s*" + lit);
+        var count = new Regex(@"Format\.Count\([^,]+,\s*" + lit + @"\s*,\s*" + lit);
+        var palette = new Regex(@"\b[Cc]\(\s*" + lit + @"\s*,\s*" + lit);   // command palette: title, group
+        foreach (var f in Directory.EnumerateFiles(SourceDir(), "*.cs", SearchOption.AllDirectories))
+        {
+            if (f.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar)) continue;
+            string s = File.ReadAllText(f);
+            foreach (Match m in tr.Matches(s)) keys.Add(Unescape(m.Groups[1].Value));
+            foreach (Match m in plural.Matches(s)) { keys.Add(Unescape(m.Groups[1].Value)); keys.Add(Unescape(m.Groups[2].Value)); }
+            foreach (Match m in count.Matches(s)) { keys.Add(Unescape(m.Groups[1].Value)); keys.Add(Unescape(m.Groups[2].Value)); }
+            foreach (Match m in palette.Matches(s)) { keys.Add(Unescape(m.Groups[1].Value)); keys.Add(Unescape(m.Groups[2].Value)); }
+        }
+        return keys;
+    }
+
+    private static int Placeholders(string s) => Regex.Matches(s, @"\{\d+").Select(m => m.Value).Distinct().Count();
+
+    // Words that are the same in both languages need no entry.
+    private static readonly HashSet<string> SameInFrench = new() { "Quai", "Orange", "Navigation", "Documents", "Dimensions", "Type", "Compact", "Auto", "Extension", "Pause", "OK", "archive", "h", "min", "s", "Vice City", "Windows", "Tools", "(None)", "Win+R", "Quai {0}", "Versions" };
+
+    [Fact]
+    public void Every_Tr_string_has_a_French_translation()
+    {
+        var fr = French();
+        var missing = Keys().Where(k => k.Trim().Length > 0 && !fr.ContainsKey(k) && !SameInFrench.Contains(k) && !Regex.IsMatch(k, @"^[^A-Za-z]*$")).OrderBy(k => k).ToList();
+        Assert.True(missing.Count == 0, "Missing French entries:\n" + string.Join("\n", missing));
+    }
+
+    [Fact]
+    public void French_entries_keep_the_same_placeholders()
+    {
+        var bad = French().Where(kv => Placeholders(kv.Key) != Placeholders(kv.Value) && !kv.Key.Contains("(s)") && !kv.Value.Contains("(s)")).Select(kv => kv.Key).ToList();
+        Assert.True(bad.Count == 0, "Placeholder mismatch:\n" + string.Join("\n", bad));
+    }
+
+    [Fact]
+    public void French_has_no_unused_entry()
+    {
+        var keys = Keys();
+        var unused = French().Keys.Where(k => !keys.Contains(k)).OrderBy(k => k).ToList();
+        // A few keys are built from enum names or tables rather than literals.
+        var allowed = new HashSet<string> { "Recycle", "Delete", "Copy", "Move", "Resume", "Cancel", "Red", "Yellow", "Green", "Blue", "Purple", "Gray", "None", "Orange" };
+        unused = unused.Where(k => !allowed.Contains(k)).ToList();
+        Assert.True(unused.Count == 0, "Unused French entries (remove or use them):\n" + string.Join("\n", unused));
+    }
+
+    [Theory]
+    [InlineData("auto", "fr", "fr")]
+    [InlineData("auto", "FR", "fr")]
+    [InlineData("auto", "de", "en")]
+    [InlineData("en", "fr", "en")]
+    [InlineData("fr", "en", "fr")]
+    [InlineData("xx", "en", "en")]
+    [InlineData("", "fr", "fr")]
+    public void Language_resolution(string setting, string system, string expected) => Assert.Equal(expected, Loc.Resolve(setting, system));
+
+    [Fact]
+    public void Tr_falls_back_to_English_and_formats()
+    {
+        Loc.Init("en");
+        Assert.Equal("Open", Tr("Open"));
+        Assert.Equal("3 files", Tr("{0} files", 3));
+        Loc.Init("fr");
+        try
+        {
+            Assert.Equal("Annuler", Tr("Cancel"));
+            Assert.Equal("Not translated yet", Tr("Not translated yet"));
+            Assert.Equal("5 fichiers", Tr("{0} files", 5));
+            Assert.Equal("1 élément", Format.Count(1, "item", "items"));
+        }
+        finally { Loc.Init("en"); }
+    }
+}
+
+public class SearchQueryTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 15, 0, 0);
+
+    [Fact]
+    public void Plain_words_are_kept_lowercase()
+    {
+        var q = SearchQuery.Parse("Holiday  Report");
+        Assert.Equal(new[] { "holiday", "report" }, q.Words);
+        Assert.False(q.HasFilters);
+    }
+
+    [Fact]
+    public void Type_and_ext_filters()
+    {
+        var q = SearchQuery.Parse("type:image cat", Now);
+        Assert.Contains("png", q.Extensions);
+        Assert.True(q.FilesOnly);
+        Assert.Equal(new[] { "cat" }, q.Words);
+        Assert.True(q.Accepts("a.png", false, 10, Now));
+        Assert.False(q.Accepts("a.txt", false, 10, Now));
+        Assert.False(q.Accepts("photos", true, 0, Now));
+        var e = SearchQuery.Parse("ext:.pdf,docx");
+        Assert.True(e.Accepts("x.docx", false, 1, Now));
+        Assert.True(SearchQuery.Parse("type:folder").Accepts("d", true, 0, Now));
+    }
+
+    [Theory]
+    [InlineData("size:>10mb", 11L << 20, true)]
+    [InlineData("size:>10mb", 9L << 20, false)]
+    [InlineData("size:<1kb", 100, true)]
+    [InlineData("size:<1kb", 5000, false)]
+    [InlineData("size:1mb..5mb", 2L << 20, true)]
+    [InlineData("size:1mb..5mb", 6L << 20, false)]
+    public void Size_filters(string text, long size, bool accepted) => Assert.Equal(accepted, SearchQuery.Parse(text).Accepts("f.bin", false, size, Now));
+
+    [Theory]
+    [InlineData("date:today", "2026-12-17 08:00", true)]
+    [InlineData("date:today", "2026-12-16 23:00", false)]
+    [InlineData("date:yesterday", "2026-12-16 12:00", true)]
+    [InlineData("date:week", "2026-12-12 12:00", true)]
+    [InlineData("date:week", "2026-12-01 12:00", false)]
+    [InlineData("date:2026", "2026-03-01 12:00", true)]
+    [InlineData("date:2025", "2026-03-01 12:00", false)]
+    [InlineData("date:>2026-12-01", "2026-12-10 00:00", true)]
+    [InlineData("date:<2026-12-01", "2026-12-10 00:00", false)]
+    public void Date_filters(string text, string when, bool accepted) =>
+        Assert.Equal(accepted, SearchQuery.Parse(text, Now).Accepts("f.txt", false, 1, DateTime.Parse(when, System.Globalization.CultureInfo.InvariantCulture)));
+
+    [Fact]
+    public void Content_filter_keeps_quoted_phrases()
+    {
+        Assert.Equal("two words", SearchQuery.Parse("content:\"two words\" notes").Content);
+        Assert.Equal(new[] { "notes" }, SearchQuery.Parse("content:\"two words\" notes").Words);
+        Assert.Equal(new[] { "my file" }, SearchQuery.Parse("\"my file\"").Words);
+    }
+
+    [Fact]
+    public void An_invalid_filter_becomes_a_plain_word()
+    {
+        var q = SearchQuery.Parse("size:huge date:never");
+        Assert.False(q.HasFilters);
+        Assert.Equal(2, q.Words.Count);
+    }
+
+    [Theory]
+    [InlineData("10mb", 10L << 20)]
+    [InlineData("1,5 GB", 1610612736L)]
+    [InlineData("2k", 2048)]
+    [InlineData("500", 500)]
+    public void Size_parsing(string text, long expected) { Assert.True(SearchQuery.TryParseSize(text, out long v)); Assert.Equal(expected, v); }
+}
+
+public class GroupingTests
+{
+    private static readonly DateTime Now = new(2026, 12, 17, 15, 0, 0); // a Thursday
+
+    private static FileItem File(string name, long size = 1, DateTime? modified = null)
+    {
+        var f = new FileItem("C:\\x", name, false) { Size = size };
+        if (modified != null) f.Modified = modified.Value;
+        return f;
+    }
+
+    [Fact]
+    public void By_type_puts_folders_first_then_extensions()
+    {
+        Assert.Equal(0, Grouping.Of(new FileItem("C:\\x", "d", true), "type", Now).Rank);
+        Assert.Equal("PNG files", Grouping.Of(File("a.png"), "type", Now).Label);
+        Assert.Equal("Files without extension", Grouping.Of(File("README"), "type", Now).Label);
+    }
+
+    [Theory]
+    [InlineData(0, "Empty")]
+    [InlineData(100, "Tiny (under 16 KB)")]
+    [InlineData(100_000, "Small (under 1 MB)")]
+    [InlineData(10L << 20, "Medium (under 128 MB)")]
+    [InlineData(500L << 20, "Large (under 1 GB)")]
+    [InlineData(5L << 30, "Huge (1 GB and more)")]
+    public void By_size_buckets(long size, string label) => Assert.Equal(label, Grouping.Of(File("f", size), "size", Now).Label);
+
+    [Theory]
+    [InlineData("2026-12-17 09:00", "Today")]
+    [InlineData("2026-12-16 09:00", "Yesterday")]
+    [InlineData("2026-12-14 09:00", "Earlier this week")]
+    [InlineData("2026-12-09 09:00", "Last week")]
+    [InlineData("2026-12-01 09:00", "Earlier this month")]
+    [InlineData("2026-11-20 09:00", "Last month")]
+    [InlineData("2026-03-01 09:00", "Earlier this year")]
+    [InlineData("2019-03-01 09:00", "A long time ago")]
+    public void By_date_buckets(string when, string label) =>
+        Assert.Equal(label, Grouping.Of(File("f", 1, DateTime.Parse(when, System.Globalization.CultureInfo.InvariantCulture)), "date", Now).Label);
+
+    [Fact]
+    public void No_grouping_yields_a_single_group()
+    {
+        Assert.False(Grouping.IsActive("none"));
+        Assert.Equal(0, Grouping.Compare(File("a.txt"), File("b.png"), "none"));
+    }
+}
+
+public class KeyMapTests
+{
+    [Theory]
+    [InlineData("Ctrl+Shift+B", ModifierKeys.Control | ModifierKeys.Shift, Key.B)]
+    [InlineData("alt+left", ModifierKeys.Alt, Key.Left)]
+    [InlineData("F6", ModifierKeys.None, Key.F6)]
+    [InlineData("Ctrl+1", ModifierKeys.Control, Key.D1)]
+    public void Gestures_parse(string text, ModifierKeys mods, Key key)
+    {
+        Assert.True(KeyMap.TryParse(text, out var m, out var k));
+        Assert.Equal(mods, m); Assert.Equal(key, k);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Ctrl+")]
+    [InlineData("Banana+A")]
+    [InlineData("Ctrl+NotAKey")]
+    public void Bad_gestures_are_rejected(string text) => Assert.False(KeyMap.TryParse(text, out _, out _));
+
+    [Fact]
+    public void A_keys_file_maps_gestures_to_command_names()
+    {
+        using var t = new TempDir();
+        string f = t.Write("keys.json", "{ \"Rename in bulk\": \"Ctrl+Shift+B\", \"broken\": \"???\" }");
+        var map = KeyMap.Load(f);
+        Assert.Equal(1, map.Count);
+        Assert.True(map.TryMatch(ModifierKeys.Control | ModifierKeys.Shift, Key.B, out var cmd));
+        Assert.Equal("Rename in bulk", cmd);
+        Assert.False(map.TryMatch(ModifierKeys.Control, Key.B, out _));
+    }
+}
+
+public class QueueJournalTests
+{
+    [Fact]
+    public void Jobs_of_dead_processes_are_offered_and_live_ones_ignored()
+    {
+        using var t = new TempDir();
+        string dir = t.Combine("queue");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "111.json"), "[{\"Id\":\"a\",\"Kind\":\"Copy\",\"Sources\":[\"C:\\\\x\"],\"DestDir\":\"D:\\\\y\"}]");
+        File.WriteAllText(Path.Combine(dir, "222.json"), "[{\"Id\":\"b\",\"Kind\":\"Move\",\"Sources\":[\"C:\\\\z\"],\"DestDir\":\"D:\\\\y\"}]");
+        var j = new QueueJournal(dir, pid => pid == 222);
+        Assert.Single(j.Previous);
+        Assert.Equal("a", j.Previous[0].Id);
+        j.Reset();
+        Assert.False(File.Exists(Path.Combine(dir, "111.json")));
+        Assert.True(File.Exists(Path.Combine(dir, "222.json")));
+    }
+
+    [Fact]
+    public void Added_jobs_are_written_and_removed_when_done()
+    {
+        using var t = new TempDir();
+        var j = new QueueJournal(t.Path, _ => false);
+        j.Add(new JournalEntry("1", "Copy", new List<string> { "C:\\a" }, "D:\\"));
+        string mine = Path.Combine(t.Path, Environment.ProcessId + ".json");
+        Assert.Contains("\"1\"", File.ReadAllText(mine));
+        j.Remove("1");
+        Assert.False(File.Exists(mine));   // nothing left to resume: the file goes away
+    }
+
+    [Fact]
+    public void A_disabled_journal_writes_nothing()
+    {
+        using var t = new TempDir();
+        var j = new QueueJournal(t.Combine("q"), _ => false) { Enabled = false };
+        j.Add(new JournalEntry("1", "Copy", new List<string>(), ""));
+        Assert.False(Directory.Exists(t.Combine("q")) && Directory.GetFiles(t.Combine("q")).Length > 0);
+    }
+}
+
+public class DiskUsageTests
+{
+    [Fact]
+    public void Sizes_are_summed_per_folder_and_largest_files_found()
+    {
+        using var t = new TempDir();
+        t.Write("a/one.bin", new string('x', 1000));
+        t.Write("a/two.bin", new string('x', 3000));
+        t.Write("b/three.bin", new string('x', 500));
+        var r = DiskUsage.Scan(t.Path, default);
+        Assert.Equal(4500, r.Root.Size);
+        Assert.Equal("two.bin", Path.GetFileName(r.Largest[0].Path));
+        var a = r.Root.Children.Single(c => c.Name == "a");
+        Assert.Equal(4000, a.Size);
+    }
+
+    [Fact]
+    public void Duplicates_need_identical_content_not_just_size()
+    {
+        using var t = new TempDir();
+        string big = new string('a', 100_000), other = new string('b', 100_000);
+        t.Write("1/copy.txt", big); t.Write("2/copy.txt", big); t.Write("3/different.txt", other);
+        t.Write("4/small.txt", "tiny"); t.Write("5/small.txt", "tiny");   // under the 64 KB threshold: ignored
+        var groups = DiskUsage.FindDuplicates(DiskUsage.Scan(t.Path, default), default);
+        Assert.Single(groups);
+        Assert.Equal(2, groups[0].Paths.Count);
+    }
+}
+
+public class SelectionAndHistoryTests
+{
+    [Fact]
+    public void Glob_matches_whole_names()
+    {
+        // Callers lower-case both sides (see SelectByPattern), so the matcher itself is case-sensitive.
+        Assert.True(SearchIndex.Glob("photo.jpg", "*.jpg"));
+        Assert.True(SearchIndex.Glob("img_07.png", "img_??.png"));
+        Assert.False(SearchIndex.Glob("photo.jpeg", "*.jpg"));
+        Assert.False(SearchIndex.Glob("a.jpg.bak", "*.jpg"));
+    }
+
+    [Fact]
+    public void Jump_walks_several_steps_through_the_history()
+    {
+        var tab = new TabState { Path = "C:\\a" };
+        tab.Navigate("C:\\b"); tab.Navigate("C:\\c"); tab.Navigate("C:\\d");
+        Assert.Equal("C:\\b", tab.Jump(true, 2));
+        Assert.Equal("C:\\b", tab.Path);
+        Assert.Equal("C:\\d", tab.Jump(false, 2));
+        Assert.Null(tab.Jump(false, 1));
+    }
+}
+
+public class VersionFormatTests
+{
+    [Theory]
+    [InlineData(-1, "")]
+    [InlineData(0, "0 B")]
+    [InlineData(5, "5 B")]
+    [InlineData(2048, "2 KB")]
+    [InlineData(24L * 1024 * 1024, "24 MB")]
+    public void Size_text(long bytes, string expected) { Loc.Init("en"); Assert.Equal(expected, Format.Size(bytes)); }
+
+    [Theory]
+    [InlineData(5, "5 s")]
+    [InlineData(65, "1 min 05 s")]
+    [InlineData(3700, "1 h 01 min")]
+    public void Duration_text(double seconds, string expected) { Loc.Init("en"); Assert.Equal(expected, Format.Duration(seconds)); }
+}
+
+public class UpdaterTests
+{
+    private const string Sums = "SHA256SUMS.txt";
+
+    private sealed class FakeHandler : HttpMessageHandler
+    {
+        public Dictionary<string, (HttpStatusCode Code, byte[] Body)> Routes { get; } = new();
+        public List<string> Requests { get; } = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            string url = request.RequestUri!.ToString();
+            Requests.Add(url);
+            if (!Routes.TryGetValue(url, out var r)) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+            var resp = new HttpResponseMessage(r.Code) { Content = new ByteArrayContent(r.Body), RequestMessage = request };
+            return Task.FromResult(resp);
+        }
+    }
+
+    private static string Release(string tag, bool draft = false, bool pre = false, string assets = "", string body = "Notes") =>
+        $"{{\"tag_name\":\"{tag}\",\"name\":\"{tag}\",\"draft\":{draft.ToString().ToLower()},\"prerelease\":{pre.ToString().ToLower()},\"published_at\":\"2026-12-01T10:00:00Z\",\"html_url\":\"https://github.com/Skyarz31/quai/releases/tag/{tag}\",\"body\":\"{body}\",\"assets\":[{assets}]}}";
+
+    private static string Asset(string name, long size, string url, string? digest = null) =>
+        $"{{\"name\":\"{name}\",\"size\":{size},\"browser_download_url\":\"{url}\"" + (digest != null ? $",\"digest\":\"sha256:{digest}\"" : "") + "}";
+
+    [Fact]
+    public void Releases_are_stable_only_sorted_newest_first()
+    {
+        string json = "[" + string.Join(",",
+            Release("v0.2.0", assets: Asset("Quai.exe", 100, "https://github.com/Skyarz31/quai/releases/download/v0.2.0/Quai.exe")),
+            Release("v0.10.0", assets: Asset("Quai.exe", 100, "https://github.com/Skyarz31/quai/releases/download/v0.10.0/Quai.exe")),
+            Release("v0.9.0", pre: true), Release("v0.8.0", draft: true), Release("nightly"), Release("v0.3.0")) + "]";
+        var list = Updater.ParseReleases(json, "Quai.exe");
+        Assert.Equal(new[] { "0.10.0", "0.3.0", "0.2.0" }, list.Select(r => r.Version.ToString()));
+        Assert.False(list[1].HasAsset);
+        Assert.True(list[0].HasAsset);
+        Assert.Equal(100, list[0].AssetSize);
+    }
+
+    [Fact]
+    public void Assets_on_unknown_hosts_are_ignored_and_digest_is_read()
+    {
+        string json = "[" + Release("v1.0.0", assets: Asset("Quai.exe", 10, "https://evil.example.com/Quai.exe") + "," + Asset("Quai-autonome.exe", 10, "https://github.com/x/Quai-autonome.exe", "ABCD")) + "]";
+        Assert.False(Updater.ParseReleases(json, "Quai.exe")[0].HasAsset);
+        var r = Updater.ParseReleases(json, "Quai-autonome.exe")[0];
+        Assert.True(r.HasAsset);
+        Assert.Equal("abcd", r.AssetDigest);
+    }
+
+    [Theory]
+    [InlineData("https://github.com/a/b", true)]
+    [InlineData("https://api.github.com/repos/a/b/releases", true)]
+    [InlineData("https://objects.githubusercontent.com/x", true)]
+    [InlineData("https://release-assets.githubusercontent.com/x", true)]
+    [InlineData("http://github.com/a/b", false)]
+    [InlineData("https://github.com.evil.example/a", false)]
+    [InlineData("https://example.com/github.com", false)]
+    [InlineData("https://notgithubusercontent.com/x", false)]
+    public void Host_allow_list(string url, bool ok) => Assert.Equal(ok, Updater.IsAllowedUrl(new Uri(url)));
+
+    [Fact]
+    public void Current_version_is_a_real_version() => Assert.True(Updater.Current > new Version(0, 2, 0));
+
+    private static (Updater Updater, FakeHandler Handler, ReleaseInfo Release, byte[] Exe) Setup(Func<byte[], byte[]>? tamper = null, long? sizeOverride = null, bool withDigest = true)
+    {
+        // The test host's own Quai.dll is a genuine PE file whose product version is the current one.
+        byte[] exe = File.ReadAllBytes(typeof(Updater).Assembly.Location);
+        string hash = Convert.ToHexString(SHA256.HashData(exe)).ToLowerInvariant();
+        string url = "https://github.com/Skyarz31/quai/releases/download/v9.9.9/Quai.exe";
+        var h = new FakeHandler();
+        h.Routes[url] = (HttpStatusCode.OK, tamper?.Invoke(exe) ?? exe);
+        var rel = new ReleaseInfo(Updater.Current, "v" + Updater.Current, "x", DateTime.Now, "", "", url, sizeOverride ?? exe.Length, withDigest ? hash : null, withDigest ? null : "https://github.com/Skyarz31/quai/releases/download/v9.9.9/" + Sums, null);
+        if (!withDigest) h.Routes[rel.ChecksumsUrl!] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes($"{hash} *Quai.exe\n{new string('0', 64)} *Quai-autonome.exe\n"));
+        return (new Updater(h), h, rel, exe);
+    }
+
+    [Fact]
+    public async Task A_verified_download_is_written_next_to_the_target()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, exe) = Setup();
+        var progress = new List<long>();
+        string file = await u.DownloadAsync(rel, t.Combine("Quai.exe"), new Progress<(long, long)>(p => progress.Add(p.Item1)), default);
+        Assert.Equal(exe.Length, new FileInfo(file).Length);
+        Assert.True(File.Exists(file));
+    }
+
+    [Fact]
+    public async Task The_checksum_can_come_from_SHA256SUMS()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, _) = Setup(withDigest: false);
+        Assert.True(File.Exists(await u.DownloadAsync(rel, t.Combine("Quai.exe"), null, default)));
+    }
+
+    [Fact]
+    public async Task A_corrupted_download_is_refused_and_leaves_nothing_behind()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, _) = Setup(tamper: b => { var c = (byte[])b.Clone(); c[c.Length / 2] ^= 0xFF; return c; });
+        await Assert.ThrowsAsync<InvalidDataException>(() => u.DownloadAsync(rel, t.Combine("Quai.exe"), null, default));
+        Assert.Empty(Directory.GetFiles(t.Path));
+    }
+
+    [Fact]
+    public async Task A_size_different_from_the_published_one_is_refused()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, _) = Setup(sizeOverride: 12345);
+        await Assert.ThrowsAsync<InvalidDataException>(() => u.DownloadAsync(rel, t.Combine("Quai.exe"), null, default));
+        Assert.Empty(Directory.GetFiles(t.Path));
+    }
+
+    [Fact]
+    public async Task A_release_without_any_checksum_cannot_be_installed()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, _) = Setup();
+        rel = rel with { AssetDigest = null, ChecksumsUrl = null };
+        await Assert.ThrowsAsync<InvalidDataException>(() => u.DownloadAsync(rel, t.Combine("Quai.exe"), null, default));
+    }
+
+    [Fact]
+    public async Task A_program_reporting_another_version_is_refused()
+    {
+        using var t = new TempDir();
+        var (u, _, rel, _) = Setup();
+        rel = rel with { Version = new Version(9, 9, 9) };
+        await Assert.ThrowsAsync<InvalidDataException>(() => u.DownloadAsync(rel, t.Combine("Quai.exe"), null, default));
+        Assert.Empty(Directory.GetFiles(t.Path));
+    }
+
+    [Fact]
+    public void A_text_file_is_not_a_program()
+    {
+        using var t = new TempDir();
+        string f = t.Write("fake.exe", "not a program");
+        Assert.Throws<InvalidDataException>(() => Updater.VerifyExecutable(f, Updater.Current));
+    }
+
+    [Fact]
+    public async Task The_release_list_comes_from_the_api_and_notes_fall_back_to_English()
+    {
+        var h = new FakeHandler();
+        string api = "https://api.github.com/repos/Skyarz31/quai/releases?per_page=100";
+        string notesUrl = "https://github.com/Skyarz31/quai/releases/download/v1.0.0/release-notes.json";
+        h.Routes[api] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes("[" + Release("v1.0.0", assets: Asset("release-notes.json", 10, notesUrl), body: "English body") + "]"));
+        h.Routes[notesUrl] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes("{\"en\":\"English\",\"fr\":\"Français\"}"));
+        var u = new Updater(h);
+        var list = await u.ListReleasesAsync();
+        Assert.Single(list);
+        Assert.Equal("Français", await u.NotesAsync(list[0], "fr"));
+        Assert.Equal("English body", await u.NotesAsync(list[0], "en"));
+        Assert.Equal("English body", await u.NotesAsync(list[0], "de"));   // no German entry
+    }
+
+    [Fact]
+    public async Task Rate_limits_and_missing_repositories_give_readable_errors()
+    {
+        var h = new FakeHandler();
+        var u = new Updater(h);
+        var ex = await Assert.ThrowsAsync<InvalidDataException>(() => u.ListReleasesAsync());
+        Assert.Contains("404", ex.Message);
+        Assert.Contains("private", ex.Message);
+        h.Routes["https://api.github.com/repos/Skyarz31/quai/releases?per_page=100"] = (HttpStatusCode.Forbidden, Array.Empty<byte>());
+        ex = await Assert.ThrowsAsync<InvalidDataException>(() => u.ListReleasesAsync());
+        Assert.Contains("limiting", ex.Message);
+    }
+
+    [Fact]
+    public void Install_swaps_the_files_and_cleanup_removes_the_old_one()
+    {
+        using var t = new TempDir();
+        string exe = t.Write("Quai.exe", "old"), fresh = t.Write("Quai.exe.download", "new");
+        Updater.Install(fresh, exe);
+        Assert.Equal("new", File.ReadAllText(exe));
+        Assert.Equal("old", File.ReadAllText(exe + ".old"));
+        Updater.CleanupOld(exe);
+        Assert.False(File.Exists(exe + ".old"));
+    }
+
+    [Fact]
+    public void Install_puts_the_old_exe_back_when_the_swap_fails()
+    {
+        using var t = new TempDir();
+        string exe = t.Write("Quai.exe", "old");
+        Assert.ThrowsAny<Exception>(() => Updater.Install(t.Combine("missing.download"), exe));
+        Assert.Equal("old", File.ReadAllText(exe));
+    }
+
+    [Fact]
+    public void Writability_probe_leaves_no_trace()
+    {
+        using var t = new TempDir();
+        Assert.True(Updater.CanWriteNextTo(t.Combine("Quai.exe")));
+        Assert.Empty(Directory.GetFiles(t.Path));
+        Assert.False(Updater.CanWriteNextTo(Path.Combine(t.Path, "no-such-folder", "Quai.exe")));
+    }
+}

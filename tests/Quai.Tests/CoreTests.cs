@@ -125,7 +125,7 @@ public class FileOperationsTests
         string a = t.Write("doc.txt", "one");
         var job = Run(OpKind.Copy, new[] { a }, t.Path);
         Assert.Equal(JobState.Done, job.State);
-        Assert.Equal("one", File.ReadAllText(t.Combine("doc - Copie.txt")));
+        Assert.Equal("one", File.ReadAllText(t.Combine("doc - Copy.txt")));
         Assert.Equal("one", File.ReadAllText(a));
     }
 
@@ -227,7 +227,7 @@ public class FileOperationsTests
     public void Paths_longer_than_260_characters_are_supported()
     {
         using var t = new TempDir();
-        string deep = string.Join("\\", Enumerable.Repeat(new string('d', 40), 8)); // ~330 caractères
+        string deep = string.Join("\\", Enumerable.Repeat(new string('d', 40), 8)); // ~330 characters
         string src = t.Write(deep + "\\long.txt", "deep");
         Assert.True(src.Length > 260);
         Directory.CreateDirectory(t.Combine("out"));
@@ -278,7 +278,7 @@ public class FileOperationsTests
         string a = t.Write("a.txt"); t.Write("b.txt");
         Assert.NotNull(FileOperations.Rename(a, "CON"));
         Assert.NotNull(FileOperations.Rename(a, "b.txt"));
-        Assert.Null(FileOperations.Rename(a, "A.txt")); // changement de casse seul
+        Assert.Null(FileOperations.Rename(a, "A.txt")); // case-only change
         Assert.Null(FileOperations.Rename(t.Combine("A.txt"), "c.txt"));
         Assert.True(File.Exists(t.Combine("c.txt")));
     }
@@ -474,7 +474,7 @@ public class BulkRenameTests
         var bad = BulkRename.Plan(new[] { E("a.txt") }, new BulkRenameOptions { Replace = "", Find = "a", Suffix = "?" }, false);
         Assert.NotNull(bad[0].Problem);
         var rx = BulkRename.Plan(new[] { E("a.txt") }, new BulkRenameOptions { Find = "(", UseRegex = true }, false);
-        Assert.Contains("Expression", rx[0].Problem);
+        Assert.Contains("regular expression", rx[0].Problem);
     }
 
     [Fact]
@@ -536,7 +536,7 @@ public class UndoTests
         Directory.CreateDirectory(t.Combine("b"));
         var job = new OperationJob(OpKind.Move, new[] { a }, t.Combine("b"));
         FileOperations.Run(job);
-        t.Write("a/f.txt", "other"); // l'emplacement d'origine a été reoccupé
+        t.Write("a/f.txt", "other"); // the original location was occupied again
         Assert.NotNull(new MoveUndo(job.Moved.ToList()).Undo());
         Assert.Equal("other", File.ReadAllText(a));
     }
@@ -555,7 +555,7 @@ public class UndoTests
         Assert.True(File.Exists(f)); Assert.True(st.CanRedo);
         st.Push(new RenameUndo(new() { (t.Combine("zz.txt"), t.Combine("yy.txt")) }));
         Assert.False(st.CanRedo);
-        Assert.Equal("Rien à rétablir.", st.Redo(out _));
+        Assert.Equal("Nothing to redo.", st.Redo(out _));
     }
 
     [Fact]
@@ -570,9 +570,9 @@ public class UndoTests
         Assert.Null(undo.Undo());
         Assert.True(File.Exists(f));
         Assert.Equal("restore me", File.ReadAllText(f));
-        Assert.Null(undo.Redo());               // remet à la corbeille
+        Assert.Null(undo.Redo());               // puts it back in the Recycle Bin
         Assert.False(File.Exists(f));
-        Assert.Null(undo.Undo());               // et la restaure : on ne laisse rien dans la corbeille de l'utilisateur
+        Assert.Null(undo.Undo());               // and restores it: nothing is left in the user's Recycle Bin
         Assert.True(File.Exists(f));
     }
 
@@ -625,7 +625,7 @@ public class SearchIndexTests
     {
         using var t = new TempDir();
         t.Write("a/f.txt");
-        try { Directory.CreateSymbolicLink(t.Combine("a", "loop"), t.Path); } catch { return; } // pas de droit de lien symbolique : rien à vérifier
+        try { Directory.CreateSymbolicLink(t.Combine("a", "loop"), t.Path); } catch { return; } // no symbolic link permission: nothing to check
         var idx = new SearchIndex(t.Path);
         await idx.BuildAsync(default);
         Assert.Single(idx.Search("f.txt", 10, default));
@@ -666,7 +666,7 @@ public class LabelStoreTests
             LabelStore.Move(@"C:\a", @"C:\b");
             Assert.Equal(0, LabelStore.Get(@"C:\a\x.txt"));
             Assert.Equal(3, LabelStore.Get(@"C:\b\sub\y.txt"));
-            LabelStore.Reset();                       // relecture depuis le disque
+            LabelStore.Reset();                       // re-read from disk
             Assert.Equal(3, LabelStore.Get(@"C:\b\x.txt"));
             LabelStore.Set(new[] { @"C:\b\x.txt" }, 0);
             Assert.Equal(0, LabelStore.Get(@"C:\b\x.txt"));
@@ -687,7 +687,7 @@ public class FolderSizeTests
         FolderSizes.Invalidate();
         Assert.Equal(175, FolderSizes.Compute(t.Path, default));
         File.WriteAllText(t.Combine("a.txt"), new string('x', 1000));
-        Assert.Equal(175, FolderSizes.Compute(t.Path, default));       // en cache
+        Assert.Equal(175, FolderSizes.Compute(t.Path, default));       // cached
         FolderSizes.Invalidate();
         Assert.Equal(1075, FolderSizes.Compute(t.Path, default));
     }
@@ -726,7 +726,7 @@ public class DefaultHandlerTests : IDisposable
         Assert.True(h.IsEnabled());
         Assert.Equal("\"C:\\Program Files\\Quai\\Quai.exe\" \"%1\"", h.RegisteredCommand());
         Assert.Equal("Quai", Default("Directory"));
-        Assert.True(h.Enable(@"C:\Other\Quai.exe"));            // idempotent, ne perd pas la sauvegarde d'origine
+        Assert.True(h.Enable(@"C:\Other\Quai.exe"));            // idempotent, does not lose the original backup
         Assert.True(h.Disable());
         Assert.False(h.IsEnabled());
         Assert.Equal("OriginalVerb", Default("Directory"));
@@ -769,8 +769,8 @@ public class SingleInstanceTests
         Assert.True(SingleInstance.TryBecomeFirst(null));
         SingleInstance.Listen(p => got.TrySetResult(p));
         await Task.Delay(300);
-        Assert.False(SingleInstance.TryBecomeFirst(@"C:\Users\test dossier|fichier.txt"));
-        Assert.Equal(@"C:\Users\test dossier|fichier.txt", await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.False(SingleInstance.TryBecomeFirst(@"C:\Temp\test folder|file.txt"));
+        Assert.Equal(@"C:\Temp\test folder|file.txt", await got.Task.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 }
 
