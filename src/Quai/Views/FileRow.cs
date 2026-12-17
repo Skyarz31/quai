@@ -56,6 +56,9 @@ public sealed class FileRow : FileVisual
         Unloaded += (_, _) => ColumnModel.Changed -= ApplyColumns;
     }
 
+    /// <summary>Where the row's real content ends: the room to its right is empty space, not part of the file.</summary>
+    public double ContentWidth => ColumnDefinitions.Count > 0 ? Math.Min(ActualWidth, ColumnDefinitions[ColumnDefinitions.Count - 1].Offset) : ActualWidth;
+
     private void ApplyColumns()
     {
         Height = RowHeight;

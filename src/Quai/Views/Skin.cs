@@ -135,6 +135,10 @@ public static class Skin
         Set("TSelection", p.Select != null ? A(p.Accent2, 110) : A(p.Accent, 120));
         res["TFont"] = Font;
         res["TIcons"] = Icons;
+        bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
+        Set("TBandFg", vice ? A(Colors.White, 235) : p.Muted);
+        Set("TBandHoverBg", vice ? A(Colors.White, 64) : A(p.Accent, dark ? (byte)46 : (byte)26));
+        Set("TBandHoverFg", vice ? p.Accent : p.Accent);
         Applied?.Invoke();
     }
 
@@ -143,6 +147,31 @@ public static class Skin
 
     /// <summary>Vice City puts the blue on the left rail itself (white text, pink selection): colors local to the rail, nothing global.</summary>
     public static bool BlueRail => Current.Name.StartsWith("vice", StringComparison.Ordinal);
+
+    /// <summary>The same colors as the current palette, to put back inside a part that is re-skinned (the white fields of the blue top band, menus).</summary>
+    public static ResourceDictionary NormalResources()
+    {
+        var p = Current;
+        var d = new ResourceDictionary();
+        void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
+        Set("TText", p.Text); Set("TMuted", p.Muted); Set("TFaint", p.Faint); Set("TRaised", p.Raised); Set("THover", p.Hover);
+        Set("TOverlay", A(p.Text, p.Dark ? (byte)14 : (byte)9)); Set("TSelect", p.Select ?? A(p.Accent, p.Dark ? (byte)46 : (byte)26));
+        Set("TAccent", p.Accent); Set("TOnAccent", p.OnAccent); Set("TThumb", p.Thumb); Set("TLine", p.Line); Set("TLineStrong", p.LineStrong);
+        return d;
+    }
+
+    /// <summary>Colors local to the blue top band (tabs and toolbar): white glyphs and text on the blue, a white active tab, pink pressed state.</summary>
+    public static ResourceDictionary BandResources()
+    {
+        var p = Current;
+        var white = Colors.White;
+        var d = new ResourceDictionary();
+        void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
+        Set("TMuted", A(white, 235)); Set("TFaint", A(white, 180)); Set("TText", p.Accent); Set("TRaised", white);
+        Set("TOverlay", A(white, 56)); Set("THover", A(white, 56)); Set("TSelect", p.Accent2); Set("TAccent", p.Text);
+        Set("TThumb", white); Set("TLine", A(white, 90));
+        return d;
+    }
 
     public static ResourceDictionary RailResources()
     {

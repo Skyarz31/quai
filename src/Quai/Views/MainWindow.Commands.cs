@@ -28,6 +28,7 @@ public sealed partial class MainWindow
 
         // --- raccourcis valables partout ---
         if (ctrl && !alt && !shift && key == Key.K) { ShowPalette(); e.Handled = true; return; }
+        if (ctrl && !alt && !shift && key == Key.OemComma) { SettingsDialog.Show(this); e.Handled = true; return; }
         if (ctrl && shift && !alt && key == Key.R) { ShowRun(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.N) { ShellExtras.NewWindow(_view.Path); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.E) || (ctrl && shift && !alt && key == Key.F)) { ShowSearch(); e.Handled = true; return; }
