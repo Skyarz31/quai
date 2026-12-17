@@ -1,0 +1,417 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Shell;
+using Quai.Core;
+using Quai.Services;
+
+namespace Quai.Views;
+
+/// <summary>Fenêtre principale : rail latéral, onglets, barre d'outils, liste, barre d'état. Les commandes sont dans MainWindow.Commands.cs.</summary>
+public sealed partial class MainWindow : Window
+{
+    private readonly TabBar _tabs = new();
+    private readonly Sidebar _side = new();
+    private readonly FolderView _view = new();
+    private readonly Breadcrumb _crumb = new();
+    private readonly OperationQueue _queue = new();
+    private readonly TextBox _filter = new() { Width = 190, Height = 34, MinHeight = 34 };
+    private readonly TextBlock _status = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _statusRight = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly Button _back = IconBtn("", "Précédent (Alt+←)");
+    private readonly Button _forward = IconBtn("", "Suivant (Alt+→)");
+    private readonly Button _up = IconBtn("", "Dossier parent (Alt+↑)");
+    private readonly Button _refresh = IconBtn("", "Actualiser (F5)");
+    private readonly ToggleButton _hiddenBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Fichiers cachés (Ctrl+H)" };
+    private readonly ToggleButton _extBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Extensions de fichiers" };
+    private readonly ToggleButton[] _viewBtns = new ToggleButton[3];
+    private TabState _tab = new();
+
+    private static Button IconBtn(string glyph, string tip) =>
+        new() { Content = glyph, ToolTip = tip, Style = (Style)Application.Current.Resources["IconButton"] };
+
+    public MainWindow()
+    {
+        Style = (Style)Application.Current.Resources["QuaiWindow"];
+        Title = "Quai";
+        MinWidth = 860; MinHeight = 520;
+        RestoreBounds0();
+        Content = BuildLayout();
+        WireEvents();
+        RestoreSession();
+        Loaded += OnLoaded;
+        Closing += OnClosing;
+    }
+
+    // ============================================================================================
+    //  Construction de l'interface
+    // ============================================================================================
+
+    private UIElement BuildLayout()
+    {
+        var root = new Grid();
+        Toast.Attach(root);
+        var main = new Grid();
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(228) });
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        root.Children.Add(main);
+
+        // ----- Rail -----
+        var rail = new Border { BorderThickness = new Thickness(0, 0, 1, 0) };
+        rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush");
+        rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
+        var railGrid = new Grid();
+        railGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(56) });
+        railGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        railGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var brand = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var pill = new Border { Width = 30, Height = 30, CornerRadius = new CornerRadius(8) };
+        pill.SetResourceReference(Border.BackgroundProperty, "TAccentGradBrush");
+        var q = new TextBlock { Text = "Q", FontSize = 17, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        q.SetResourceReference(TextBlock.ForegroundProperty, "TOnAccentBrush");
+        pill.Child = q;
+        var name = new TextBlock { Text = "Quai", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        brand.Children.Add(pill); brand.Children.Add(name);
+        railGrid.Children.Add(brand);
+
+        Grid.SetRow(_side, 1);
+        railGrid.Children.Add(_side);
+
+        var settings = new Button { Style = (Style)Application.Current.Resources["QuaiButton"], Margin = new Thickness(12, 6, 12, 14), HorizontalContentAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent };
+        var srow = new StackPanel { Orientation = Orientation.Horizontal };
+        srow.Children.Add(new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 15, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
+        srow.Children.Add(new TextBlock { Text = "Réglages", VerticalAlignment = VerticalAlignment.Center });
+        settings.Content = srow;
+        settings.Click += (_, _) => SettingsDialog.Show(this);
+        Grid.SetRow(settings, 2);
+        railGrid.Children.Add(settings);
+        rail.Child = railGrid;
+        main.Children.Add(rail);
+
+        // ----- Contenu -----
+        var content = new Grid();
+        Grid.SetColumn(content, 1);
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(40) });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(48) });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+        main.Children.Add(content);
+
+        content.Children.Add(_tabs);
+
+        // Barre d'outils
+        var tools = new Grid { Margin = new Thickness(14, 0, 14, 6) };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var nav = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        nav.Children.Add(_back); nav.Children.Add(_forward); nav.Children.Add(_up); nav.Children.Add(_refresh);
+        tools.Children.Add(nav);
+        Grid.SetColumn(_crumb, 1);
+        _crumb.VerticalAlignment = VerticalAlignment.Center;
+        tools.Children.Add(_crumb);
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        Grid.SetColumn(right, 2);
+        _filter.Tag = "filter";
+        _filter.ToolTip = "Filtrer ce dossier (Ctrl+F)";
+        var filterBox = new Grid { Margin = new Thickness(0, 0, 10, 0) };
+        filterBox.Children.Add(_filter);
+        var hint = new TextBlock { Text = "Filtrer…", Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
+        filterBox.Children.Add(hint);
+        _filter.TextChanged += (_, _) => { hint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _view.SetFilter(_filter.Text); };
+        right.Children.Add(filterBox);
+
+        var seg = new Border { Style = (Style)Application.Current.Resources["SegTrack"], Margin = new Thickness(0, 0, 8, 0) };
+        var segRow = new StackPanel { Orientation = Orientation.Horizontal };
+        string[] ids = { "details", "list", "icons" };
+        string[] glyphs = { "\uE80A", "\uE8FD", "\uE8A9" };
+        string[] tips = { "Détails (Ctrl+1)", "Liste (Ctrl+2)", "Icônes (Ctrl+3)" };
+        for (int i = 0; i < 3; i++)
+        {
+            var b = new ToggleButton { Content = glyphs[i], Style = (Style)Application.Current.Resources["Segment"], ToolTip = tips[i], Tag = ids[i] };
+            b.Click += (_, _) => SetView((string)b.Tag);
+            _viewBtns[i] = b; segRow.Children.Add(b);
+        }
+        seg.Child = segRow;
+        right.Children.Add(seg);
+        right.Children.Add(_hiddenBtn); right.Children.Add(_extBtn);
+        tools.Children.Add(right);
+        Grid.SetRow(tools, 1);
+        content.Children.Add(tools);
+
+        // Liste dans une carte arrondie
+        var card = new Border { Style = (Style)Application.Current.Resources["Card"], Margin = new Thickness(14, 0, 14, 0), ClipToBounds = true };
+        var cardGrid = new Grid();
+        cardGrid.Children.Add(_view);
+        // clip arrondi : l'en-tête et les lignes ne dépassent pas des coins
+        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
+        card.Child = cardGrid;
+        Grid.SetRow(card, 2);
+        content.Children.Add(card);
+
+        // Barre d'état
+        var statusBar = new Grid { Margin = new Thickness(26, 0, 26, 0) };
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        _statusRight.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
+        statusBar.Children.Add(_status); statusBar.Children.Add(_statusRight);
+        Grid.SetRow(statusBar, 3);
+        content.Children.Add(statusBar);
+
+        // Opérations (en surimpression)
+        root.Children.Add(new OperationsPanel(_queue));
+        return root;
+    }
+
+    private void WireEvents()
+    {
+        _back.Click += (_, _) => GoBack();
+        _forward.Click += (_, _) => GoForward();
+        _up.Click += (_, _) => GoUp();
+        _refresh.Click += (_, _) => _view.Refresh();
+        _hiddenBtn.Click += (_, _) => ToggleHidden();
+        _extBtn.Click += (_, _) => ToggleExtensions();
+
+        _crumb.PathSubmitted += spec => { Navigate(spec); };
+        _crumb.EditEnded += () => _view.FocusList();
+
+        _side.NavigateRequested += p => Navigate(p);
+        _side.OpenInNewTabRequested += p => OpenInNewTab(p);
+        _side.DropRequested += OnDropped;
+
+        _view.NavigateRequested += p => Navigate(p);
+        _view.OpenInNewTabRequested += p => OpenInNewTab(p);
+        _view.StateChanged += UpdateStatus;
+        _view.ContextMenuRequested += (item, _) => ShowContextMenu(item);
+        _view.DropRequested += OnDropped;
+        _view.RenameRequested += OnRenameRequested;
+        _view.SortChanged += _ => _view.Resort();
+
+        _tabs.NewTabRequested += () => OpenInNewTab(_tab.Path.Length > 0 ? _tab.Path : Known.Home);
+        _tabs.TabSelected += SwitchTo;
+        _tabs.TabCloseRequested += CloseTab;
+        _tabs.TabDuplicateRequested += t => OpenInNewTab(t.Path);
+        _tabs.OrderChanged += SaveTabs;
+
+        AppSettings.Changed += OnSettingsChanged;
+        PreviewKeyDown += OnPreviewKeyDown;
+        PreviewMouseDown += OnMouseNav;
+        StateChanged += (_, _) => { };
+    }
+
+    private void OnSettingsChanged()
+    {
+        _hiddenBtn.IsChecked = AppSettings.Current.ShowHidden;
+        _extBtn.IsChecked = AppSettings.Current.ShowExtensions;
+        foreach (var b in _viewBtns) b.IsChecked = (string)b.Tag == AppSettings.Current.View;
+        UpdateStatus();
+    }
+
+    private static string ViewName(string id) => id switch { "list" => "Liste", "icons" => "Icônes", _ => "Détails" };
+
+    private void SetView(string id)
+    {
+        AppSettings.Current.View = id;
+        AppSettings.Notify();
+    }
+
+    private void ToggleHidden() { AppSettings.Current.ShowHidden = !AppSettings.Current.ShowHidden; AppSettings.Notify(); }
+    private void ToggleExtensions() { AppSettings.Current.ShowExtensions = !AppSettings.Current.ShowExtensions; AppSettings.Notify(); }
+
+    // ============================================================================================
+    //  Fenêtre : position et session
+    // ============================================================================================
+
+    private void RestoreBounds0()
+    {
+        var s = AppSettings.Current;
+        double vw = SystemParameters.VirtualScreenWidth, vh = SystemParameters.VirtualScreenHeight;
+        Width = Math.Max(MinWidth, Math.Min(s.Width, vw));
+        Height = Math.Max(MinHeight, Math.Min(s.Height, vh));
+        bool valid = !double.IsNaN(s.Left) && !double.IsNaN(s.Top)
+                     && s.Left > SystemParameters.VirtualScreenLeft - Width + 100 && s.Left < SystemParameters.VirtualScreenLeft + vw - 100
+                     && s.Top > SystemParameters.VirtualScreenTop - 10 && s.Top < SystemParameters.VirtualScreenTop + vh - 60;
+        if (valid) { WindowStartupLocation = WindowStartupLocation.Manual; Left = s.Left; Top = s.Top; }
+        else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        if (s.Maximized) WindowState = WindowState.Maximized;
+    }
+
+    private void RestoreSession()
+    {
+        var s = AppSettings.Current;
+        var paths = s.Tabs.Where(p => p == FolderReader.ThisPc || Directory.Exists(p)).ToList();
+        if (paths.Count == 0) paths.Add(Known.Home);
+        foreach (var p in paths) _tabs.Tabs.Add(new TabState { Path = p });
+        _tab = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
+        _tabs.SetActive(_tab);
+    }
+
+    private void SaveTabs()
+    {
+        var s = AppSettings.Current;
+        s.Tabs = _tabs.Tabs.Select(t => t.Path).ToList();
+        s.ActiveTab = Math.Max(0, _tabs.Tabs.IndexOf(_tab));
+        AppSettings.Notify(raise: false);
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        OnSettingsChanged();
+        _view.ApplyView(AppSettings.Current.View);
+        LoadTab(_tab, null);
+        Bench.Run(this, _view);
+    }
+
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        var s = AppSettings.Current;
+        s.Maximized = WindowState == WindowState.Maximized;
+        var b = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        s.Left = b.Left; s.Top = b.Top; s.Width = b.Width; s.Height = b.Height;
+        SaveTabs();
+        _view.Detach();
+        AppSettings.Save();
+    }
+
+    public IntPtr Handle => new WindowInteropHelper(this).Handle;
+
+    // ============================================================================================
+    //  Navigation
+    // ============================================================================================
+
+    /// <summary>Va vers un dossier (« dossier|fichier » sélectionne aussi le fichier). Retourne faux si impossible.</summary>
+    public bool Navigate(string spec, bool record = true)
+    {
+        string? select = null;
+        string path = spec;
+        int bar = spec.IndexOf('|');
+        if (bar > 0) { path = spec.Substring(0, bar); select = spec.Substring(bar + 1); }
+        if (path != FolderReader.ThisPc)
+        {
+            if (path.Length == 2 && path[1] == ':') path += "\\";
+            if (!Directory.Exists(path)) { Toast.Show($"Ce dossier est introuvable : {path}", true); return false; }
+        }
+        if (record) _tab.Navigate(path); else _tab.Path = path;
+        LoadTab(_tab, select);
+        SaveTabs();
+        return true;
+    }
+
+    private void LoadTab(TabState tab, string? select)
+    {
+        _filter.Text = "";
+        _view.Load(tab.Path, select);
+        _crumb.SetPath(tab.Path);
+        _side.SetCurrent(tab.Path);
+        _tabs.UpdateVisuals();
+        _back.IsEnabled = tab.CanBack;
+        _forward.IsEnabled = tab.CanForward;
+        _up.IsEnabled = tab.Path != FolderReader.ThisPc;
+        Title = PathUtil.DisplayTitle(tab.Path) + " — Quai";
+        UpdateStatus();
+    }
+
+    private void GoBack()
+    {
+        string from = _tab.Path;
+        var p = _tab.GoBack();
+        if (p != null) { LoadTab(_tab, ChildName(p, from)); SaveTabs(); }
+    }
+
+    private void GoForward()
+    {
+        var p = _tab.GoForward();
+        if (p != null) { LoadTab(_tab, null); SaveTabs(); }
+    }
+
+    private void GoUp()
+    {
+        string cur = _tab.Path;
+        if (cur == FolderReader.ThisPc) return;
+        string? parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(cur))?.FullName;
+        string target = parent ?? FolderReader.ThisPc;
+        _tab.Navigate(target);
+        LoadTab(_tab, parent == null ? cur : Path.GetFileName(Path.TrimEndingDirectorySeparator(cur)));
+        SaveTabs();
+    }
+
+    private static string? ChildName(string parent, string child)
+    {
+        if (parent == FolderReader.ThisPc) return child;
+        return string.Equals(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(child)), Path.TrimEndingDirectorySeparator(parent), StringComparison.OrdinalIgnoreCase)
+            ? Path.GetFileName(Path.TrimEndingDirectorySeparator(child)) : null;
+    }
+
+    // ============================================================================================
+    //  Onglets
+    // ============================================================================================
+
+    private void SwitchTo(TabState tab)
+    {
+        _tab = tab;
+        _tabs.SetActive(tab);
+        LoadTab(tab, null);
+        SaveTabs();
+    }
+
+    public void OpenInNewTab(string path)
+    {
+        if (path != FolderReader.ThisPc && !Directory.Exists(path)) return;
+        var t = new TabState { Path = path };
+        int at = Math.Max(0, _tabs.Tabs.IndexOf(_tab)) + 1;
+        _tabs.Tabs.Insert(at, t);
+        SwitchTo(t);
+    }
+
+    private void CloseTab(TabState tab)
+    {
+        if (_tabs.Tabs.Count <= 1) { Close(); return; }
+        int i = _tabs.Tabs.IndexOf(tab);
+        bool wasActive = ReferenceEquals(tab, _tab);
+        _tabs.Tabs.Remove(tab);
+        if (wasActive) SwitchTo(_tabs.Tabs[Math.Min(i, _tabs.Tabs.Count - 1)]);
+        else SaveTabs();
+    }
+
+    private void CycleTab(int delta)
+    {
+        int n = _tabs.Tabs.Count;
+        if (n < 2) return;
+        int i = (_tabs.Tabs.IndexOf(_tab) + delta + n) % n;
+        SwitchTo(_tabs.Tabs[i]);
+    }
+
+    // ============================================================================================
+    //  Barre d'état
+    // ============================================================================================
+
+    private void UpdateStatus()
+    {
+        var sel = _view.Selected;
+        string text;
+        if (_view.LastError != null) text = _view.LastError;
+        else if (!_view.ListLoaded) text = "Chargement…";
+        else if (sel.Count == 0)
+        {
+            text = Format.Count(_view.ShownCount, "élément", "éléments");
+            if (_view.Filter.Length > 0) text += $" (sur {_view.TotalCount})";
+        }
+        else
+        {
+            long size = sel.Where(s => !s.IsDir).Sum(s => s.Size);
+            text = $"{Format.Count(sel.Count, "élément sélectionné", "éléments sélectionnés")}" + (size > 0 ? $"  ·  {Format.Size(size)}" : "");
+        }
+        _status.Text = text;
+        _statusRight.Text = ViewName(AppSettings.Current.View);
+    }
+}
