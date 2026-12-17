@@ -174,50 +174,9 @@ public sealed class RecycleUndo : UndoAction
     }
 }
 
-/// <summary>Restore from the Recycle Bin through the Windows Shell object (no undocumented API).</summary>
+/// <summary>Restore from the Recycle Bin, read directly from disk (see <see cref="RecycleBinStore"/>).</summary>
 public static class RecycleBin
 {
-    /// <summary>Restores the given original paths. Returns those that were not found.</summary>
-    public static List<string> Restore(IReadOnlyList<string> originals)
-    {
-        var notFound = new List<string>(originals);
-        try
-        {
-            var t = Type.GetTypeFromProgID("Shell.Application");
-            if (t == null) return notFound;
-            dynamic shell = Activator.CreateInstance(t)!;
-            dynamic bin = shell.NameSpace(10); // ssfBITBUCKET
-            // most recently deleted first: if several items share the same original path, restore the last one
-            var items = new List<(dynamic Item, string Orig, DateTime Deleted)>();
-            foreach (dynamic item in bin.Items())
-            {
-                string loc = bin.GetDetailsOf(item, 1);
-                string name = item.Name;
-                string real = Path.GetExtension((string)item.Path);   // the real extension (the displayed name may hide it)
-                string full = Path.Combine(loc, name);
-                if (real.Length > 0 && !full.EndsWith(real, StringComparison.OrdinalIgnoreCase)) full += real;
-                DateTime.TryParse((string)bin.GetDetailsOf(item, 2), out var deleted);
-                items.Add((item, full, deleted));
-            }
-            foreach (var orig in originals)
-            {
-                var m = items.Where(i => string.Equals(i.Orig, orig, StringComparison.OrdinalIgnoreCase)).OrderByDescending(i => i.Deleted).FirstOrDefault();
-                if (m.Item == null) continue;
-                try { m.Item.InvokeVerb("undelete"); }
-                catch
-                {
-                    foreach (dynamic v in m.Item.Verbs())
-                    {
-                        string vn = ((string)v.Name).Replace("&", "");
-                        if (vn.Contains("estor", StringComparison.OrdinalIgnoreCase) || vn.Contains("estaur", StringComparison.OrdinalIgnoreCase)) { v.DoIt(); break; }
-                    }
-                }
-                notFound.Remove(orig);
-            }
-        }
-        catch { }
-        // restoration is asynchronous on the Windows side: wait a moment before checking
-        for (int i = 0; i < 20 && notFound.Any(o => !PathUtil.Exists(o) && originals.Contains(o)) && notFound.Count < originals.Count; i++) System.Threading.Thread.Sleep(50);
-        return notFound.Where(o => !PathUtil.Exists(o)).ToList();
-    }
+    /// <summary>Restores the given original paths. Returns those that were not found or could not be restored.</summary>
+    public static List<string> Restore(IReadOnlyList<string> originals) => RecycleBinStore.Restore(originals);
 }

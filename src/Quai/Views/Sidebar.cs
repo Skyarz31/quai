@@ -92,8 +92,8 @@ public sealed class Sidebar : Grid
             _nodes.Add(Folder(path, 0, "user", false, name));
         string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
         if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) _nodes.Add(Folder(onedrive, 0, "user", false, "OneDrive"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recycle Bin"), Path = "shell:RecycleBinFolder", Section = "pc", Glyph = "\uE74D" });
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Network"), Path = "shell:NetworkPlacesFolder", Section = "pc", Glyph = "\uE839" });
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recycle Bin"), Path = FolderReader.RecycleBin, Section = "pc", Glyph = "\uE74D" });
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Network"), Path = FolderReader.Network, Section = "pc", Glyph = "\uE839" });
         _nodes.Add(Header(Tr("Drives"), "drives"));
         Reselect();
     }
@@ -174,7 +174,6 @@ public sealed class Sidebar : Grid
         var n = NodeAt(e);
         if (n == null || n.Kind != NavKind.Folder) return;
         if (e.OriginalSource is FrameworkElement { Tag: "chev" }) return;
-        if (n.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) { FileLauncher.Open(n.Path); return; } // Recycle Bin, Network: virtual folders, opened by Windows
         NavigateRequested?.Invoke(n.Path);
     }
 
@@ -234,7 +233,7 @@ public sealed class Sidebar : Grid
         var open = new MenuItem { Header = Tr("Open") }; open.Click += (_, _) => NavigateRequested?.Invoke(n.Path);
         var tab = new MenuItem { Header = Tr("Open in new tab") }; tab.Click += (_, _) => OpenInNewTabRequested?.Invoke(n.Path);
         menu.Items.Add(open); menu.Items.Add(tab);
-        if (n.Path != FolderReader.ThisPc)
+        if (!FolderReader.IsVirtual(n.Path))
         {
             menu.Items.Add(new Separator());
             if (n.IsFavorite)
@@ -288,7 +287,8 @@ public sealed class Sidebar : Grid
         var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
         var n = DropNode(e);
         if (IsPinTarget(n) && paths.All(Directory.Exists)) { e.Effects = DragDropEffects.Link; return; }
-        if (n is { Kind: NavKind.Folder } && n.Path != FolderReader.ThisPc)
+        if (n is { Kind: NavKind.Folder, Path: FolderReader.RecycleBin }) { e.Effects = DragDropEffects.Move & e.AllowedEffects; return; }   // drop = move to the Recycle Bin
+        if (n is { Kind: NavKind.Folder } && !FolderReader.IsVirtual(n.Path))
             e.Effects = FolderView.ChooseEffect(paths, n.Path, e.KeyStates, e.AllowedEffects);
     }
 
@@ -306,7 +306,8 @@ public sealed class Sidebar : Grid
             foreach (var p in paths) AddFavorite(p);
             return;
         }
-        if (n is { Kind: NavKind.Folder } && n.Path != FolderReader.ThisPc)
+        if (n is { Kind: NavKind.Folder, Path: FolderReader.RecycleBin }) { DropRequested?.Invoke(paths, n.Path, DragDropEffects.Move); return; }
+        if (n is { Kind: NavKind.Folder } && !FolderReader.IsVirtual(n.Path))
         {
             var fx = FolderView.ChooseEffect(paths, n.Path, e.KeyStates, e.AllowedEffects);
             if (fx != DragDropEffects.None) DropRequested?.Invoke(paths, n.Path, fx);

@@ -51,7 +51,7 @@ The simplest and fastest choice was kept; it is noted here.
 |---|---|---|
 | Project name | **Quai** | Short, in the spirit of "Terminus" (a station platform). |
 | Stack | .NET 8 + WPF | See above. |
-| Animation durations | ≤ 150 ms everywhere | The brief requires it (Terminus goes up to 300 ms). |
+| Animations | None on windows, menus, tooltips or clicks. Only loading indicators move | Opening, closing, minimizing and restoring are instant (`DWMWA_TRANSITIONS_FORCEDISABLED` on Quai's own windows), and the popup animation keys are overridden. |
 | Repository visibility | Private by default | Can be changed at any time. Note: the update check reads the public release list, so it needs a public repository. |
 | Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Quai`, runs `Quai.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
 | Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Quai menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Quai already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |
@@ -60,9 +60,9 @@ The simplest and fastest choice was kept; it is noted here.
 
 ## v0.2
 
-- **No third-party dependency** added: ZIP through `System.IO.Compression`, shortcuts through COM `WScript.Shell`, Recycle Bin through `Shell.Application`, named pipes through `System.IO.Pipes`.
+- **No third-party dependency** added: ZIP through `System.IO.Compression`, shortcuts through COM `WScript.Shell`, the Recycle Bin read straight from `$Recycle.Bin` (`Core/RecycleBinStore.cs`), named pipes through `System.IO.Pipes`.
 - **Search** (`Services/SearchIndex.cs`): in-memory name index (arrays of structs in blocks of 65,536, lower-case names), built in parallel per top-level folder with `FileSystemEnumerable` (symbolic links not followed), searchable while it is being built, released 2 minutes after the search is closed. **Choice: no MFT / USN journal reading**, because it needs raw volume access and therefore elevation; the rule is never to elevate without saying so. If ever wanted: a second elevated process, started on explicit request, sending the index over a named pipe.
-- **Undo / redo** (`Services/UndoStack.cs`): stack of inverse actions (rename, move, create, Recycle Bin). Restoring from the Recycle Bin goes through the Shell `undelete` verb, so the original location and metadata are Windows'.
+- **Undo / redo** (`Services/UndoStack.cs`): stack of inverse actions (rename, move, create, Recycle Bin). Restoring from the Recycle Bin moves the `$R` data back to the original path recorded in its `$I` record (never overwriting: a clash gets a "(restored)" suffix).
 - **Default folder handler** (`Services/DefaultHandler.cs`): HKCU only, backup/restore of the original value, tested on a test subkey (never the real keys in tests). `Quai.exe --cleanup` removes everything.
 - **Single instance** (`Services/SingleInstance.cs`): named mutex + a named pipe restricted to the current user. The message is a path; it is checked (`Directory.Exists`) and never executed. Disabled in test modes (`--secondary`, `--bench`, `--shellmenu`) and with `--new-instance`.
 - **Dual pane**: two independent `FolderView`s; the active pane carries the state (`_view`, `_crumb`) used by every command.

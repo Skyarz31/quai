@@ -176,8 +176,8 @@ public sealed class TabBar : Grid
             title.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TTextBrush" : "TMutedBrush");
             var img = grid.Children.OfType<Image>().First();
-            img.Source = t.Path == FolderReader.ThisPc ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
-            h.ToolTip = t.Path == FolderReader.ThisPc ? "Ce PC" : t.Path;
+            img.Source = FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
+            h.ToolTip = FolderReader.IsVirtual(t.Path) ? PathUtil.DisplayTitle(t.Path) : t.Path;
         }
     }
 

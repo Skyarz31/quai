@@ -46,7 +46,7 @@ public sealed partial class MainWindow
     private void ShowDiskUsage()
     {
         string folder = _view.Selected is [{ IsDir: true } one] ? one.FullPath : _view.Path;
-        if (folder == FolderReader.ThisPc || !Directory.Exists(folder)) { Toast.Show(Tr("Open a folder or drive first.")); return; }
+        if (FolderReader.IsVirtual(folder) || !Directory.Exists(folder)) { Toast.Show(Tr("Open a folder or drive first.")); return; }
         DiskUsageWindow.Show(this, folder, spec => Navigate(spec));
     }
 

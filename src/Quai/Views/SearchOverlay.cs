@@ -77,7 +77,7 @@ public sealed class SearchOverlay : Grid
         _release.Stop();
         _folder = _currentFolder();
         Visibility = Visibility.Visible;
-        if (_folder == FolderReader.ThisPc || !Directory.Exists(_folder)) _wholeDrive = true;
+        if (FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder)) _wholeDrive = true;
         _box.Text = initial;
         StartIndex();
         _box.Focus(); Keyboard.Focus(_box);
@@ -102,9 +102,9 @@ public sealed class SearchOverlay : Grid
 
     private string RootForScope()
     {
-        if (_wholeDrive || _folder == FolderReader.ThisPc)
+        if (_wholeDrive || FolderReader.IsVirtual(_folder))
         {
-            string r = Path.GetPathRoot(_folder.Length > 0 && _folder != FolderReader.ThisPc ? _folder : Known.Home) ?? "C:\\";
+            string r = Path.GetPathRoot(_folder.Length > 0 && !FolderReader.IsVirtual(_folder) ? _folder : Known.Home) ?? "C:\\";
             return r;
         }
         return _folder;

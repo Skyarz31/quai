@@ -58,6 +58,7 @@ public sealed partial class MainWindow
         _active = p;
         UpdatePaneVisuals();
         _filter.Text = _view.Filter;
+        ColumnModel.SetBinMode(_view.IsRecycleBin);
         _side.SetCurrent(_tab.Path);
         UpdateNavButtons();
         UpdateStatus();
@@ -80,7 +81,7 @@ public sealed partial class MainWindow
             if (!_rightLoaded)
             {
                 string p = AppSettings.Current.RightPath;
-                if (string.IsNullOrEmpty(p) || (p != FolderReader.ThisPc && !Directory.Exists(p))) p = _tabL.Path;
+                if (string.IsNullOrEmpty(p) || (!FolderReader.IsVirtual(p) && !Directory.Exists(p))) p = _tabL.Path;
                 _tabR = new TabState { Path = p };
                 _viewR.ApplyView(AppSettings.Current.View);
                 _viewR.Load(p);
@@ -109,7 +110,7 @@ public sealed partial class MainWindow
         var other = _active == 0 ? _viewR : _viewL;
         var t = Targets();
         if (t.Count == 0) return;
-        if (other.Path == FolderReader.ThisPc) { Toast.Show(Tr("The other pane is not a folder."), true); return; }
+        if (FolderReader.IsVirtual(other.Path)) { Toast.Show(Tr("The other pane is not a folder."), true); return; }
         Enqueue(new OperationJob(move ? OpKind.Move : OpKind.Copy, t.Select(i => i.FullPath).ToList(), other.Path));
     }
 
@@ -253,7 +254,7 @@ public sealed partial class MainWindow
     public async void ZipSelection()
     {
         var t = Targets();
-        if (t.Count == 0 || _view.Path == FolderReader.ThisPc) return;
+        if (t.Count == 0 || _view.IsVirtual) return;
         Toast.Show(Tr("Compressing…"));
         try
         {
@@ -279,7 +280,7 @@ public sealed partial class MainWindow
     private void NewFromEntry(NewEntry e)
     {
         string dir = _view.Path;
-        if (dir == FolderReader.ThisPc) return;
+        if (FolderReader.IsVirtual(dir)) return;
         string? name = ShellExtras.CreateNew(dir, e, out string? err);
         if (name == null) { Toast.Show(err ?? Tr("Could not create the item."), true); return; }
         var it = _view.AddCreated(name, false);
@@ -289,7 +290,7 @@ public sealed partial class MainWindow
     private void NewShortcut()
     {
         string dir = _view.Path;
-        if (dir == FolderReader.ThisPc) return;
+        if (FolderReader.IsVirtual(dir)) return;
         string? target = Dialogs.Prompt(this, Tr("Create shortcut"), Tr("Location of the item (path of a file, a folder or an Internet address):"));
         if (string.IsNullOrWhiteSpace(target)) return;
         target = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
@@ -392,7 +393,7 @@ public sealed partial class MainWindow
         foreach (var (label, size) in IconPresets) { string l0 = label; int sz = size; c(l0, "View", "", () => ApplyIconPreset(sz), "\uE8A3", true); }
         c("Select none", "Files", "Esc", () => _view.SelectNone(), "\uE8B3", _view.SelectedCount > 0);
         foreach (var (title, file, args, glyph) in WindowsTools) { string f0 = file, a0 = args; c(title, "Windows", "", () => LaunchTool(f0, a0), glyph, true); }
-        c("Open PowerShell here", "Tools", "", () => ShellExtras.OpenPowerShell(_view.Path), "\uE756", _view.Path.Length > 0 && _view.Path != FolderReader.ThisPc);
+        c("Open PowerShell here", "Tools", "", () => ShellExtras.OpenPowerShell(_view.Path), "\uE756", _view.Path.Length > 0 && !_view.IsVirtual);
         foreach (var gm in Quai.Core.Grouping.Modes) { string gmode = gm; c(Tr("Group by: {0}", FileHeader.GroupName(gmode)), "View", "", () => { AppSettings.Current.GroupBy = gmode; AppSettings.Notify(); }, "\uE8FD", true); }
         c("Versions and updates…", "Quai", "", ShowVersions, "\uE777", true);
         c("What's new in this version", "Quai", "", () => WhatsNew.Show(this, ShowVersions), "\uE789", true);

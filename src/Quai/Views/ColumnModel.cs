@@ -14,7 +14,13 @@ public sealed class ColumnDef
     public bool RightAlign { get; init; }
     public double MinWidth { get; init; } = 60;
     public bool Sortable { get; init; } = true;
-    /// <summary>Hidden until the user turns it on from the header's right-click menu.</summary>
+    /// <summary>Only meaningful inside the Recycle Bin (original location, deletion date): not offered anywhere else.</summary>
+    public bool BinOnly { get; init; }
+    /// <summary>Meaningless inside the Recycle Bin: hidden there.</summary>
+    public bool HideInBin { get; init; }
+
+    /// <summary>Shown right now: the user's choice, adjusted for the Recycle Bin view.</summary>
+    public bool Shown => ColumnModel.BinMode ? BinOnly || (Visible && !HideInBin) : Visible && !BinOnly;
 }
 
 /// <summary>Columns of the Details view: shared by the header and every row.</summary>
@@ -23,8 +29,10 @@ public static class ColumnModel
     public static readonly List<ColumnDef> All = new()
     {
         new ColumnDef { Id = "name", Title = Tr("Name"), Width = 0, MinWidth = 220 },
-        new ColumnDef { Id = "date", Title = Tr("Date modified"), Width = 150 },
-        new ColumnDef { Id = "created", Title = Tr("Date created"), Width = 150, Visible = false },
+        new ColumnDef { Id = "orig", Title = Tr("Original location"), Width = 260, BinOnly = true },
+        new ColumnDef { Id = "deleted", Title = Tr("Date deleted"), Width = 150, BinOnly = true },
+        new ColumnDef { Id = "date", Title = Tr("Date modified"), Width = 150, HideInBin = true },
+        new ColumnDef { Id = "created", Title = Tr("Date created"), Width = 150, Visible = false, HideInBin = true },
         new ColumnDef { Id = "type", Title = Tr("Type"), Width = 150 },
         new ColumnDef { Id = "size", Title = Tr("Size"), Width = 150, RightAlign = true },
         new ColumnDef { Id = "dims", Title = Tr("Dimensions"), Width = 110, Visible = false, Sortable = false },
@@ -34,6 +42,16 @@ public static class ColumnModel
     public static int Count => All.Count;
 
     public static event Action? Changed;
+
+    /// <summary>True while a Recycle Bin is displayed: the bin columns replace the date columns.</summary>
+    public static bool BinMode { get; private set; }
+
+    public static void SetBinMode(bool on)
+    {
+        if (BinMode == on) return;
+        BinMode = on;
+        Changed?.Invoke();
+    }
 
     public static void LoadFromSettings()
     {

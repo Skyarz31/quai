@@ -333,7 +333,7 @@ public class RunCommandTests
     [InlineData("https://example.com/a?b=1", RunKind.Url)]
     [InlineData("www.example.com", RunKind.Url)]
     [InlineData("ms-settings:display", RunKind.Shell)]
-    [InlineData("shell:startup", RunKind.Shell)]
+    [InlineData("shell:nonsense-place", RunKind.Unsupported)]
     [InlineData("mailto:a@b.fr", RunKind.Shell)]
     public void Schemes_are_recognised(string input, RunKind kind) => Assert.Equal(kind, RunCommand.Resolve(input, Cwd).Kind);
 

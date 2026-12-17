@@ -14,7 +14,7 @@ public static class Known
     public static string Home => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     public static string Downloads => Folder(new Guid("374DE290-123F-4565-9164-39C4925E467B")) ?? System.IO.Path.Combine(Home, "Downloads");
 
-    private static string? Folder(Guid id)
+    public static string? Folder(Guid id)
     {
         try
         {

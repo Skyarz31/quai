@@ -180,7 +180,7 @@ public static class ShellExtras
     // ---------- Terminal and new window ----------
     public static void OpenTerminal(string dir)
     {
-        if (string.IsNullOrEmpty(dir) || dir == FolderReader.ThisPc || !Directory.Exists(dir)) return;
+        if (string.IsNullOrEmpty(dir) || FolderReader.IsVirtual(dir) || !Directory.Exists(dir)) return;
         try
         {
             Process.Start(new ProcessStartInfo("wt.exe") { UseShellExecute = true, ArgumentList = { "-d", dir } });
@@ -193,7 +193,7 @@ public static class ShellExtras
 
     public static void OpenPowerShell(string dir)
     {
-        if (string.IsNullOrEmpty(dir) || dir == FolderReader.ThisPc || !Directory.Exists(dir)) return;
+        if (string.IsNullOrEmpty(dir) || FolderReader.IsVirtual(dir) || !Directory.Exists(dir)) return;
         try { Process.Start(new ProcessStartInfo("powershell.exe") { UseShellExecute = true, WorkingDirectory = dir, ArgumentList = { "-NoExit" } }); } catch { }
     }
 

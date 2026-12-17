@@ -12,6 +12,20 @@ namespace Quai.Core;
 public static class FolderReader
 {
     public const string ThisPc = "::thispc";
+    /// <summary>The Recycle Bin, shown inside Quai (never handed to the Windows Explorer).</summary>
+    public const string RecycleBin = "::recyclebin";
+    /// <summary>Computers of the network.</summary>
+    public const string Network = "::network";
+
+    /// <summary>"\\server" alone (no share): the shared folders of that computer.</summary>
+    public static bool IsServer(string path)
+    {
+        if (path.Length < 3 || !path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return false;
+        return path.IndexOf('\\', 2) < 0 || path.IndexOf('\\', 2) == path.Length - 1;
+    }
+
+    /// <summary>A place that is not a real folder on disk: This PC, the Recycle Bin, the Network, a computer's shares.</summary>
+    public static bool IsVirtual(string path) => path == ThisPc || path == RecycleBin || path == Network || IsServer(path);
 
     /// <summary>Size of the first batch published if reading drags on.</summary>
     public const int FirstBatch = 400;
@@ -28,6 +42,17 @@ public static class FolderReader
         CancellationToken ct, Action<IReadOnlyList<FileItem>, bool> post)
     {
         if (path == ThisPc) { post(ReadDrives(), true); return; }
+        if (IsVirtual(path))
+        {
+            if (path == Network) post(NetworkBrowser.MappedDrives(), false);   // mapped drives at once, computers when discovery answers
+            List<FileItem> v = path == RecycleBin ? RecycleBinStore.List()
+                : path == Network ? NetworkBrowser.ListComputers(ct)
+                : NetworkBrowser.ListShares(path);
+            ct.ThrowIfCancellationRequested();
+            Sorting.Sort(v, sortColumn, descending);
+            post(v, true);
+            return;
+        }
 
         var list = new List<FileItem>(256);
         var clock = Stopwatch.StartNew();

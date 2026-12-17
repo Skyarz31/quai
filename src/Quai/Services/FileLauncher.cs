@@ -25,6 +25,20 @@ public static class FileLauncher
         catch (Exception ex) { return ex.Message; }
     }
 
+    /// <summary>Where a shortcut (.lnk) points, or null. Read only: used to open shortcuts to folders in Quai instead of the Windows Explorer.</summary>
+    public static string? ShortcutTarget(string lnk)
+    {
+        try
+        {
+            var t = Type.GetTypeFromProgID("WScript.Shell");
+            if (t == null) return null;
+            dynamic shell = Activator.CreateInstance(t)!;
+            string target = shell.CreateShortcut(lnk).TargetPath;
+            return string.IsNullOrEmpty(target) ? null : target;
+        }
+        catch { return null; }
+    }
+
     /// <summary>The Windows "Open with…" dialog.</summary>
     public static void OpenWith(string path) => Verb(path, "openas", false);
 

@@ -720,3 +720,134 @@ public class RealTreeIndexTests
         _out.WriteLine($"PERF real index {dir}: {idx.Count:N0} entries in {build} ms · search 'dll': {sw.ElapsedMilliseconds} ms ({hits.Count} shown)");
     }
 }
+
+public class IndependenceTests
+{
+    private static byte[] Record(long version, string path, long size = 1234)
+    {
+        var ms = new MemoryStream();
+        var w = new BinaryWriter(ms);
+        w.Write(version); w.Write(size); w.Write(new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc).ToFileTimeUtc());
+        if (version == 2) { w.Write(path.Length + 1); w.Write(Encoding.Unicode.GetBytes(path + "\0")); }
+        else { var b = new byte[520]; Encoding.Unicode.GetBytes(path + "\0").CopyTo(b, 0); w.Write(b); }
+        return ms.ToArray();
+    }
+
+    [Theory]
+    [InlineData(1L)]
+    [InlineData(2L)]
+    public void Recycle_Bin_records_are_read_in_both_formats(long version)
+    {
+        using var t = new TempDir();
+        string info = Path.Combine(t.Path, "$IABC.txt");
+        File.WriteAllBytes(info, Record(version, @"C:\Users\x\Documents\notes.txt"));
+        var r = RecycleBinStore.ReadRecord(info);
+        Assert.NotNull(r);
+        Assert.Equal(@"C:\Users\x\Documents\notes.txt", r!.Value.Path);
+        Assert.Equal(1234, r.Value.Size);
+        Assert.Equal(2026, r.Value.Deleted.Year);
+    }
+
+    [Fact]
+    public void Garbage_record_is_ignored()
+    {
+        using var t = new TempDir();
+        string info = Path.Combine(t.Path, "$IBAD");
+        File.WriteAllBytes(info, new byte[10]);
+        Assert.Null(RecycleBinStore.ReadRecord(info));
+        File.WriteAllBytes(info, Record(7, "x"));
+        Assert.Null(RecycleBinStore.ReadRecord(info));
+    }
+
+    [Fact]
+    public void Restore_puts_the_item_back_and_never_overwrites()
+    {
+        using var t = new TempDir();
+        string bin = Path.Combine(t.Path, "bin"); Directory.CreateDirectory(bin);
+        string original = Path.Combine(t.Path, "docs", "deep", "a.txt");   // the folder no longer exists: it is recreated
+        File.WriteAllText(Path.Combine(bin, "$RAAA.txt"), "first");
+        File.WriteAllBytes(Path.Combine(bin, "$IAAA.txt"), Record(2, original));
+        var info = new BinInfo { Original = original, DataPath = Path.Combine(bin, "$RAAA.txt"), InfoPath = Path.Combine(bin, "$IAAA.txt") };
+        Assert.Empty(RecycleBinStore.Restore(new[] { info }));
+        Assert.Equal("first", File.ReadAllText(original));
+        Assert.False(File.Exists(info.InfoPath));
+
+        // same name deleted again, original now occupied: restored next to it, the existing file is untouched
+        File.WriteAllText(Path.Combine(bin, "$RBBB.txt"), "second");
+        File.WriteAllBytes(Path.Combine(bin, "$IBBB.txt"), Record(2, original));
+        var again = new BinInfo { Original = original, DataPath = Path.Combine(bin, "$RBBB.txt"), InfoPath = Path.Combine(bin, "$IBBB.txt") };
+        Assert.Empty(RecycleBinStore.Restore(new[] { again }));
+        Assert.Equal("first", File.ReadAllText(original));
+        Assert.Equal("second", File.ReadAllText(Path.Combine(Path.GetDirectoryName(original)!, "a (restored).txt")));
+    }
+
+    [Theory]
+    [InlineData("::thispc", true)]
+    [InlineData("::recyclebin", true)]
+    [InlineData("::network", true)]
+    [InlineData(@"\\server", true)]
+    [InlineData(@"\\server\", true)]
+    [InlineData(@"\\server\share", false)]
+    [InlineData(@"\\server\share\dir", false)]
+    [InlineData(@"C:\Windows", false)]
+    [InlineData(@"\\?\C:\Windows", false)]
+    public void Virtual_places_are_recognised(string path, bool expected) => Assert.Equal(expected, FolderReader.IsVirtual(path));
+
+    [Fact]
+    public void Windows_places_open_in_Quai_not_in_the_Explorer()
+    {
+        Assert.Equal(FolderReader.RecycleBin, ShellFolders.Resolve("shell:RecycleBinFolder"));
+        Assert.Equal(FolderReader.Network, ShellFolders.Resolve("shell:NetworkPlacesFolder"));
+        Assert.Equal(FolderReader.ThisPc, ShellFolders.Resolve("shell:MyComputerFolder"));
+        string? startup = ShellFolders.Resolve("shell:startup");
+        Assert.NotNull(startup);
+        Assert.True(Directory.Exists(startup));
+        Assert.Equal(RunKind.Folder, RunCommand.Resolve("shell:startup", @"C:\").Kind);
+        Assert.Equal(RunKind.Folder, RunCommand.Resolve("shell:RecycleBinFolder", @"C:\").Kind);
+        Assert.Equal(RunKind.Unsupported, RunCommand.Resolve("shell:::{26EE0668-A00A-44D7-9371-BEB064C98683}", @"C:\").Kind);
+        Assert.Null(ShellFolders.Resolve("shell:definitely-not-a-place"));
+    }
+
+    [Fact]
+    public void Recycle_Bin_columns_replace_the_date_columns_only_inside_the_bin()
+    {
+        var date = ColumnModel.Get("date"); var orig = ColumnModel.Get("orig");
+        ColumnModel.SetBinMode(false);
+        Assert.True(date.Shown); Assert.False(orig.Shown);
+        ColumnModel.SetBinMode(true);
+        try { Assert.False(date.Shown); Assert.True(orig.Shown); Assert.True(ColumnModel.Get("deleted").Shown); }
+        finally { ColumnModel.SetBinMode(false); }
+    }
+
+    [Fact]
+    public void Bin_items_sort_by_deletion_date()
+    {
+        FileItem Make(string n, int day) => new("C:\\x", n, false) { Bin = new BinInfo { Original = "C:\\x\\" + n, Deleted = new DateTime(2026, 1, day) } };
+        var list = new List<FileItem> { Make("b", 3), Make("a", 1), Make("c", 2) };
+        Sorting.Sort(list, "deleted", false);
+        Assert.Equal(new[] { "a", "c", "b" }, list.Select(i => i.Name));
+        Sorting.Sort(list, "deleted", true);
+        Assert.Equal(new[] { "b", "c", "a" }, list.Select(i => i.Name));
+    }
+
+    [Fact]
+    public void Real_Recycle_Bin_round_trip_without_the_Explorer()
+    {
+        if (RecycleBinStore.Folders().Count == 0) return;   // no Recycle Bin on this machine
+        using var t = new TempDir();
+        string file = Path.Combine(t.Path, "quai-bin-test-" + Guid.NewGuid().ToString("N") + ".txt");
+        File.WriteAllText(file, "bin test");
+        // the same call the app uses when the user presses Delete
+        var failed = Quai.Services.FileOperations.RecycleNow(new[] { file });
+        Assert.Empty(failed);
+        Assert.False(File.Exists(file));
+        var item = RecycleBinStore.List().FirstOrDefault(i => string.Equals(i.Bin?.Original, file, StringComparison.OrdinalIgnoreCase));
+        Assert.NotNull(item);
+        Assert.Equal(Path.GetFileName(file), item!.Name);
+        Assert.Equal(8, item.Size);
+        Assert.True(File.Exists(item.FullPath));
+        Assert.Empty(RecycleBin.Restore(new[] { file }));   // the undo path
+        Assert.Equal("bin test", File.ReadAllText(file));
+        Assert.DoesNotContain(RecycleBinStore.List(), i => string.Equals(i.Bin?.Original, file, StringComparison.OrdinalIgnoreCase));
+    }
+}

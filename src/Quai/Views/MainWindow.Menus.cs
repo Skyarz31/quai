@@ -41,6 +41,20 @@ public sealed partial class MainWindow
             MaxHeight = SystemParameters.WorkArea.Height - 40,
         };
 
+        if (_view.IsRecycleBin) { BuildBinMenu(menu, sel); menu.IsOpen = true; return; }
+        if (_view.IsVirtual && !_view.IsThisPc)
+        {
+            // Network: computers and shared folders can be opened, nothing else (no delete, no rename).
+            if (!background)
+            {
+                menu.Items.Add(Item(Tr("Open"), "", () => _view.OpenSelection(), "Enter"));
+                if (sel.All(s => s.IsDir)) menu.Items.Add(Item(Tr("Open in new tab"), "", () => { foreach (var d in sel) OpenInNewTab(d.FullPath); }));
+                menu.Items.Add(new Separator());
+            }
+            menu.Items.Add(Item(Tr("Refresh"), "", () => _view.Refresh(), "F5"));
+            menu.IsOpen = true;
+            return;
+        }
         if (_view.IsThisPc && background)
         {
             menu.Items.Add(Item(Tr("Refresh"), "", () => _view.Refresh(), "F5"));
@@ -140,6 +154,22 @@ public sealed partial class MainWindow
         menu.Items.Add(Item(Tr("Properties"), "", ShowProperties, "Alt+Enter"));
     }
 
+    /// <summary>Right-click inside the Recycle Bin: restore or delete for good, never the regular file menu.</summary>
+    private void BuildBinMenu(ContextMenu menu, List<FileItem> sel)
+    {
+        bool any = sel.Count > 0;
+        menu.Items.Add(Item(Tr("Restore"), "\uE777", RestoreSelected, "", any));
+        menu.Items.Add(Item(Tr("Delete permanently"), "\uE74D", () => DeleteSelection(true), "Del", any));
+        if (sel.Count == 1 && !sel[0].IsDir) menu.Items.Add(Item(Tr("Open"), "", () => _view.OpenSelection(), "Enter"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Tr("Restore all"), "", RestoreAll));
+        menu.Items.Add(Item(Tr("Empty Recycle Bin"), "", EmptyBin));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item(Tr("Select all"), "", () => _view.SelectAll(), "Ctrl+A"));
+        menu.Items.Add(Item(Tr("Refresh"), "", () => _view.Refresh(), "F5"));
+        if (any) menu.Items.Add(Item(Tr("Properties"), "", ShowProperties, "Alt+Enter"));
+    }
+
     private void BuildBackgroundMenu(ContextMenu menu)
     {
         var newMenu = new MenuItem { Header = Tr("New"), Icon = Glyph("") };
@@ -175,7 +205,7 @@ public sealed partial class MainWindow
         menu.Items.Add(viewMenu);
 
         var sortMenu = new MenuItem { Header = Tr("Sort by"), Icon = Glyph("") };
-        foreach (var c in ColumnModel.All)
+        foreach (var c in ColumnModel.All.Where(x => ColumnModel.BinMode ? !x.HideInBin : !x.BinOnly))
         {
             string id = c.Id;
             var mi = Item(c.Title, "", () => { AppSettings.Current.SortColumn = id; AppSettings.Notify(); });

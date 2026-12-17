@@ -145,7 +145,7 @@ Terminus: soft fades and zooms, `QuinticEase` / `CubicEase` `EaseOut`.
 | Chevron rotation (single click, `CubicEase` `EaseOut`) | 60 – 180 ms, adapted to the click rate, none under 110 ms | 60 – 150 ms, same rules |
 | Context menu delay (hovering a submenu) | 120 ms | 120 ms |
 
-Rules: **no animation blocks the interface or the list**; the animation adapts to the user's pace and never the reverse. Quai caps every duration at 150 ms (the brief requires it) and removes all animations if Windows says "reduce animations" (`SystemParameters.ClientAreaAnimation` is `false`).
+Rules: **no animation blocks the interface or the list**; the animation adapts to the user's pace and never the reverse. Since 0.3.1 Quai has **no** animation on windows, menus, tooltips, drop-downs or clicks; only the loading indicators (placeholder rows, gliding or sweeping bars) move, and they stop if Windows says "reduce animations" (`SystemParameters.ClientAreaAnimation` is `false`).
 
 ## Components absent from Terminus, derived in the same language
 

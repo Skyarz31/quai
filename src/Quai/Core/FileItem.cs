@@ -25,6 +25,8 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>Forced type text (drives).</summary>
     public string? TypeOverride { get; init; }
     public string? Path2 { get; init; }
+    /// <summary>Set for items shown inside the Recycle Bin: where they came from and when they were deleted.</summary>
+    public BinInfo? Bin { get; init; }
 
     private string? _full;
     public string FullPath => Path2 ?? (_full ??= System.IO.Path.Combine(Dir, Name));

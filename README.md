@@ -22,7 +22,7 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 - **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Quai\keys.json`), **portable mode** (create an empty `portable.txt` next to `Quai.exe`: settings then live in a `data` folder beside it).
 - **Tools** in the context menu: checksum, symbolic links and junctions, copy path as…, open in Visual Studio Code.
 - **Versions and updates**: a discreet badge next to Settings when a new release is out; a window lists every release with its download size and notes, shows a progress bar, and can install any older version too. See [Updates](#updates).
-- Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives with free space).
+- Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives with free space). Everything opens inside Quai: the Recycle Bin, the Network, `shell:` places and shortcuts to folders never open a Windows Explorer window.
 - Details / List / Icons views (thumbnails), sorting and columns, selection by keyboard, mouse and rectangle.
 - Right-click menu completed by the native Windows entries (7-Zip, Git…), New ▸ (Windows file types), ZIP / extract, shortcut, Terminal.
 - Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.

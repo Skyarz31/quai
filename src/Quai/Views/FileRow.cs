@@ -63,8 +63,8 @@ public sealed class FileRow : FileVisual
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            _cols[i].Width = new GridLength(c.Visible ? c.Width : 0);
-            _cells[i].Visibility = c.Visible ? Visibility.Visible : Visibility.Collapsed;
+            _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
+            _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
         }
         if (Item != null) Refresh();
     }
@@ -85,10 +85,12 @@ public sealed class FileRow : FileVisual
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            if (!c.Visible) continue;
+            if (!c.Shown) continue;
             _cells[i].Text = c.Id switch
             {
                 "date" => it.IsDrive ? "" : Format.Date(it.Modified),
+                "orig" => it.Bin?.Original is { } o ? System.IO.Path.GetDirectoryName(o) ?? "" : "",
+                "deleted" => it.Bin != null ? Format.Date(it.Bin.Deleted) : "",
                 "created" => it.IsDrive ? "" : Format.Date(it.Created),
                 "type" => IconCache.TypeName(it),
                 "size" => SizeText(it),
