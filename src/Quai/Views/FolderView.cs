@@ -520,7 +520,30 @@ public sealed partial class FolderView : Grid
     {
         if (source == null) return null;
         var c = ItemsControl.ContainerFromElement(_list, source) as ListBoxItem;
+        if (c != null && FindRow(c) is { } row && Mouse.GetPosition(row).X > row.ContentWidth) return null;   // the empty room right of the columns is not the file
         return c?.DataContext as FileItem ?? c?.Content as FileItem;
+    }
+
+    private static bool IsOnScrollBar(DependencyObject? d)
+    {
+        while (d != null)
+        {
+            if (d is System.Windows.Controls.Primitives.ScrollBar) return true;
+            d = d is System.Windows.Media.Visual or System.Windows.Media.Media3D.Visual3D ? System.Windows.Media.VisualTreeHelper.GetParent(d) : LogicalTreeHelper.GetParent(d);
+        }
+        return false;
+    }
+
+    private static FileRow? FindRow(DependencyObject d)
+    {
+        for (int i = 0, n = System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i < n; i++)
+        {
+            var ch = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+            if (ch is FileRow r) return r;
+            if (ch is ListBoxItem) continue;
+            if (FindRow(ch) is { } found) return found;
+        }
+        return null;
     }
 
     public void OpenItem(FileItem it)
@@ -583,6 +606,7 @@ public sealed partial class FolderView : Grid
     private void OnPreviewMouseDown(object sender, MouseButtonEventArgs e)
     {
         _slowTimer.Stop();
+        if (IsOnScrollBar(e.OriginalSource as DependencyObject)) return;   // dragging the scroll bar is not a selection rectangle
         _downPoint = e.GetPosition(_list);
         var it = ItemAt(e.OriginalSource as DependencyObject);
         _dragArmed = false; _dragItem = null;
@@ -672,7 +696,8 @@ public sealed partial class FolderView : Grid
             if (_list.ItemContainerGenerator.ContainerFromItem(it) is not ListBoxItem c) continue;
             Point origin;
             try { origin = c.TranslatePoint(new Point(0, 0), _list); } catch { continue; }
-            if (new Rect(origin, new Size(c.ActualWidth, c.ActualHeight)).IntersectsWith(rect)) hit.Add(it);
+            double cw = FindRow(c) is { } row ? row.ContentWidth : c.ActualWidth;
+            if (new Rect(origin, new Size(cw, c.ActualHeight)).IntersectsWith(rect)) hit.Add(it);
         }
         var current = new HashSet<FileItem>(Selected);
         foreach (var it in current) if (!hit.Contains(it)) _list.SelectedItems.Remove(it);

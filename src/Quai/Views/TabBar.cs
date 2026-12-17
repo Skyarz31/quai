@@ -231,7 +231,7 @@ public sealed class TabBar : Grid
         };
         header.MouseLeftButtonUp += (_, _) => { if (_dragging == tab) { _dragging = null; header.ReleaseMouseCapture(); } };
         header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { TabCloseRequested?.Invoke(tab); e.Handled = true; } };
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { Resources = Skin.BlueRail ? Skin.NormalResources() : new ResourceDictionary() };
         var dup = new MenuItem { Header = Tr("Duplicate tab") };
         dup.Click += (_, _) => TabDuplicateRequested?.Invoke(tab);
         var cls = new MenuItem { Header = Tr("Close tab") };

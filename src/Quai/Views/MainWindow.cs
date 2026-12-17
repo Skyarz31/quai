@@ -157,6 +157,9 @@ public sealed partial class MainWindow : Window
         content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
         main.Children.Add(content);
 
+        var band = new Border();
+        Grid.SetRowSpan(band, 2);
+        content.Children.Add(band);
         content.Children.Add(_tabs);
 
         // Barre d'outils
@@ -200,9 +203,27 @@ public sealed partial class MainWindow : Window
         seg.Child = segRow;
         right.Children.Add(seg);
         right.Children.Add(_hiddenBtn); right.Children.Add(_extBtn);
+        var gear = IconBtn("\uE713", Tr("Settings (Ctrl+,)"));
+        gear.Margin = new Thickness(6, 0, 0, 0);
+        gear.Click += (_, _) => SettingsDialog.Show(this);
+        right.Children.Add(gear);
         tools.Children.Add(right);
         Grid.SetRow(tools, 1);
         content.Children.Add(tools);
+
+        // Vice City: tabs and toolbar sit on a blue band that continues the blue left panel; the fields stay white.
+        void SkinBand()
+        {
+            bool on = Skin.BlueRail;
+            band.Background = on ? new SolidColorBrush(Skin.Current.Accent) : Brushes.Transparent;
+            _tabs.Resources = on ? Skin.BandResources() : new ResourceDictionary();
+            tools.Resources = on ? Skin.BandResources() : new ResourceDictionary();
+            filterBox.Resources = on ? Skin.NormalResources() : new ResourceDictionary();
+            _crumbL.Resources = on ? Skin.NormalResources() : new ResourceDictionary();
+            seg.Resources = on ? Skin.BandResources() : new ResourceDictionary();
+        }
+        Skin.Applied += SkinBand; Closed += (_, _) => Skin.Applied -= SkinBand;
+        SkinBand();
 
         // Panes: left | right (dual pane) | preview — each in a rounded card
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -494,6 +515,7 @@ public sealed partial class MainWindow : Window
         var list = back ? _tab.Back : _tab.Forward;
         if (list.Count == 0) return;
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        menu.Resources = Skin.BlueRail ? Skin.NormalResources() : new ResourceDictionary();   // a menu must not inherit the blue band's colors
         for (int steps = 1; steps <= Math.Min(list.Count, 15); steps++)
         {
             string path = list[^steps];

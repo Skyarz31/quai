@@ -131,6 +131,32 @@
         </Setter>
     </Style>
 
+    <!-- The main window's buttons sit on the blue top band of Vice City (white glyphs); the other themes keep their muted ones. -->
+    <Style x:Key="MainCaption" TargetType="Button" BasedOn="{StaticResource CaptionButton}">
+        <Setter Property="Foreground" Value="{DynamicResource TBandFgBrush}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border x:Name="Bd" Background="Transparent" shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TBandHoverBgBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TBandHoverFgBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Bd" Property="Opacity" Value="0.8" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="MainCaptionClose" TargetType="Button" BasedOn="{StaticResource CloseCaptionButton}">
+        <Setter Property="Foreground" Value="{DynamicResource TBandFgBrush}" />
+    </Style>
+
     <!-- ===== Main window: the content fills the whole height, the buttons float at the top right ===== -->
     <Style x:Key="QuaiWindow" TargetType="Window">
         <Setter Property="WindowStyle" Value="None" />
@@ -153,13 +179,13 @@
                                 <ContentPresenter />
                             </AdornerDecorator>
                             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top">
-                                <Button x:Name="MinBtn" AutomationProperties.Name="Minimize" Style="{StaticResource CaptionButton}" Content="&#xE921;"
+                                <Button x:Name="MinBtn" AutomationProperties.Name="Minimize" Style="{StaticResource MainCaption}" Content="&#xE921;"
                                         Command="{x:Static SystemCommands.MinimizeWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button x:Name="MaxBtn" AutomationProperties.Name="Maximize" Style="{StaticResource CaptionButton}" Content="&#xE922;"
+                                <Button x:Name="MaxBtn" AutomationProperties.Name="Maximize" Style="{StaticResource MainCaption}" Content="&#xE922;"
                                         Command="{x:Static SystemCommands.MaximizeWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button x:Name="RestoreBtn" AutomationProperties.Name="Restore" Style="{StaticResource CaptionButton}" Content="&#xE923;" Visibility="Collapsed"
+                                <Button x:Name="RestoreBtn" AutomationProperties.Name="Restore" Style="{StaticResource MainCaption}" Content="&#xE923;" Visibility="Collapsed"
                                         Command="{x:Static SystemCommands.RestoreWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
-                                <Button AutomationProperties.Name="Close" Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;"
+                                <Button AutomationProperties.Name="Close" Style="{StaticResource MainCaptionClose}" Content="&#xE8BB;"
                                         Command="{x:Static SystemCommands.CloseWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
                             </StackPanel>
                         </Grid>
