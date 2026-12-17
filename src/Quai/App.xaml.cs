@@ -45,6 +45,7 @@ public partial class App : Application
         // Development options: window on the secondary screen, read-only settings.
         Secondary = Array.IndexOf(e.Args, "--secondary") >= 0 || Array.IndexOf(e.Args, "--bench") >= 0 || Array.IndexOf(e.Args, "--shellmenu") >= 0;
         AppSettings.ReadOnly = Secondary;
+        Quai.Native.WindowFx.RegisterCaptionCommands();
         StartPath = ParseStartPath(e.Args);
         AppSettings.Load();
         {   // test options: never modify the settings (ReadOnly)
