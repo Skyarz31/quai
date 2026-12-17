@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace Quai.Core;
 
-/// <summary>Sérialisation générée à la compilation : évite la réflexion (≈ 30 ms de démarrage).</summary>
+/// <summary>Serialization generated at compile time: avoids reflection (about 30 ms of startup).</summary>
 [JsonSourceGenerationOptions(WriteIndented = true)]
 [JsonSerializable(typeof(AppSettings))]
 internal sealed partial class SettingsJson : JsonSerializerContext { }
@@ -19,11 +19,20 @@ public sealed class ColumnSetting
     public bool Visible { get; set; } = true;
 }
 
-/// <summary>Réglages enregistrés dans %APPDATA%\Quai\settings.json. Aucun envoi, tout reste sur le PC.</summary>
+public sealed class Workspace
+{
+    public string Name { get; set; } = "";
+    public List<string> Tabs { get; set; } = new();
+    public bool Dual { get; set; }
+    public string Right { get; set; } = "";
+}
+
+/// <summary>Settings stored in %APPDATA%\Quai\settings.json. Nothing is sent anywhere; everything stays on this PC.</summary>
 public sealed class AppSettings
 {
+    public string Language { get; set; } = "auto";       // auto | en | fr
     public string Theme { get; set; } = "vice";          // vice | system | light | dark
-    public string Palette { get; set; } = "v2";          // obsolète (anciennes versions : vice | classic), sert de marqueur de migration
+    public string Palette { get; set; } = "v2";          // obsolete (older versions: vice | classic), kept as a migration marker
     public string Density { get; set; } = "comfortable"; // comfortable | compact
     public string View { get; set; } = "details";        // details | list | icons
     public bool ShowHidden { get; set; }
@@ -41,6 +50,15 @@ public sealed class AppSettings
     public bool ShowPreview { get; set; }
     public bool FolderSizes { get; set; }
     public bool DefaultHandler { get; set; }
+    public bool VerifyCopies { get; set; }
+    public List<Workspace> Workspaces { get; set; } = new();
+    public int UiScale { get; set; } = 100;                 // interface size in percent
+    public bool CheckUpdates { get; set; } = true;          // one anonymous request to api.github.com, at most every 12 hours
+    public long LastUpdateCheck { get; set; }               // UTC ticks
+    public string KnownLatest { get; set; } = "";
+    public string LastRunVersion { get; set; } = "";
+    public string GroupBy { get; set; } = "none";           // none | type | date | size (Details view)
+    public string LastPattern { get; set; } = "*.*";
     public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
     public double Left { get; set; } = double.NaN;
@@ -51,7 +69,18 @@ public sealed class AppSettings
     public static AppSettings Current { get; private set; } = new();
     public static event Action? Changed;
 
-    public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quai");
+    /// <summary>
+    /// Where settings, labels and the operation journal live: <c>%APPDATA%\Quai</c>, or a <c>data</c> folder next to Quai.exe
+    /// when a file named <c>portable.txt</c> sits beside it (portable mode: nothing is written outside the folder).
+    /// </summary>
+    public static string Dir { get; } = ResolveDir();
+
+    private static string ResolveDir()
+    {
+        string? exeDir = Path.GetDirectoryName(Environment.ProcessPath);
+        if (exeDir != null && File.Exists(Path.Combine(exeDir, "portable.txt"))) return Path.Combine(exeDir, "data");
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quai");
+    }
     public static string FilePath => Path.Combine(Dir, "settings.json");
 
     private static System.Windows.Threading.DispatcherTimer? _saveTimer;
@@ -64,18 +93,18 @@ public sealed class AppSettings
                 Current = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJson.Default.AppSettings) ?? new AppSettings();
         }
         catch { Current = new AppSettings(); }
-        if (Current.Palette != "v2") // anciens réglages : thème auto|light|dark + palette vice|classic
+        if (Current.Palette != "v2") // old settings: theme auto|light|dark + palette vice|classic
         {
             Current.Theme = Current.Palette == "classic" ? (Current.Theme == "auto" ? "system" : Current.Theme) : "vice";
             Current.Palette = "v2";
         }
-        // Les favoris sont à l'utilisateur ; les dossiers usuels sont déjà sous « Emplacements ». Retire l'ancien amorçage automatique.
+        // Favorites belong to the user; the usual folders already sit under "Places". Removes the old automatic seeding.
         var seeded = new[] { Known.Desktop, Known.Downloads, Known.Documents, Known.Pictures };
         if (Current.Favorites.Count == seeded.Length && Current.Favorites.SequenceEqual(seeded, StringComparer.OrdinalIgnoreCase))
             Current.Favorites.Clear();
     }
 
-    /// <summary>Vrai en mode test (--secondary / --bench) : rien n'est écrit dans les réglages de l'utilisateur.</summary>
+    /// <summary>True in test mode (--secondary / --bench): nothing is written to the user's settings.</summary>
     public static bool ReadOnly;
 
     public static void Save()
@@ -86,10 +115,10 @@ public sealed class AppSettings
             Directory.CreateDirectory(Dir);
             File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
         }
-        catch { /* un réglage perdu ne doit jamais faire planter l'application */ }
+        catch { /* a lost setting must never crash the application */ }
     }
 
-    /// <summary>À appeler après un changement : prévient les vues et enregistre (différé).</summary>
+    /// <summary>Call after a change: notifies the views and saves (deferred).</summary>
     public static void Notify(bool raise = true)
     {
         if (raise) Changed?.Invoke();

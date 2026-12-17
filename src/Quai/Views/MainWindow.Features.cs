@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         if (_rail != null) _rail.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    // ============================ Double volet / aperçu ============================
+    // ============================ Dual pane / preview ============================
     private PreviewPane? _previewPane;
     private bool _rightLoaded;
 
@@ -102,18 +102,18 @@ public sealed partial class MainWindow
         _view.FocusList();
     }
 
-    /// <summary>Copie ou déplace la sélection du volet actif vers le dossier de l'autre volet.</summary>
+    /// <summary>Copies or moves the active pane's selection to the other pane's folder.</summary>
     public void TransferToOtherPane(bool move)
     {
-        if (!_dual) { Toast.Show("Activez le double volet (F3)."); return; }
+        if (!_dual) { Toast.Show(Tr("Turn on the dual pane (F3).")); return; }
         var other = _active == 0 ? _viewR : _viewL;
         var t = Targets();
         if (t.Count == 0) return;
-        if (other.Path == FolderReader.ThisPc) { Toast.Show("L'autre volet n'est pas un dossier.", true); return; }
+        if (other.Path == FolderReader.ThisPc) { Toast.Show(Tr("The other pane is not a folder."), true); return; }
         Enqueue(new OperationJob(move ? OpKind.Move : OpKind.Copy, t.Select(i => i.FullPath).ToList(), other.Path));
     }
 
-    /// <summary>Ouvre dans l'autre volet le dossier du volet actif (ou le dossier sélectionné).</summary>
+    /// <summary>Opens the active pane's folder (or the selected folder) in the other pane.</summary>
     private void MirrorToOtherPane()
     {
         if (!_dual) ToggleDualPane();
@@ -140,10 +140,10 @@ public sealed partial class MainWindow
         if (AppSettings.Current.ShowPreview && _previewPane != null) _previewPane.Show(_view.Selected, _view.Path);
     }
 
-    // ---------- Lancement depuis l'extérieur (dossier par défaut, 2e lancement) ----------
+    // ---------- Launch from outside (default folder handler, 2nd launch) ----------
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
 
-    /// <summary>Reçoit un chemin d'un autre lancement de Quai : ouvre le dossier dans un nouvel onglet et ramène la fenêtre devant.</summary>
+    /// <summary>Receives a path from another Quai launch: opens the folder in a new tab and brings the window to the front.</summary>
     public void OpenFromOutside(string spec)
     {
         string d = spec.Contains('|') ? spec.Substring(0, spec.IndexOf('|')) : spec;
@@ -151,7 +151,7 @@ public sealed partial class MainWindow
         if (d.Length > 0)
         {
             if (Directory.Exists(d)) { OpenInNewTab(d); string? sel = spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null; if (sel != null) _view.SelectByName(sel); }
-            else Toast.Show("Dossier introuvable : " + d, true);
+            else Toast.Show(Tr("Folder not found: {0}", d), true);
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
@@ -175,7 +175,7 @@ public sealed partial class MainWindow
         if (h.IsDir) Navigate(full); else Navigate(h.Dir + "|" + h.Name);
     }
 
-    // ---------- Étiquettes de couleur ----------
+    // ---------- Color labels ----------
     private void SetLabel(int label)
     {
         var t = Targets();
@@ -183,10 +183,10 @@ public sealed partial class MainWindow
         LabelStore.Set(t.Select(i => i.FullPath), label);
     }
 
-    // ---------- Taille des dossiers ----------
+    // ---------- Folder sizes ----------
     private readonly Dictionary<FolderView, System.Threading.CancellationTokenSource> _sizeJobs = new();
 
-    /// <summary>Calcule en arrière-plan la taille des dossiers affichés (2 à la fois) et met à jour leur ligne au fur et à mesure.</summary>
+    /// <summary>Computes the size of the displayed folders in the background (2 at a time) and updates their row as results come in.</summary>
     private void StartFolderSizes(FolderView v, IEnumerable<FileItem>? only = null)
     {
         if (_sizeJobs.TryGetValue(v, out var old)) old.Cancel();
@@ -215,14 +215,14 @@ public sealed partial class MainWindow
     private async void ComputeSizeOfSelection()
     {
         var dirs = Targets().Where(i => i.IsDir).ToList();
-        if (dirs.Count == 0) { Toast.Show("Sélectionnez un dossier."); return; }
+        if (dirs.Count == 0) { Toast.Show(Tr("Select a folder.")); return; }
         StartFolderSizes(_view, dirs);
         if (dirs.Count == 1)
         {
             try
             {
                 long s = await FolderSizes.ComputeAsync(dirs[0].FullPath, default);
-                Toast.Show($"« {dirs[0].Name} » : {Format.Size(s)}");
+                Toast.Show($"{dirs[0].Name}: {Format.Size(s)}");
             }
             catch { }
         }
@@ -254,24 +254,24 @@ public sealed partial class MainWindow
     {
         var t = Targets();
         if (t.Count == 0 || _view.Path == FolderReader.ThisPc) return;
-        Toast.Show("Compression en cours…");
+        Toast.Show(Tr("Compressing…"));
         try
         {
             string zip = await ShellExtras.ZipAsync(t.Select(i => i.FullPath).ToList(), _view.Path);
-            Toast.Show("Archive créée : " + Path.GetFileName(zip));
+            Toast.Show(Tr("Archive created: {0}", Path.GetFileName(zip)));
         }
-        catch (Exception ex) { Toast.Show("Compression impossible : " + ex.Message, true); }
+        catch (Exception ex) { Toast.Show(Tr("Compression failed: {0}", ex.Message), true); }
     }
 
     public async void ExtractSelection()
     {
         var zips = Targets().Where(i => !i.IsDir && i.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)).ToList();
-        if (zips.Count == 0) { Toast.Show("Sélectionnez un fichier .zip."); return; }
-        Toast.Show("Extraction en cours…");
+        if (zips.Count == 0) { Toast.Show(Tr("Select a .zip file.")); return; }
+        Toast.Show(Tr("Extracting…"));
         foreach (var z in zips)
         {
-            try { string d = await ShellExtras.UnzipAsync(z.FullPath); Toast.Show("Extrait dans : " + Path.GetFileName(d)); }
-            catch (Exception ex) { Toast.Show("Extraction impossible : " + ex.Message, true); }
+            try { string d = await ShellExtras.UnzipAsync(z.FullPath); Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(d))); }
+            catch (Exception ex) { Toast.Show(Tr("Extraction failed: {0}", ex.Message), true); }
         }
     }
 
@@ -281,7 +281,7 @@ public sealed partial class MainWindow
         string dir = _view.Path;
         if (dir == FolderReader.ThisPc) return;
         string? name = ShellExtras.CreateNew(dir, e, out string? err);
-        if (name == null) { Toast.Show(err ?? "Création impossible.", true); return; }
+        if (name == null) { Toast.Show(err ?? Tr("Could not create the item."), true); return; }
         var it = _view.AddCreated(name, false);
         if (it != null) _view.BeginRename(it);
     }
@@ -290,13 +290,13 @@ public sealed partial class MainWindow
     {
         string dir = _view.Path;
         if (dir == FolderReader.ThisPc) return;
-        string? target = Dialogs.Prompt(this, "Créer un raccourci", "Emplacement de l'élément (chemin d'un fichier, d'un dossier ou adresse Internet) :");
+        string? target = Dialogs.Prompt(this, Tr("Create shortcut"), Tr("Location of the item (path of a file, a folder or an Internet address):"));
         if (string.IsNullOrWhiteSpace(target)) return;
         target = Environment.ExpandEnvironmentVariables(target.Trim().Trim('"'));
-        string baseName = Directory.Exists(target) || File.Exists(target) ? Path.GetFileName(target.TrimEnd('\\')) : "Raccourci";
-        if (baseName.Length == 0) baseName = "Raccourci";
-        string name = PathUtil.UniqueName(dir, baseName + " - Raccourci.lnk", false);
-        if (ShellExtras.CreateShortcut(Path.Combine(dir, name), target, out string? err) == null) { Toast.Show("Raccourci impossible : " + err, true); return; }
+        string baseName = Directory.Exists(target) || File.Exists(target) ? Path.GetFileName(target.TrimEnd('\\')) : Tr("Shortcut");
+        if (baseName.Length == 0) baseName = Tr("Shortcut");
+        string name = PathUtil.UniqueName(dir, baseName + Tr(" - Shortcut.lnk"), false);
+        if (ShellExtras.CreateShortcut(Path.Combine(dir, name), target, out string? err) == null) { Toast.Show(Tr("Could not create the shortcut: {0}", err), true); return; }
         var it = _view.AddCreated(name, false);
         if (it != null) _view.BeginRename(it);
     }
@@ -306,8 +306,8 @@ public sealed partial class MainWindow
         var t = Targets();
         if (t.Count != 1) return;
         string dir = _view.Path;
-        string name = PathUtil.UniqueName(dir, t[0].Name + " - Raccourci.lnk", false);
-        if (ShellExtras.CreateShortcut(Path.Combine(dir, name), t[0].FullPath, out string? err) == null) { Toast.Show("Raccourci impossible : " + err, true); return; }
+        string name = PathUtil.UniqueName(dir, t[0].Name + Tr(" - Shortcut.lnk"), false);
+        if (ShellExtras.CreateShortcut(Path.Combine(dir, name), t[0].FullPath, out string? err) == null) { Toast.Show(Tr("Could not create the shortcut: {0}", err), true); return; }
         _view.AddCreated(name, false);
     }
 
@@ -331,6 +331,13 @@ public sealed partial class MainWindow
                     AppSettings.Current.FolderSizes = true; AppSettings.Notify();
                     break;
                 case "search": ShowSearch("bulk"); break;
+                case "group":
+                    AppSettings.Current.GroupBy = "date";
+                    ColumnModel.Get("created").Visible = true; ColumnModel.Get("attrs").Visible = true; ColumnModel.Get("dims").Visible = true;
+                    ColumnModel.Commit(); AppSettings.Notify();
+                    break;
+                case "versions": ShowVersions(); break;
+                case "whatsnew": WhatsNew.Show(this, ShowVersions); break;
                 case "both":
                     ToggleDualPane(); TogglePreview();
                     _viewL.SelectByName("README.md");
@@ -341,19 +348,32 @@ public sealed partial class MainWindow
 
     private partial void ExtraCommands(Action<string, string, string, Action, string, bool> c)
     {
-        c("Annuler : " + (_undo.UndoText ?? "rien"), "Fichiers", "Ctrl+Z", UndoLast, "\uE7A7", _undo.CanUndo);
-        c("Rétablir : " + (_undo.RedoText ?? "rien"), "Fichiers", "Ctrl+Y", RedoLast, "\uE7A6", _undo.CanRedo);
-        c("Renommer en masse", "Fichiers", "F2 (plusieurs éléments)", BulkRenameSelection, "\uE8AC", _view.SelectedCount > 1);
-        c("Rechercher dans les sous-dossiers", "Recherche", "Ctrl+E", () => ShowSearch(), "\uE721", true);
-        c("Afficher/masquer la taille des dossiers", "Affichage", "", ToggleFolderSizes, "\uE9D9", true);
-        c("Calculer la taille du dossier sélectionné", "Fichiers", "", ComputeSizeOfSelection, "\uE9D9", _view.SelectedCount > 0);
-        for (int li = 1; li < LabelStore.Palette.Length; li++) { int lv = li; c("Étiquette : " + LabelStore.Palette[li].Name, "Fichiers", "", () => SetLabel(lv), "\uE7C1", _view.SelectedCount > 0); }
-        c("Retirer l'étiquette", "Fichiers", "", () => SetLabel(0), "\uE7C1", _view.SelectedCount > 0);
-        c("Double volet (afficher/masquer)", "Affichage", "F3", ToggleDualPane, "\uE89F", true);
-        c("Aperçu et détails (afficher/masquer)", "Affichage", "Alt+P", TogglePreview, "\uE8A1", true);
-        c("Copier vers l'autre volet", "Double volet", "F5", () => TransferToOtherPane(false), "\uE8C8", _dual && _view.SelectedCount > 0);
-        c("Déplacer vers l'autre volet", "Double volet", "F6", () => TransferToOtherPane(true), "\uE8C6", _dual && _view.SelectedCount > 0);
-        c("Ouvrir ce dossier dans l'autre volet", "Double volet", "", MirrorToOtherPane, "\uE89F", true);
-        c("Changer de volet", "Double volet", "Tab", SwitchPane, "\uE89F", _dual);
+        c(Tr("Undo: {0}", _undo.UndoText ?? Tr("nothing")), "Files", "Ctrl+Z", UndoLast, "\uE7A7", _undo.CanUndo);
+        c(Tr("Redo: {0}", _undo.RedoText ?? Tr("nothing")), "Files", "Ctrl+Y", RedoLast, "\uE7A6", _undo.CanRedo);
+        c("Rename in bulk", "Files", "F2", BulkRenameSelection, "\uE8AC", _view.SelectedCount > 1);
+        c("Zoom in (Icons view)", "View", "Ctrl+Wheel", () => FolderView.Zoom(IconCell.Step), "\uE8A3", true);
+        c("Zoom out (Icons view)", "View", "Ctrl+Wheel", () => FolderView.Zoom(-IconCell.Step), "\uE71F", true);
+        c("Reset zoom", "View", "Ctrl+0", () => FolderView.Zoom(0), "\uE71F", true);
+        foreach (var gm in Quai.Core.Grouping.Modes) { string gmode = gm; c(Tr("Group by: {0}", FileHeader.GroupName(gmode)), "View", "", () => { AppSettings.Current.GroupBy = gmode; AppSettings.Notify(); }, "\uE8FD", true); }
+        c("Versions and updates…", "Quai", "", ShowVersions, "\uE777", true);
+        c("What's new in this version", "Quai", "", () => WhatsNew.Show(this, ShowVersions), "\uE789", true);
+        c("Compare the two panes", "Tools", "", ComparePanes, "\uE8F1", _dual);
+        c("Save workspace…", "Workspaces", "", SaveWorkspace, "\uE74E", true);
+        foreach (var ws in AppSettings.Current.Workspaces.ToList()) { var w0 = ws; c(Tr("Open workspace: {0}", w0.Name), "Workspaces", "", () => OpenWorkspace(w0), "\uE8A7", true); c(Tr("Delete workspace: {0}", w0.Name), "Workspaces", "", () => DeleteWorkspace(w0), "\uE74D", true); }
+        c("Customize keyboard shortcuts…", "Quai", "", EditShortcuts, "\uE765", true);
+        c("Analyze disk usage…", "Tools", "", ShowDiskUsage, "\uEDA2", true);
+        c("Select by pattern…", "Files", "Num +", () => SelectByPattern(true), "\uE8B3", true);
+        c("Deselect by pattern…", "Files", "Num -", () => SelectByPattern(false), "\uE8B3", true);
+        c("Search in subfolders", "Search", "Ctrl+E", () => ShowSearch(), "\uE721", true);
+        c("Show/hide folder sizes", "View", "", ToggleFolderSizes, "\uE9D9", true);
+        c("Calculate size of selected folder", "Files", "", ComputeSizeOfSelection, "\uE9D9", _view.SelectedCount > 0);
+        for (int li = 1; li < LabelStore.Palette.Length; li++) { int lv = li; c(Tr("Label: {0}", LabelStore.Palette[li].Name), "Files", "", () => SetLabel(lv), "\uE7C1", _view.SelectedCount > 0); }
+        c("Remove label", "Files", "", () => SetLabel(0), "\uE7C1", _view.SelectedCount > 0);
+        c("Dual pane (show/hide)", "View", "F3", ToggleDualPane, "\uE89F", true);
+        c("Preview and details (show/hide)", "View", "Alt+P", TogglePreview, "\uE8A1", true);
+        c("Copy to the other pane", "Dual pane", "F5", () => TransferToOtherPane(false), "\uE8C8", _dual && _view.SelectedCount > 0);
+        c("Move to the other pane", "Dual pane", "F6", () => TransferToOtherPane(true), "\uE8C6", _dual && _view.SelectedCount > 0);
+        c("Open this folder in the other pane", "Dual pane", "", MirrorToOtherPane, "\uE89F", true);
+        c("Switch pane", "Dual pane", "Tab", SwitchPane, "\uE89F", _dual);
     }
 }

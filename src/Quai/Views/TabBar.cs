@@ -13,7 +13,7 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>État d'un onglet : dossier courant et historique Précédent / Suivant.</summary>
+/// <summary>State of a tab: current folder and Back / Forward history.</summary>
 public sealed class TabState
 {
     public string Path { get; set; } = "";
@@ -26,6 +26,14 @@ public sealed class TabState
         if (Path.Length > 0 && Path != path) { Back.Add(Path); if (Back.Count > 100) Back.RemoveAt(0); }
         Forward.Clear();
         Path = path;
+    }
+
+    /// <summary>Goes back (or forward) several steps at once, keeping both histories consistent.</summary>
+    public string? Jump(bool back, int steps)
+    {
+        string? last = null;
+        for (int i = 0; i < steps; i++) { last = back ? GoBack() : GoForward(); if (last == null) break; }
+        return last;
     }
 
     public bool CanBack => Back.Count > 0;
@@ -48,7 +56,7 @@ public sealed class TabState
     }
 }
 
-/// <summary>Répartit la largeur entre les onglets (jusqu'à 220 px chacun).</summary>
+/// <summary>Distributes the width among the tabs (up to 220 px each).</summary>
 public sealed class TabPanel : Panel
 {
     public const double MaxTab = 220, MinTab = 70;
@@ -75,11 +83,11 @@ public sealed class TabPanel : Panel
     }
 }
 
-/// <summary>Barre d'onglets : ouvrir, fermer, réordonner à la souris. Les boutons de fenêtre flottent à droite.</summary>
+/// <summary>Tab bar: open, close, reorder with the mouse. The window buttons float on the right.</summary>
 public sealed class TabBar : Grid
 {
     private readonly TabPanel _panel = new();
-    private readonly Button _add = new() { Content = "", Style = (Style)Application.Current.Resources["IconButton"], Width = 30, Height = 30, ToolTip = "Nouvel onglet (Ctrl+T)", Margin = new Thickness(4, 0, 0, 0) };
+    private readonly Button _add = new() { Content = "", Style = (Style)Application.Current.Resources["IconButton"], Width = 30, Height = 30, ToolTip = Tr("New tab (Ctrl+T)"), Margin = new Thickness(4, 0, 0, 0) };
     public ObservableCollection<TabState> Tabs { get; } = new();
     private TabState? _active;
     private TabState? _dragging;
@@ -106,7 +114,7 @@ public sealed class TabBar : Grid
         var holder = new Grid();
         holder.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
         _add.Click += (_, _) => NewTabRequested?.Invoke();
-        // le panneau d'onglets prend la place disponible, le bouton « + » suit le dernier onglet
+        // the tab panel takes the available space, the "+" button follows the last tab
         var lay = new TabLayout(_panel, _add);
         lay.Margin = new Thickness(10, 0, 140, 5);
         lay.VerticalAlignment = VerticalAlignment.Bottom;
@@ -151,7 +159,7 @@ public sealed class TabBar : Grid
         UpdateVisuals();
     }
 
-    /// <summary>Met à jour titres et icônes (après une navigation).</summary>
+    /// <summary>Updates titles and icons (after a navigation).</summary>
     public void UpdateVisuals()
     {
         foreach (Border h in _panel.Children.OfType<Border>())
@@ -224,9 +232,9 @@ public sealed class TabBar : Grid
         header.MouseLeftButtonUp += (_, _) => { if (_dragging == tab) { _dragging = null; header.ReleaseMouseCapture(); } };
         header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { TabCloseRequested?.Invoke(tab); e.Handled = true; } };
         var menu = new ContextMenu();
-        var dup = new MenuItem { Header = "Dupliquer l'onglet" };
+        var dup = new MenuItem { Header = Tr("Duplicate tab") };
         dup.Click += (_, _) => TabDuplicateRequested?.Invoke(tab);
-        var cls = new MenuItem { Header = "Fermer l'onglet" };
+        var cls = new MenuItem { Header = Tr("Close tab") };
         cls.Click += (_, _) => TabCloseRequested?.Invoke(tab);
         menu.Items.Add(dup); menu.Items.Add(cls);
         header.ContextMenu = menu;

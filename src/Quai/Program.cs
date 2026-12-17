@@ -12,20 +12,29 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
-        // « Quai.exe --cleanup » : retire toutes les entrées de registre que Quai a pu créer (démarrage de Windows, dossier par défaut). Utilisé par la désinstallation.
+        // "Quai.exe --cleanup": removes every registry entry Quai may have created (Windows startup, default folder handler). Used by uninstall.
         if (Array.IndexOf(args, "--cleanup") >= 0)
         {
             new DefaultHandler().Disable();
             StartupRegistration.Set(false);
             return 0;
         }
-        // Instance unique (sauf modes de test, « --new-instance » et lancement au démarrage de Windows sans chemin) : un 2e lancement confie son dossier à la fenêtre ouverte.
+        // "Quai.exe --install-version 0.2.0 [--out file]": installs a published version without opening a window (scripting, tests).
+        int iv = Array.IndexOf(args, "--install-version");
+        if (iv >= 0 && iv + 1 < args.Length) return UpdaterCli.Run(args[iv + 1], args);
+        // After an update the new exe starts while the old one is still closing: wait for it before taking the single-instance lock.
+        int wp = Array.IndexOf(args, "--wait-pid");
+        if (wp >= 0 && wp + 1 < args.Length && int.TryParse(args[wp + 1], out int waitPid))
+        {
+            try { using var old = System.Diagnostics.Process.GetProcessById(waitPid); old.WaitForExit(15000); } catch { }
+        }
+        // Single instance (except test modes, "--new-instance" and Windows startup launches without a path): a 2nd launch hands its folder to the open window.
         bool testing = Array.IndexOf(args, "--secondary") >= 0 || Array.IndexOf(args, "--bench") >= 0 || Array.IndexOf(args, "--shellmenu") >= 0 || Array.IndexOf(args, "--new-instance") >= 0;
         if (!testing && !SingleInstance.TryBecomeFirst(App.ParseStartPath(args))) return 0;
         Quai.App.UseSingleInstance = !testing;
 
-        // Le premier contrôle WPF créé charge les dictionnaires de thème et les assemblies de présentation (≈ 150–250 ms).
-        // On le fait sur un thread annexe pendant que le thread principal lit les réglages et le skin.
+        // The first WPF control created loads the theme dictionaries and presentation assemblies (about 150-250 ms).
+        // Do it on a side thread while the main thread reads the settings and the skin.
         var warm = new Thread(WarmUp) { IsBackground = true, Name = "warmup", Priority = ThreadPriority.AboveNormal };
         warm.SetApartmentState(ApartmentState.STA);
         warm.Start();
@@ -53,6 +62,6 @@ public static class Program
             var sv = new ScrollViewer { Content = new Grid() };
             sv.Measure(new Size(100, 100));
         }
-        catch { /* l'échauffement est facultatif */ }
+        catch { /* the warm-up is optional */ }
     }
 }

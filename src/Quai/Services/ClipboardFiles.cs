@@ -7,7 +7,7 @@ using System.Windows;
 
 namespace Quai.Services;
 
-/// <summary>Presse-papiers de fichiers, compatible avec l'Explorateur Windows (liste de fichiers + effet « couper »).</summary>
+/// <summary>File clipboard, compatible with Windows Explorer (file list + "cut" effect).</summary>
 public static class ClipboardFiles
 {
     private const string DropEffect = "Preferred DropEffect";
@@ -18,12 +18,12 @@ public static class ClipboardFiles
         var list = new StringCollection();
         list.AddRange(paths);
         data.SetFileDropList(list);
-        var ms = new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)); // 2 = déplacer, 5 = copier ou lier
+        var ms = new MemoryStream(BitConverter.GetBytes(cut ? 2 : 5)); // 2 = move, 5 = copy or link
         data.SetData(DropEffect, ms);
         return Retry(() => Clipboard.SetDataObject(data, true));
     }
 
-    /// <summary>Retourne les fichiers du presse-papiers, et vrai si l'opération est « couper ».</summary>
+    /// <summary>Returns the files on the clipboard, and true if the operation is "cut".</summary>
     public static string[] Get(out bool cut)
     {
         cut = false;
@@ -54,7 +54,7 @@ public static class ClipboardFiles
 
     public static void SetText(string text) => Retry(() => Clipboard.SetText(text));
 
-    /// <summary>Le presse-papiers peut être verrouillé un instant par un autre programme : quelques essais courts.</summary>
+    /// <summary>The clipboard can be locked for a moment by another program: a few short retries.</summary>
     private static bool Retry(Action a)
     {
         for (int i = 0; i < 5; i++)

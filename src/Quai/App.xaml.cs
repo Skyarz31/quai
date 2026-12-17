@@ -13,7 +13,7 @@ public partial class App : Application
     public static bool StartedAtLogon { get; private set; }
     public static bool Secondary { get; private set; }
     public static bool UseSingleInstance { get; set; }
-    /// <summary>Dossier (ou « dossier|fichier ») demandé en ligne de commande : <c>Quai.exe C:\dossier</c>, <c>Quai.exe /select,C:\x\f.txt</c>.</summary>
+    /// <summary>Folder (or "folder|file") requested on the command line: <c>Quai.exe C:\folder</c>, <c>Quai.exe /select,C:\x\f.txt</c>.</summary>
     public static string? StartPath { get; private set; }
 
     internal static string? ParseStartPath(string[] args)
@@ -21,7 +21,7 @@ public partial class App : Application
         for (int i = 0; i < args.Length; i++)
         {
             string a = args[i].Trim('"');
-            if (a.StartsWith("--")) { if (a is "--bench" or "--out" or "--shellmenu" or "--theme" or "--view" or "--show") i++; continue; }
+            if (a.StartsWith("--")) { if (a is "--bench" or "--out" or "--shellmenu" or "--theme" or "--view" or "--show" or "--wait-pid" or "--install-version") i++; continue; }
             if (a.StartsWith("/select,", StringComparison.OrdinalIgnoreCase))
             {
                 string f = a.Substring(8).Trim('"');
@@ -29,7 +29,7 @@ public partial class App : Application
                 var dir = System.IO.Path.GetDirectoryName(f);
                 return dir == null ? f : dir + "|" + System.IO.Path.GetFileName(f);
             }
-            if (a.StartsWith("/")) continue; // /e, /root, /n… (options de l'Explorateur : ignorées)
+            if (a.StartsWith("/")) continue; /// ignore Explorer options (/e, /root, /n…)
             if (a.Length > 0) return a;
         }
         return null;
@@ -42,15 +42,16 @@ public partial class App : Application
     {
         Mark("onstartup"); base.OnStartup(e); Mark("base");
         StartedAtLogon = Array.IndexOf(e.Args, "--startup") >= 0;
-        // Options de développement : fenêtre sur l'écran secondaire, réglages en lecture seule.
+        // Development options: window on the secondary screen, read-only settings.
         Secondary = Array.IndexOf(e.Args, "--secondary") >= 0 || Array.IndexOf(e.Args, "--bench") >= 0 || Array.IndexOf(e.Args, "--shellmenu") >= 0;
         AppSettings.ReadOnly = Secondary;
         StartPath = ParseStartPath(e.Args);
         AppSettings.Load();
-        {   // options de test : ne modifient jamais les réglages (ReadOnly)
+        {   // test options: never modify the settings (ReadOnly)
             int t = Array.IndexOf(e.Args, "--theme"); if (t >= 0 && t + 1 < e.Args.Length && Secondary) AppSettings.Current.Theme = e.Args[t + 1];
             int v = Array.IndexOf(e.Args, "--view"); if (v >= 0 && v + 1 < e.Args.Length && Secondary) AppSettings.Current.View = e.Args[v + 1];
         }
+        Loc.Init(AppSettings.Current.Language);
         ColumnModel.LoadFromSettings();
         Mark("settings"); Skin.ApplyFromSettings(); Mark("skin");
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) =>
@@ -59,7 +60,7 @@ public partial class App : Application
         };
         DispatcherUnhandledException += (_, ex) =>
         {
-            try { Toast.Show("Erreur inattendue : " + ex.Exception.Message, true); } catch { }
+            try { Toast.Show(Tr("Unexpected error: {0}", ex.Exception.Message), true); } catch { }
             ex.Handled = true;
         };
         var w = new MainWindow(); Mark("ctor");
@@ -71,7 +72,7 @@ public partial class App : Application
         TrimWhenIdle();
     }
 
-    /// <summary>Si Quai est le programme par défaut des dossiers mais que l'exécutable a été déplacé, remet à jour le chemin (uniquement dans nos propres clés).</summary>
+    /// <summary>If Quai is the default folder handler but the executable was moved, updates the path (our own keys only).</summary>
     private static void DefaultHandlerSelfHeal()
     {
         try
@@ -86,8 +87,8 @@ public partial class App : Application
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
 
     /// <summary>
-    /// Après le démarrage (puis à chaque réduction de la fenêtre), on rend à Windows les pages mémoire du démarrage
-    /// qui ne servent plus : le working set privé tombe à ≈ 30–40 Mo et remonte seulement avec l'usage.
+    /// After startup (and each time the window is minimized), hands back to Windows the startup memory pages
+    /// that are no longer needed: the private working set drops to about 30-40 MB and only grows back with use.
     /// </summary>
     private void TrimWhenIdle()
     {

@@ -12,7 +12,7 @@ using Quai.Services;
 
 namespace Quai.Native;
 
-/// <summary>Une entrée du menu contextuel natif de Windows (convertie pour être affichée dans le menu Quai).</summary>
+/// <summary>An entry of the native Windows context menu (converted to be shown in the Quai menu).</summary>
 public sealed class NativeMenuItem
 {
     public string Text { get; set; } = "";
@@ -26,7 +26,7 @@ public sealed class NativeMenuItem
     public List<NativeMenuItem> Children { get; } = new();
 }
 
-/// <summary>Le thread d'apartement monothread où vivent les extensions shell (7-Zip, Git…) : l'interface ne les touche jamais.</summary>
+/// <summary>The single-threaded apartment thread where shell extensions (7-Zip, Git…) live: the UI never touches them.</summary>
 internal static class ShellThread
 {
     private static Dispatcher? _dispatcher;
@@ -56,8 +56,8 @@ internal static class ShellThread
 }
 
 /// <summary>
-/// Menu contextuel natif via IContextMenu. Créé et invoqué sur le thread shell ; le menu Quai s'affiche d'abord,
-/// les entrées natives arrivent ensuite, sans jamais retarder le clic droit.
+/// Native context menu through IContextMenu. Created and invoked on the shell thread; the Quai menu shows first,
+/// the native entries arrive afterwards, never delaying the right-click.
 /// </summary>
 public sealed class ShellContextMenu : IDisposable
 {
@@ -73,7 +73,7 @@ public sealed class ShellContextMenu : IDisposable
     private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
         { "open", "cut", "copy", "paste", "pastelink", "delete", "rename", "properties", "link", "opencontaining", "pintohome", "pintohomefile", "copyaspath", "viewcustomwizard" };
 
-    /// <summary>Construit le menu natif d'éléments (tous dans le même dossier) ou du fond d'un dossier.</summary>
+    /// <summary>Builds the native menu of items (all in the same folder) or of a folder background.</summary>
     public static Task<ShellContextMenu?> CreateAsync(IReadOnlyList<string> paths, bool background, bool extended, IntPtr hwnd)
     {
         return ShellThread.Dispatcher.InvokeAsync(() =>
@@ -166,7 +166,7 @@ public sealed class ShellContextMenu : IDisposable
             {
                 try
                 {
-                    // 0x117 = WM_INITMENUPOPUP : « Ouvrir avec », « Envoyer vers »… se remplissent à ce moment
+                    // 0x117 = WM_INITMENUPOPUP: "Open with", "Send to"… fill in at that moment
                     IntPtr lp = (IntPtr)(i & 0xFFFF);
                     if (_cm3 != null) _cm3.HandleMenuMsg2(0x117, info.hSubMenu, lp, out _);
                     else _cm2?.HandleMenuMsg(0x117, info.hSubMenu, lp);
@@ -213,7 +213,7 @@ public sealed class ShellContextMenu : IDisposable
         return sb.ToString().Trim();
     }
 
-    /// <summary>Retire séparateurs en tête, en queue et doublons.</summary>
+    /// <summary>Removes leading, trailing and duplicate separators.</summary>
     private static void Clean(List<NativeMenuItem> items)
     {
         for (int i = items.Count - 1; i >= 0; i--)
@@ -222,7 +222,7 @@ public sealed class ShellContextMenu : IDisposable
         while (items.Count > 0 && items[^1].Separator) items.RemoveAt(items.Count - 1);
     }
 
-    /// <summary>Exécute une entrée native (sur le thread shell), puis libère le menu.</summary>
+    /// <summary>Runs a native entry (on the shell thread), then releases the menu.</summary>
     public Task InvokeAsync(uint id, System.Drawing.Point? pt = null)
     {
         return ShellThread.Dispatcher.InvokeAsync(() =>
@@ -310,7 +310,7 @@ public sealed class ShellContextMenu : IDisposable
         [PreserveSig] int GetCommandString(UIntPtr idCmd, uint type, IntPtr reserved, IntPtr name, uint cch);
     }
 
-    // Interfaces déclarées à plat (sans héritage) : l'ordre des méthodes est exactement celui de la table virtuelle COM.
+    // Interfaces declared flat (no inheritance): the method order is exactly that of the COM vtable.
     [ComImport, Guid("000214F4-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
     private interface IContextMenu2
     {

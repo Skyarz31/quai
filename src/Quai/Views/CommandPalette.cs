@@ -10,9 +10,10 @@ using System.Windows.Media;
 
 namespace Quai.Views;
 
-public sealed record PaletteItem(string Title, string Group, string Keys, Action Run, string Glyph = "\uE768", bool Enabled = true);
+/// <summary>A palette entry. <paramref name="Id"/> is the English title, stable across UI languages (used by custom shortcuts).</summary>
+public sealed record PaletteItem(string Title, string Group, string Keys, Action Run, string Glyph = "\uE768", bool Enabled = true, string Id = "");
 
-/// <summary>Palette de commandes (Ctrl+K) : toutes les actions de Quai, les dossiers favoris, les lecteurs, et « Exécuter » pour le reste.</summary>
+/// <summary>Command palette (Ctrl+K): every Quai action, favorite folders, drives, and "Run" for the rest.</summary>
 public sealed class CommandPalette : Grid
 {
     private readonly TextBox _box = new() { Height = 44, FontSize = 16, Padding = new Thickness(14, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
@@ -22,9 +23,9 @@ public sealed class CommandPalette : Grid
     private readonly Action _closed;
     private List<PaletteItem> _all = new();
 
-    public CommandPalette(Func<IEnumerable<PaletteItem>> items, Func<string, IEnumerable<PaletteItem>> extra, Action closed, string placeholder = "Tapez une commande, un dossier ou un programme…")
+    public CommandPalette(Func<IEnumerable<PaletteItem>> items, Func<string, IEnumerable<PaletteItem>> extra, Action closed, string? placeholder = null)
     {
-        _items = items; _extra = extra; _closed = closed;
+        _items = items; _extra = extra; _closed = closed; placeholder ??= Tr("Type a command, a folder or a program…");
         SetResourceReference(BackgroundProperty, "TSmokeBrush");
         Background = (Brush)Application.Current.Resources["TSmokeBrush"];
         MouseDown += (_, e) => { if (e.OriginalSource == this) Close(); };
@@ -108,7 +109,7 @@ public sealed class CommandPalette : Grid
         return score - Math.Min(title.Length, 80) / 4;
     }
 
-    /// <summary>Minuscules sans accents : « Éléments » trouve « elements ».</summary>
+    /// <summary>Lower case without accents: "Éléments" finds "elements".</summary>
     public static string Normalize(string s)
     {
         var d = s.Normalize(NormalizationForm.FormD);

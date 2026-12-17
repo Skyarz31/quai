@@ -8,8 +8,8 @@ using System.Windows.Media;
 namespace Quai.Views;
 
 /// <summary>
-/// Panneau virtualisé en grille, pour les vues Icônes (lignes qui se remplissent de gauche à droite, défilement vertical)
-/// et Liste (colonnes qui se remplissent de haut en bas, défilement horizontal). Seuls les éléments visibles sont créés.
+/// Virtualized grid panel, for the Icons view (rows filled left to right, vertical scrolling)
+/// and the List view (columns filled top to bottom, horizontal scrolling). Only the visible items are created.
 /// </summary>
 public sealed class VirtualWrapPanel : VirtualizingPanel, IScrollInfo
 {
@@ -25,7 +25,7 @@ public sealed class VirtualWrapPanel : VirtualizingPanel, IScrollInfo
 
     public double ItemWidth { get => (double)GetValue(ItemWidthProperty); set => SetValue(ItemWidthProperty, value); }
     public double ItemHeight { get => (double)GetValue(ItemHeightProperty); set => SetValue(ItemHeightProperty, value); }
-    /// <summary>Vrai : les éléments se rangent par colonnes (vue Liste) ; faux : par lignes (vue Icônes).</summary>
+    /// <summary>True: items are laid out by columns (List view); false: by rows (Icons view).</summary>
     public bool ColumnFlow { get => (bool)GetValue(ColumnFlowProperty); set => SetValue(ColumnFlowProperty, value); }
 
     private Size _extent, _viewport;
@@ -41,7 +41,7 @@ public sealed class VirtualWrapPanel : VirtualizingPanel, IScrollInfo
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        var children = InternalChildren; // initialise le générateur
+        var children = InternalChildren; // initializes the generator
         _count = ItemCount;
         double iw = Math.Max(1, ItemWidth), ih = Math.Max(1, ItemHeight);
         double vw = double.IsInfinity(availableSize.Width) ? iw * 6 : availableSize.Width;

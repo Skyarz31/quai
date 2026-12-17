@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -9,53 +10,69 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Réglages : volontairement courts. Tout s'applique tout de suite.</summary>
+/// <summary>Settings: deliberately short. Everything applies immediately, except the language (next start).</summary>
 public static class SettingsDialog
 {
     public static void Show(Window owner)
     {
         var s = AppSettings.Current;
-        var w = Dialogs.Create(owner, "Réglages", 540);
+        var w = Dialogs.Create(owner, Tr("Settings"), 560);
         var root = new StackPanel { Margin = new Thickness(24, 18, 24, 22) };
 
-        root.Children.Add(Section("Apparence"));
-        root.Children.Add(Row("Thème", Segmented(new[] { ("vice", "Vice City"), ("system", "Système"), ("light", "Clair"), ("dark", "Sombre") }, s.Theme,
+        root.Children.Add(Section(Tr("Appearance")));
+        root.Children.Add(Row(Tr("Theme"), Segmented(new[] { ("vice", "Vice City"), ("system", Tr("System")), ("light", Tr("Light")), ("dark", Tr("Dark")) }, s.Theme,
             v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); })));
-        root.Children.Add(Row("Densité", Segmented(new[] { ("comfortable", "Confortable"), ("compact", "Compact") }, s.Density,
+        root.Children.Add(Row(Tr("Density"), Segmented(new[] { ("comfortable", Tr("Comfortable")), ("compact", Tr("Compact")) }, s.Density,
             v => { s.Density = v; AppSettings.Notify(); })));
+        root.Children.Add(Row(Tr("Interface size"), Segmented(new[] { ("100", "100 %"), ("115", "115 %"), ("130", "130 %"), ("150", "150 %") }, s.UiScale.ToString(),
+            v => { s.UiScale = int.Parse(v); AppSettings.Notify(); })));
+        var langs = new List<(string, string)> { ("auto", Tr("Auto")) };
+        langs.AddRange(Loc.Languages.Select(l => (l.Code, l.Name)));
+        root.Children.Add(Row(Tr("Language"), Segmented(langs.ToArray(), s.Language,
+            v => { s.Language = v; AppSettings.Notify(raise: false); Toast.Show(Tr("Restart Quai to apply the language.")); })));
 
-        root.Children.Add(Section("Fichiers"));
-        root.Children.Add(Row("Afficher les fichiers cachés", Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); })));
-        root.Children.Add(Row("Calculer la taille des dossiers", Switch(s.FolderSizes, on => { s.FolderSizes = on; AppSettings.Notify(); })));
-        root.Children.Add(Row("Afficher les extensions", Switch(s.ShowExtensions, on => { s.ShowExtensions = on; AppSettings.Notify(); })));
+        root.Children.Add(Section(Tr("Files")));
+        root.Children.Add(Row(Tr("Show hidden files"), Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); })));
+        root.Children.Add(Row(Tr("Show file extensions"), Switch(s.ShowExtensions, on => { s.ShowExtensions = on; AppSettings.Notify(); })));
+        root.Children.Add(Row(Tr("Calculate folder sizes"), Switch(s.FolderSizes, on => { s.FolderSizes = on; AppSettings.Notify(); })));
+        root.Children.Add(Row(Tr("Verify copies with a checksum"), Switch(s.VerifyCopies, on => { s.VerifyCopies = on; AppSettings.Notify(raise: false); })));
+        root.Children.Add(Note(Tr("Slower, but a copy that differs from the original is never accepted. Moves between drives are verified before the original is deleted.")));
 
         root.Children.Add(Section("Windows"));
         var startup = Switch(StartupRegistration.IsEnabled(), on =>
         {
-            if (!StartupRegistration.Set(on)) Toast.Show("Impossible de modifier le démarrage automatique.", true);
+            if (!StartupRegistration.Set(on)) Toast.Show(Tr("Could not change the startup setting."), true);
         });
-        root.Children.Add(Row("Lancer Quai au démarrage de Windows", startup));
-        root.Children.Add(Note("Désactivé par défaut. Quand il est activé, Quai ajoute une seule entrée dans votre session (HKCU\\…\\Run), sans droits administrateur ; désactivez-le ici pour la retirer."));
+        root.Children.Add(Row(Tr("Start Quai with Windows"), startup));
+        root.Children.Add(Note(Tr("Off by default. When on, Quai adds a single entry to your session (HKCU\\…\\Run), without administrator rights; turn it off here to remove it.")));
 
         var dh = new Quai.Services.DefaultHandler();
         var defaultFolders = Switch(dh.IsEnabled(), on =>
         {
             string? exe = Environment.ProcessPath;
             bool ok = exe != null && (on ? dh.Enable(exe) : dh.Disable());
-            if (!ok) Toast.Show("Impossible de modifier l'association des dossiers.", true);
+            if (!ok) Toast.Show(Tr("Could not change the folder association."), true);
             else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
         });
-        root.Children.Add(Row("Ouvrir les dossiers avec Quai", defaultFolders));
-        root.Children.Add(Note("Désactivé par défaut. Quand il est activé, Quai devient l'action par défaut des dossiers et des lecteurs pour les programmes qui les ouvrent (clés HKCU\\Software\\Classes\\Directory et Drive, sans droits administrateur). Désactivez-le ici pour tout remettre exactement comme avant. Win+E, le bureau et la barre des tâches restent à l'Explorateur de Windows."));
+        root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders));
+        root.Children.Add(Note(Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
 
-        root.Children.Add(Section("À propos"));
-        root.Children.Add(Note($"Quai {typeof(App).Assembly.GetName().Version?.ToString(3)} · aucune télémétrie, aucun compte.\nRéglages : {AppSettings.FilePath}"));
+        root.Children.Add(Section(Tr("Updates")));
+        root.Children.Add(Row(Tr("Check for new versions automatically"), Switch(s.CheckUpdates, on => { s.CheckUpdates = on; AppSettings.Notify(raise: false); })));
+        root.Children.Add(Note(Tr("One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.")));
+        var versions = Dialogs.MakeButton(Tr("Versions and updates…"), (Style)Application.Current.Resources["QuaiButton"]);
+        versions.Margin = new Thickness(0, 4, 0, 0); versions.HorizontalAlignment = HorizontalAlignment.Left;
+        versions.Click += (_, _) => { w.Close(); (owner as MainWindow)?.ShowVersionsFromSettings(); };
+        root.Children.Add(versions);
 
-        var close = Dialogs.MakeButton("Fermer", (Style)Application.Current.Resources["AccentButton"], true, true);
+        root.Children.Add(Section(Tr("About")));
+        root.Children.Add(Note(Tr("Quai {0} · no telemetry, no account.", Updater.Current) + "\n" + Tr("Settings: {0}", AppSettings.FilePath)));
+
+        var close = Dialogs.MakeButton(Tr("Close"), (Style)Application.Current.Resources["AccentButton"], true, true);
         close.HorizontalAlignment = HorizontalAlignment.Right; close.Margin = new Thickness(0, 18, 0, 0);
         close.Click += (_, _) => w.Close();
         root.Children.Add(close);
-        w.Content = root;
+        w.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root, MaxHeight = Math.Max(420, owner.ActualHeight - 60) };
         w.ShowDialog();
     }
 
@@ -106,7 +123,7 @@ public static class SettingsDialog
         return track;
     }
 
-    /// <summary>Interrupteur : piste 32 × 18, pastille 12 × 12 (comme Terminus).</summary>
+    /// <summary>Switch: 32 × 18 track, 12 × 12 thumb (like Terminus).</summary>
     private static ToggleButton Switch(bool on, Action<bool> onChange)
     {
         var t = new ToggleButton { IsChecked = on, Cursor = System.Windows.Input.Cursors.Hand, Focusable = true };

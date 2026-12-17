@@ -18,12 +18,12 @@ public enum OpKind { Copy, Move, Recycle, Delete }
 public enum JobState { Queued, Running, Paused, Done, Failed, Canceled }
 public enum ConflictChoice { Replace, Skip, KeepBoth, Cancel }
 
-/// <summary>Détails d'un conflit de nom, présentés à l'utilisateur.</summary>
+/// <summary>Details of a name conflict, presented to the user.</summary>
 public sealed record ConflictInfo(string Source, string Dest, bool IsDir, long SourceSize, long DestSize, DateTime SourceDate, DateTime DestDate);
 
 public sealed record ConflictAnswer(ConflictChoice Choice, bool ApplyToAll);
 
-/// <summary>Une opération de fichiers en file d'attente (copie, déplacement, corbeille, suppression).</summary>
+/// <summary>A queued file operation (copy, move, Recycle Bin, delete).</summary>
 public sealed class OperationJob
 {
     public OpKind Kind { get; }
@@ -38,12 +38,17 @@ public sealed class OperationJob
     public int TotalItems { get; internal set; }
     public int DoneItems;
     public List<string> Errors { get; } = new();
-    /// <summary>Éléments que la corbeille n'a pas pu prendre (proposer la suppression définitive).</summary>
+    /// <summary>Items the Recycle Bin could not take (offer permanent deletion).</summary>
     public List<string> RecycleFailures { get; } = new();
-    /// <summary>Historique des changements (pour Annuler, Phase 2) : (de, vers) — vers vide = élément créé par copie à retirer.</summary>
+    /// <summary>Change history (for Undo): (from, to) — empty "to" = item created by copy, to be removed.</summary>
     public List<(string From, string To)> Moved { get; } = new();
     public List<string> CopiedTo { get; } = new();
     public DateTime Started { get; internal set; }
+    /// <summary>Compare a SHA-256 of source and copy before the copy is accepted (and before a move deletes the original).</summary>
+    public bool Verify { get; set; }
+    /// <summary>Resuming after an interruption: identical files are skipped, differing ones replaced, vanished sources ignored.</summary>
+    public bool ResumeMode { get; set; }
+    public string Id { get; } = Guid.NewGuid().ToString("N");
     public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveConflict { get; set; }
     public event Action<OperationJob>? Finished;
 
@@ -73,6 +78,18 @@ public sealed class OperationJob
         }
     }
 
+    /// <summary>Estimated seconds left, or -1 when unknown (not enough data yet, or an operation without byte counts).</summary>
+    public double EtaSeconds
+    {
+        get
+        {
+            double bps = BytesPerSecond;
+            if (TotalBytes <= 0 || bps <= 0) return -1;
+            long left = TotalBytes - Interlocked.Read(ref DoneBytes);
+            return left <= 0 ? 0 : left / bps;
+        }
+    }
+
     public OperationJob(OpKind kind, IEnumerable<string> sources, string destDir = "")
     {
         Kind = kind;
@@ -80,10 +97,10 @@ public sealed class OperationJob
         DestDir = destDir;
         Title = kind switch
         {
-            OpKind.Copy => "Copie",
-            OpKind.Move => "Déplacement",
-            OpKind.Recycle => "Mise à la corbeille",
-            _ => "Suppression",
+            OpKind.Copy => Tr("Copy"),
+            OpKind.Move => Tr("Move"),
+            OpKind.Recycle => Tr("Moving to Recycle Bin"),
+            _ => Tr("Delete"),
         };
     }
 
@@ -94,14 +111,18 @@ public sealed class OperationJob
     internal void RaiseFinished() => Finished?.Invoke(this);
 }
 
-/// <summary>File d'opérations : une seule opération s'exécute à la fois, jamais sur le thread d'interface.</summary>
+/// <summary>Operation queue: one operation runs at a time, never on the UI thread.</summary>
 public sealed class OperationQueue
 {
     public ObservableCollection<OperationJob> Jobs { get; } = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
+    public QueueJournal Journal { get; }
+
+    public OperationQueue(QueueJournal? journal = null) { Journal = journal ?? new QueueJournal(); }
 
     public void Enqueue(OperationJob job)
     {
+        Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
         Jobs.Add(job);
         _ = Task.Run(async () =>
         {
@@ -113,6 +134,8 @@ public sealed class OperationQueue
             }
             finally
             {
+                // A job that ended (done, failed or canceled) is no longer "interrupted".
+                Journal.Remove(job.Id);
                 _gate.Release();
                 Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
             }
@@ -120,7 +143,7 @@ public sealed class OperationQueue
     }
 }
 
-/// <summary>Le moteur : copie avec progression, déplacement, corbeille, suppression. Sans aucune dépendance à l'interface.</summary>
+/// <summary>The engine: copy with progress, move, Recycle Bin, delete. No dependency on the UI whatsoever.</summary>
 public static class FileOperations
 {
     public static void Run(OperationJob job)
@@ -142,7 +165,7 @@ public static class FileOperations
     }
 
     // ------------------------------------------------------------------------------------------------
-    //  Copie et déplacement
+    //  Copy and move
     // ------------------------------------------------------------------------------------------------
 
     private static void CopyOrMove(OperationJob job)
@@ -150,7 +173,7 @@ public static class FileOperations
         bool move = job.Kind == OpKind.Move;
         Directory.CreateDirectory(job.DestDir);
 
-        job.Current = "Analyse…";
+        job.Current = Tr("Analyzing…");
         long bytes = 0; int items = 0;
         foreach (var s in job.Sources)
         {
@@ -164,6 +187,7 @@ public static class FileOperations
         foreach (var src in job.Sources)
         {
             job.Token.ThrowIfCancellationRequested();
+            if (job.ResumeMode && !PathUtil.Exists(src)) { job.DoneItems++; continue; } // already handled before the interruption
             try { Process(job, src, job.DestDir, move); }
             catch (OperationCanceledException) { throw; }
             catch (Exception ex) { job.Errors.Add($"{System.IO.Path.GetFileName(src)} : {Describe(ex)}"); }
@@ -189,16 +213,16 @@ public static class FileOperations
             else if (File.Exists(path)) { bytes += new FileInfo(PathUtil.ToLong(path)).Length; items++; }
         }
         catch (OperationCanceledException) { throw; }
-        catch { /* illisible : l'erreur sera signalée au moment de la copie */ }
+        catch { /* unreadable: the error will be reported when copying */ }
     }
 
     private static string Describe(Exception ex) => ex switch
     {
-        UnauthorizedAccessException => "accès refusé",
-        PathTooLongException => "chemin trop long",
-        DirectoryNotFoundException or FileNotFoundException => "introuvable",
-        IOException io when io.HResult == unchecked((int)0x80070070) => "espace disque insuffisant",
-        IOException io when io.HResult == unchecked((int)0x80070020) => "fichier utilisé par un autre programme",
+        UnauthorizedAccessException => Tr("access denied"),
+        PathTooLongException => Tr("path too long"),
+        DirectoryNotFoundException or FileNotFoundException => Tr("not found"),
+        IOException io when io.HResult == unchecked((int)0x80070070) => Tr("not enough disk space"),
+        IOException io when io.HResult == unchecked((int)0x80070020) => Tr("file in use by another program"),
         _ => ex.Message,
     };
 
@@ -215,11 +239,11 @@ public static class FileOperations
         bool samePlace = string.Equals(System.IO.Path.TrimEndingDirectorySeparator(src), System.IO.Path.TrimEndingDirectorySeparator(dest), StringComparison.OrdinalIgnoreCase);
         if (isDir)
         {
-            if (PathUtil.IsSubPath(src, dest) || samePlace && move) { if (samePlace) return; throw new IOException("impossible de copier un dossier dans lui-même"); }
+            if (PathUtil.IsSubPath(src, dest) || samePlace && move) { if (samePlace) return; throw new IOException(Tr("cannot copy a folder into itself")); }
             if (samePlace)
             {
-                // copier dans le même dossier : « nom - Copie »
-                dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true, " - Copie"));
+                // copy into the same folder: "name - Copy"
+                dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true, Tr(" - Copy")));
             }
             bool sameVol = PathUtil.SameVolume(src, dest);
             if (move && sameVol && !PathUtil.Exists(dest))
@@ -229,7 +253,7 @@ public static class FileOperations
                 job.DoneItems += 1;
                 return;
             }
-            if (File.Exists(dest)) throw new IOException("un fichier porte déjà ce nom");
+            if (File.Exists(dest)) throw new IOException(Tr("a file already has this name"));
             bool created = !Directory.Exists(dest);
             Directory.CreateDirectory(PathUtil.ToLong(dest));
             if (created) CopyDirAttributes(src, dest);
@@ -259,13 +283,13 @@ public static class FileOperations
         if (samePlace)
         {
             if (move) { job.DoneItems++; return; }
-            dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, " - Copie"));
+            dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, Tr(" - Copy")));
         }
         bool overwrite = false;
         if (PathUtil.Exists(dest))
         {
-            if (Directory.Exists(dest)) throw new IOException("un dossier porte déjà ce nom");
-            var answer = Resolve(job, src, dest);
+            if (Directory.Exists(dest)) throw new IOException(Tr("a folder already has this name"));
+            var answer = job.ResumeMode ? ResumeAnswer(src, dest) : Resolve(job, src, dest);
             switch (answer.Choice)
             {
                 case ConflictChoice.Cancel: throw new OperationCanceledException();
@@ -294,7 +318,7 @@ public static class FileOperations
         if (move)
         {
             try { File.SetAttributes(PathUtil.ToLong(src), FileAttributes.Normal); File.Delete(PathUtil.ToLong(src)); job.Moved.Add((src, dest)); }
-            catch (Exception ex) { job.Errors.Add($"{name} : copié mais impossible de supprimer l'original ({Describe(ex)})"); }
+            catch (Exception ex) { job.Errors.Add(Tr("{0}: copied, but the original could not be deleted ({1})", name, Describe(ex))); }
         }
         else job.CopiedTo.Add(dest);
     }
@@ -310,6 +334,42 @@ public static class FileOperations
             Directory.SetCreationTime(PathUtil.ToLong(dest), Directory.GetCreationTime(src));
         }
         catch { }
+    }
+
+    /// <summary>After an interruption: a destination with the same size and date is a finished copy; anything else is a partial file to redo.</summary>
+    private static ConflictAnswer ResumeAnswer(string src, string dest)
+    {
+        try
+        {
+            FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
+            bool same = s.Length == d.Length && Math.Abs((s.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds) < 2;
+            return new ConflictAnswer(same ? ConflictChoice.Skip : ConflictChoice.Replace, false);
+        }
+        catch { return new ConflictAnswer(ConflictChoice.Replace, false); }
+    }
+
+    /// <summary>SHA-256 of both files must match. Checked before a replaced file is swapped in and before a move deletes its source.</summary>
+    internal static bool SameContent(OperationJob job, string a, string b)
+    {
+        using var sa = new FileStream(PathUtil.ToLong(a), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        using var sb = new FileStream(PathUtil.ToLong(b), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        if (sa.Length != sb.Length) return false;
+        using var ha = System.Security.Cryptography.SHA256.Create();
+        using var hb = System.Security.Cryptography.SHA256.Create();
+        var ba = new byte[1 << 20]; var bb = new byte[1 << 20];
+        long total = sa.Length, done = 0;
+        while (done < total)
+        {
+            job.Token.ThrowIfCancellationRequested();
+            WaitIfPaused(job);
+            int na = sa.Read(ba, 0, ba.Length), nb = sb.Read(bb, 0, bb.Length);
+            if (na != nb) return false;
+            if (na == 0) break;
+            ha.TransformBlock(ba, 0, na, null, 0); hb.TransformBlock(bb, 0, nb, null, 0);
+            done += na;
+        }
+        ha.TransformFinalBlock(Array.Empty<byte>(), 0, 0); hb.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return ha.Hash!.AsSpan().SequenceEqual(hb.Hash!);
     }
 
     private static ConflictAnswer Resolve(OperationJob job, string src, string dest)
@@ -332,8 +392,8 @@ public static class FileOperations
     }
 
     /// <summary>
-    /// Copie un fichier avec CopyFileEx (progression, annulation, pause). Si le fichier de destination existe (remplacement),
-    /// on écrit d'abord dans un fichier temporaire puis on le substitue : un échec ne détruit jamais l'original.
+    /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement),
+    /// it is first written to a temporary file and then swapped in: a failure never destroys the original.
     /// </summary>
     public static void CopyFile(OperationJob job, string src, string dest, bool overwrite)
     {
@@ -358,6 +418,16 @@ public static class FileOperations
             if (err == 1235) throw new OperationCanceledException();
             throw new IOException(new System.ComponentModel.Win32Exception(err).Message, unchecked((int)(0x80070000u | (uint)err)));
         }
+        if (job.Verify)
+        {
+            string prev = job.Current;
+            job.Current = Tr("Verifying {0}…", System.IO.Path.GetFileName(src));
+            bool same;
+            try { same = SameContent(job, src, target); }
+            catch (OperationCanceledException) { TryDelete(target); throw; }
+            finally { job.Current = prev; }
+            if (!same) { TryDelete(target); throw new IOException(Tr("the copy differs from the original (verification failed)")); }
+        }
         if (overwrite)
         {
             try
@@ -372,7 +442,7 @@ public static class FileOperations
     private static void TryDelete(string p) { try { File.Delete(PathUtil.ToLong(p)); } catch { } }
 
     // ------------------------------------------------------------------------------------------------
-    //  Corbeille et suppression définitive
+    //  Recycle Bin and permanent deletion
     // ------------------------------------------------------------------------------------------------
 
     private static void Recycle(OperationJob job)
@@ -397,7 +467,7 @@ public static class FileOperations
                 if (PathUtil.Exists(p)) job.RecycleFailures.Add(p);
             }
             job.DoneItems += part.Count;
-            if (rc != 0 && !part.Any(PathUtil.Exists)) { /* code d'erreur sans effet visible : on se fie à l'existence des fichiers */ }
+            if (rc != 0 && !part.Any(PathUtil.Exists)) { /* error code with no visible effect: trust the existence of the files */ }
         }
     }
 
@@ -416,7 +486,7 @@ public static class FileOperations
         }
     }
 
-    /// <summary>Met des éléments à la corbeille tout de suite (utilisé par « annuler »). Retourne ceux qui n'ont pas pu l'être.</summary>
+    /// <summary>Moves items to the Recycle Bin right now (used by "undo"). Returns those that could not be moved.</summary>
     public static List<string> RecycleNow(IReadOnlyList<string> paths)
     {
         var failed = new List<string>();
@@ -457,10 +527,10 @@ public static class FileOperations
     }
 
     // ------------------------------------------------------------------------------------------------
-    //  Opérations immédiates (renommer, créer)
+    //  Immediate operations (rename, create)
     // ------------------------------------------------------------------------------------------------
 
-    /// <summary>Renomme sur place. Retourne un message d'erreur, ou null en cas de succès.</summary>
+    /// <summary>Renames in place. Returns an error message, or null on success.</summary>
     public static string? Rename(string fullPath, string newName)
     {
         string? err = PathUtil.ValidateName(newName);
@@ -468,7 +538,7 @@ public static class FileOperations
         string dir = System.IO.Path.GetDirectoryName(fullPath) ?? "";
         string target = System.IO.Path.Combine(dir, newName);
         bool caseOnly = string.Equals(fullPath, target, StringComparison.OrdinalIgnoreCase);
-        if (!caseOnly && PathUtil.Exists(target)) return $"Un élément nommé « {newName} » existe déjà ici.";
+        if (!caseOnly && PathUtil.Exists(target)) return Tr("An item named “{0}” already exists here.", newName);
         try
         {
             if (Directory.Exists(fullPath)) Directory.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
@@ -480,14 +550,14 @@ public static class FileOperations
 
     public static string? CreateFolder(string dir, out string name)
     {
-        name = PathUtil.UniqueName(dir, "Nouveau dossier", true);
+        name = PathUtil.UniqueName(dir, Tr("New folder"), true);
         try { Directory.CreateDirectory(PathUtil.ToLong(System.IO.Path.Combine(dir, name))); return null; }
         catch (Exception ex) { return Describe(ex); }
     }
 
-    public static string? CreateFile(string dir, out string name, string baseName = "Nouveau document texte.txt")
+    public static string? CreateFile(string dir, out string name, string? baseName = null)
     {
-        name = PathUtil.UniqueName(dir, baseName, false);
+        name = PathUtil.UniqueName(dir, baseName ?? Tr("New text document.txt"), false);
         try { using (File.Create(PathUtil.ToLong(System.IO.Path.Combine(dir, name)))) { } return null; }
         catch (Exception ex) { return Describe(ex); }
     }

@@ -16,7 +16,7 @@ namespace Quai.Views;
 
 public enum NavKind { Header, Folder }
 
-/// <summary>Une ligne de l'arborescence (liste aplatie : le retrait indique le niveau).</summary>
+/// <summary>A row of the tree (flattened list: the indent shows the level).</summary>
 public sealed class NavNode
 {
     public NavKind Kind { get; init; }
@@ -28,11 +28,11 @@ public sealed class NavNode
     public bool IsFavorite { get; init; }
     public string Section { get; init; } = "";
     public ImageSource? Icon { get; set; }
-    /// <summary>Glyphe Segoe Fluent pour les emplacements spéciaux (Ce PC, Récents, Corbeille…).</summary>
+    /// <summary>Segoe Fluent glyph for special places (This PC, Recent, Recycle Bin…).</summary>
     public string? Glyph { get; init; }
 }
 
-/// <summary>Barre latérale : Favoris (par glisser-déposer), Ce PC, lecteurs, dossiers utilisateur — avec sous-dossiers à la demande.</summary>
+/// <summary>Sidebar: Favorites (by drag and drop), This PC, drives, user folders — with subfolders on demand.</summary>
 public sealed class Sidebar : Grid
 {
     private readonly ListBox _list = new();
@@ -79,22 +79,22 @@ public sealed class Sidebar : Grid
     private void Build()
     {
         _nodes.Clear();
-        _nodes.Add(Header("Favoris", "fav"));
+        _nodes.Add(Header(Tr("Favorites"), "fav"));
         var favs = AppSettings.Current.Favorites;
-        if (favs.Count == 0) _nodes.Add(new NavNode { Kind = NavKind.Header, Name = "Glissez un dossier ici", Section = "hint" });
+        if (favs.Count == 0) _nodes.Add(new NavNode { Kind = NavKind.Header, Name = Tr("Drag a folder here"), Section = "hint" });
         foreach (var f in favs.Where(Directory.Exists))
             _nodes.Add(Folder(f, 0, "fav", true));
-        _nodes.Add(Header("Emplacements", "pc"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Ce PC", Path = FolderReader.ThisPc, Section = "pc", Glyph = "\uE770" });
+        _nodes.Add(Header(Tr("Places"), "pc"));
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("This PC"), Path = FolderReader.ThisPc, Section = "pc", Glyph = "\uE770" });
         string recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
-        if (Directory.Exists(recent)) _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Récents", Path = recent, Section = "pc", Glyph = "\uE81C" });
+        if (Directory.Exists(recent)) _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recent"), Path = recent, Section = "pc", Glyph = "\uE81C" });
         foreach (var (name, path) in UserFolders())
             _nodes.Add(Folder(path, 0, "user", false, name));
         string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
         if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) _nodes.Add(Folder(onedrive, 0, "user", false, "OneDrive"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Corbeille", Path = "shell:RecycleBinFolder", Section = "pc", Glyph = "\uE74D" });
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = "Réseau", Path = "shell:NetworkPlacesFolder", Section = "pc", Glyph = "\uE839" });
-        _nodes.Add(Header("Lecteurs", "drives"));
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recycle Bin"), Path = "shell:RecycleBinFolder", Section = "pc", Glyph = "\uE74D" });
+        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Network"), Path = "shell:NetworkPlacesFolder", Section = "pc", Glyph = "\uE839" });
+        _nodes.Add(Header(Tr("Drives"), "drives"));
         Reselect();
     }
 
@@ -102,8 +102,8 @@ public sealed class Sidebar : Grid
     {
         var res = new List<(string, string)>
         {
-            ("Bureau", Known.Desktop), ("Téléchargements", Known.Downloads), ("Documents", Known.Documents),
-            ("Images", Known.Pictures), ("Musique", Known.Music), ("Vidéos", Known.Videos),
+            (Tr("Desktop"), Known.Desktop), (Tr("Downloads"), Known.Downloads), ("Documents", Known.Documents),
+            (Tr("Pictures"), Known.Pictures), (Tr("Music"), Known.Music), (Tr("Videos"), Known.Videos),
         };
         foreach (var r in res) if (!string.IsNullOrEmpty(r.Item2) && Directory.Exists(r.Item2)) yield return r;
     }
@@ -127,10 +127,10 @@ public sealed class Sidebar : Grid
                     if (d.DriveType != DriveType.Network && d.DriveType != DriveType.CDRom && d.IsReady)
                     {
                         string v = d.VolumeLabel;
-                        label = (string.IsNullOrEmpty(v) ? "Disque local" : v) + " (" + label + ")";
+                        label = (string.IsNullOrEmpty(v) ? Tr("Local disk") : v) + " (" + label + ")";
                     }
-                    else if (d.DriveType == DriveType.Network) label = "Réseau (" + label + ")";
-                    else if (d.DriveType == DriveType.CDRom) label = "Lecteur (" + label + ")";
+                    else if (d.DriveType == DriveType.Network) label = Tr("Network ({0})", label);
+                    else if (d.DriveType == DriveType.CDRom) label = Tr("Drive ({0})", label);
                 }
                 catch { }
                 list.Add((label, d.Name));
@@ -174,7 +174,7 @@ public sealed class Sidebar : Grid
         var n = NodeAt(e);
         if (n == null || n.Kind != NavKind.Folder) return;
         if (e.OriginalSource is FrameworkElement { Tag: "chev" }) return;
-        if (n.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) { FileLauncher.Open(n.Path); return; } // Corbeille, Réseau : dossiers virtuels, ouverts par Windows
+        if (n.Path.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) { FileLauncher.Open(n.Path); return; } // Recycle Bin, Network: virtual folders, opened by Windows
         NavigateRequested?.Invoke(n.Path);
     }
 
@@ -231,25 +231,25 @@ public sealed class Sidebar : Grid
         var n = NodeAt(e);
         if (n == null || n.Kind != NavKind.Folder) return;
         var menu = new ContextMenu();
-        var open = new MenuItem { Header = "Ouvrir" }; open.Click += (_, _) => NavigateRequested?.Invoke(n.Path);
-        var tab = new MenuItem { Header = "Ouvrir dans un nouvel onglet" }; tab.Click += (_, _) => OpenInNewTabRequested?.Invoke(n.Path);
+        var open = new MenuItem { Header = Tr("Open") }; open.Click += (_, _) => NavigateRequested?.Invoke(n.Path);
+        var tab = new MenuItem { Header = Tr("Open in new tab") }; tab.Click += (_, _) => OpenInNewTabRequested?.Invoke(n.Path);
         menu.Items.Add(open); menu.Items.Add(tab);
         if (n.Path != FolderReader.ThisPc)
         {
             menu.Items.Add(new Separator());
             if (n.IsFavorite)
             {
-                var rm = new MenuItem { Header = "Retirer des favoris" };
+                var rm = new MenuItem { Header = Tr("Remove from favorites") };
                 rm.Click += (_, _) => RemoveFavorite(n.Path);
                 menu.Items.Add(rm);
             }
             else
             {
-                var add = new MenuItem { Header = "Ajouter aux favoris" };
+                var add = new MenuItem { Header = Tr("Add to favorites") };
                 add.Click += (_, _) => AddFavorite(n.Path);
                 menu.Items.Add(add);
             }
-            var props = new MenuItem { Header = "Propriétés" };
+            var props = new MenuItem { Header = Tr("Properties") };
             props.Click += (_, _) => FileLauncher.Properties(n.Path);
             menu.Items.Add(props);
         }
@@ -273,7 +273,7 @@ public sealed class Sidebar : Grid
         ReloadFavorites();
     }
 
-    // ---------- Glisser-déposer : épingler un dossier ou y copier/déplacer des fichiers ----------
+    // ---------- Drag and drop: pin a folder or copy/move files into it ----------
     private NavNode? DropNode(DragEventArgs e)
     {
         var c = ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) as ListBoxItem;
@@ -292,7 +292,7 @@ public sealed class Sidebar : Grid
             e.Effects = FolderView.ChooseEffect(paths, n.Path, e.KeyStates, e.AllowedEffects);
     }
 
-    /// <summary>Déposer sur l'en-tête « Favoris », sur l'indication vide, ou sur un favori existant = épingler.</summary>
+    /// <summary>Dropping on the "Favorites" header, on the empty hint, or on an existing favorite = pin.</summary>
     private static bool IsPinTarget(NavNode? n) => n != null && n.Kind == NavKind.Header && n.Section is "fav" or "hint";
 
     private void OnDrop(object sender, DragEventArgs e)
@@ -314,7 +314,7 @@ public sealed class Sidebar : Grid
     }
 }
 
-/// <summary>Présentation d'une ligne de la barre latérale.</summary>
+/// <summary>Presentation of a sidebar row.</summary>
 public sealed class NavRow : Grid
 {
     public static event Action<NavNode>? ChevronClicked;

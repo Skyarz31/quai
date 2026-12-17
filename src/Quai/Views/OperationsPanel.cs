@@ -11,7 +11,7 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>File d'opérations : progression, pause, annulation. Flotte en bas à droite et disparaît quand tout est terminé.</summary>
+/// <summary>Operation queue: progress, pause, cancel. Floats at the bottom right and disappears when everything is done.</summary>
 public sealed class OperationsPanel : Border
 {
     private readonly StackPanel _stack = new();
@@ -62,7 +62,7 @@ public sealed class OperationsPanel : Border
         private readonly TextBlock _sub = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly ProgressBar _bar = new() { Style = (Style)Application.Current.Resources["Gauge"], Margin = new Thickness(0, 7, 0, 0) };
         private readonly Button _pause = Glyph("", "Pause");
-        private readonly Button _cancel = Glyph("", "Annuler");
+        private readonly Button _cancel = Glyph("", Tr("Cancel"));
         private readonly Action _remove;
         private DateTime _doneAt;
 
@@ -91,43 +91,44 @@ public sealed class OperationsPanel : Border
         {
             var j = _job;
             _bar.Value = j.Progress * 100;
-            string count = j.Sources.Count == 1 ? System.IO.Path.GetFileName(j.Sources[0]) : $"{j.Sources.Count} éléments";
+            string count = j.Sources.Count == 1 ? System.IO.Path.GetFileName(j.Sources[0]) : Tr("{0} items", j.Sources.Count);
             switch (j.State)
             {
-                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = "En attente…"; break;
+                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = Tr("Waiting…"); break;
                 case JobState.Running:
                 case JobState.Paused:
                     _title.Text = $"{j.Title} · {count}";
                     string speed = j.TotalBytes > 0 && j.BytesPerSecond > 0 ? $" · {Format.Size((long)j.BytesPerSecond)}/s" : "";
-                    string state = j.State == JobState.Paused ? "En pause · " : "";
+                    if (j.EtaSeconds > 1 && j.State == JobState.Running) speed += " · " + Tr("{0} left", Format.Duration(j.EtaSeconds));
+                    string state = j.State == JobState.Paused ? Tr("Paused") + " · " : "";
                     _sub.Text = $"{state}{(int)(j.Progress * 100)} %{speed} · {j.Current}";
                     _pause.Content = j.State == JobState.Paused ? "" : "";
-                    _pause.ToolTip = j.State == JobState.Paused ? "Reprendre" : "Pause";
+                    _pause.ToolTip = j.State == JobState.Paused ? Tr("Resume") : "Pause";
                     _pause.Visibility = Visibility.Visible;
                     break;
                 case JobState.Done:
-                    _title.Text = $"{j.Title} terminé";
+                    _title.Text = Tr("{0} finished", j.Title);
                     _sub.Text = count;
                     _bar.Value = 100; Finish(2.5);
                     break;
                 case JobState.Canceled:
-                    _title.Text = $"{j.Title} annulé"; _sub.Text = "Rien n'a été perdu : les fichiers déjà traités restent en place.";
+                    _title.Text = Tr("{0} canceled", j.Title); _sub.Text = Tr("Nothing was lost: files already processed stay in place.");
                     Finish(3);
                     break;
                 case JobState.Failed:
-                    _title.Text = $"{j.Title} : {j.Errors.Count + j.RecycleFailures.Count} problème(s)";
-                    var first = j.Errors.FirstOrDefault() ?? (j.RecycleFailures.Count > 0 ? System.IO.Path.GetFileName(j.RecycleFailures[0]) + " : corbeille impossible" : "");
+                    _title.Text = Tr("{0}: {1} problem(s)", j.Title, j.Errors.Count + j.RecycleFailures.Count);
+                    var first = j.Errors.FirstOrDefault() ?? (j.RecycleFailures.Count > 0 ? Tr("{0}: could not be moved to the Recycle Bin", System.IO.Path.GetFileName(j.RecycleFailures[0])) : "");
                     _sub.Text = first;
                     ToolTip = string.Join("\n", j.Errors.Concat(j.RecycleFailures.Select(System.IO.Path.GetFileName!)).Take(15));
                     _bar.SetResourceReference(Control.ForegroundProperty, "TDangerBrush");
                     _pause.Visibility = Visibility.Collapsed;
-                    _cancel.ToolTip = "Fermer";
+                    _cancel.ToolTip = Tr("Close");
                     break;
             }
             if (j.IsFinished)
             {
                 _pause.Visibility = Visibility.Collapsed;
-                _cancel.Content = ""; _cancel.ToolTip = "Fermer";
+                _cancel.Content = ""; _cancel.ToolTip = Tr("Close");
             }
         }
 

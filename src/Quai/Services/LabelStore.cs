@@ -11,19 +11,19 @@ namespace Quai.Services;
 [JsonSerializable(typeof(Dictionary<string, int>))]
 internal sealed partial class LabelsJson : JsonSerializerContext { }
 
-/// <summary>Étiquettes de couleur par chemin, enregistrées dans %APPDATA%\Quai\labels.json (rien n'est écrit dans les fichiers eux-mêmes).</summary>
+/// <summary>Color labels by path, saved in %APPDATA%\Quai\labels.json (nothing is written into the files themselves).</summary>
 public static class LabelStore
 {
     public static readonly (string Name, Color Color)[] Palette =
     {
-        ("Aucune", Colors.Transparent),
-        ("Rouge", Color.FromRgb(0xE5, 0x48, 0x4D)),
-        ("Orange", Color.FromRgb(0xF7, 0x6B, 0x15)),
-        ("Jaune", Color.FromRgb(0xE5, 0xB8, 0x1F)),
-        ("Vert", Color.FromRgb(0x30, 0xA4, 0x6C)),
-        ("Bleu", Color.FromRgb(0x3E, 0x8B, 0xFF)),
-        ("Violet", Color.FromRgb(0x8E, 0x4E, 0xC6)),
-        ("Gris", Color.FromRgb(0x8B, 0x8D, 0x98)),
+        (Tr("None"), Colors.Transparent),
+        (Tr("Red"), Color.FromRgb(0xE5, 0x48, 0x4D)),
+        (Tr("Orange"), Color.FromRgb(0xF7, 0x6B, 0x15)),
+        (Tr("Yellow"), Color.FromRgb(0xE5, 0xB8, 0x1F)),
+        (Tr("Green"), Color.FromRgb(0x30, 0xA4, 0x6C)),
+        (Tr("Blue"), Color.FromRgb(0x3E, 0x8B, 0xFF)),
+        (Tr("Purple"), Color.FromRgb(0x8E, 0x4E, 0xC6)),
+        (Tr("Gray"), Color.FromRgb(0x8B, 0x8D, 0x98)),
     };
 
     private static Dictionary<string, int>? _map;
@@ -31,7 +31,7 @@ public static class LabelStore
     public static event Action? Changed;
     public static string FilePath => Path.Combine(Quai.Core.AppSettings.Dir, "labels.json");
 
-    /// <summary>Remplace le fichier utilisé (tests).</summary>
+    /// <summary>Replaces the file in use (tests).</summary>
     public static string? OverridePath;
     private static string File_ => OverridePath ?? FilePath;
 
@@ -73,7 +73,7 @@ public static class LabelStore
         Changed?.Invoke();
     }
 
-    /// <summary>Suit un élément renommé ou déplacé (et son contenu, si c'est un dossier).</summary>
+    /// <summary>Follows a renamed or moved item (and its content, if it is a folder).</summary>
     public static void Move(string from, string to)
     {
         var m = Map();

@@ -4,8 +4,8 @@ using Microsoft.Win32;
 namespace Quai.Services;
 
 /// <summary>
-/// Lancement de Quai à l'ouverture de session Windows. Désactivé par défaut, activé seulement sur demande.
-/// Réversible : une seule valeur « Quai » sous HKCU\Software\Microsoft\Windows\CurrentVersion\Run (aucune élévation de droits).
+/// Launches Quai when the Windows session opens. Off by default, on only on request.
+/// Reversible: a single "Quai" value under HKCU\Software\Microsoft\Windows\CurrentVersion\Run (no elevation).
 /// </summary>
 public static class StartupRegistration
 {

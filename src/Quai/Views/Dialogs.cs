@@ -11,7 +11,7 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Dialogues au style Quai (même cadre que les fenêtres de Terminus).</summary>
+/// <summary>Quai-styled dialogs (same frame as the Terminus windows).</summary>
 public static class Dialogs
 {
     public static Window Create(Window? owner, string title, double width)
@@ -39,7 +39,7 @@ public static class Dialogs
         return t;
     }
 
-    /// <summary>Confirmation. Le bouton par défaut est « Annuler » quand l'action est destructrice.</summary>
+    /// <summary>Confirmation. The default button is "Cancel" when the action is destructive.</summary>
     public static bool Confirm(Window? owner, string title, string message, IEnumerable<string>? names, string confirmText, bool danger)
     {
         var w = Create(owner, title, 460);
@@ -48,12 +48,12 @@ public static class Dialogs
         if (names != null)
         {
             var list = names.ToList();
-            var box = new TextBlock { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Text = string.Join("\n", list.Take(6).Select(n => "• " + n)) + (list.Count > 6 ? $"\n… et {list.Count - 6} autre(s)" : "") };
+            var box = new TextBlock { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Text = string.Join("\n", list.Take(6).Select(n => "• " + n)) + (list.Count > 6 ? "\n" + Tr("… and {0} more", list.Count - 6) : "") };
             box.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
             stack.Children.Add(box);
         }
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
-        var cancel = MakeButton("Annuler", (Style)Application.Current.Resources["QuaiButton"], isDefault: danger, isCancel: true);
+        var cancel = MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["QuaiButton"], isDefault: danger, isCancel: true);
         var ok = MakeButton(confirmText, (Style)Application.Current.Resources[danger ? "DangerButton" : "AccentButton"], isDefault: !danger);
         bool result = false;
         ok.Click += (_, _) => { result = true; w.Close(); };
@@ -79,16 +79,16 @@ public static class Dialogs
         w.ShowDialog();
     }
 
-    /// <summary>Conflit de nom : remplacer / ignorer / garder les deux, avec « appliquer à tous ». S'exécute sur le thread d'interface.</summary>
+    /// <summary>Name conflict: replace / skip / keep both, with "apply to all". Runs on the UI thread.</summary>
     public static Task<ConflictAnswer> AskConflict(Window? owner, ConflictInfo c)
     {
         var tcs = new TaskCompletionSource<ConflictAnswer>();
         Application.Current.Dispatcher.BeginInvoke(() =>
         {
-            var w = Create(owner, "Fichier déjà présent", 520);
+            var w = Create(owner, Tr("File already exists"), 520);
             var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
             string name = System.IO.Path.GetFileName(c.Dest);
-            stack.Children.Add(new TextBlock { Text = $"« {name} » existe déjà dans le dossier de destination.", TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(new TextBlock { Text = Tr("“{0}” already exists in the destination folder.", name), TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = FontWeights.SemiBold });
             stack.Children.Add(Muted(System.IO.Path.GetDirectoryName(c.Dest) ?? ""));
 
             Grid Card(string caption, long size, DateTime date, bool newer)
@@ -98,14 +98,14 @@ public static class Dialogs
                 b.Style = (Style)Application.Current.Resources["Card"];
                 var sp = new StackPanel();
                 sp.Children.Add(new TextBlock { Text = caption, FontWeight = FontWeights.SemiBold, FontSize = 13 });
-                sp.Children.Add(Muted($"{Format.Size(size)}  ·  {Format.Date(date)}" + (newer ? "  ·  plus récent" : ""), 12));
+                sp.Children.Add(Muted($"{Format.Size(size)}  ·  {Format.Date(date)}" + (newer ? "  ·  " + Tr("newer") : ""), 12));
                 b.Child = sp; g.Children.Add(b);
                 return g;
             }
-            stack.Children.Add(Card("Fichier à copier", c.SourceSize, c.SourceDate, c.SourceDate > c.DestDate));
-            stack.Children.Add(Card("Fichier existant", c.DestSize, c.DestDate, c.DestDate > c.SourceDate));
+            stack.Children.Add(Card(Tr("File to copy"), c.SourceSize, c.SourceDate, c.SourceDate > c.DestDate));
+            stack.Children.Add(Card(Tr("Existing file"), c.DestSize, c.DestDate, c.DestDate > c.SourceDate));
 
-            var all = new CheckBox { Content = "Appliquer à tous les conflits suivants", Margin = new Thickness(0, 14, 0, 0), Foreground = (Brush)Application.Current.Resources["TTextBrush"] };
+            var all = new CheckBox { Content = Tr("Apply to all following conflicts"), Margin = new Thickness(0, 14, 0, 0), Foreground = (Brush)Application.Current.Resources["TTextBrush"] };
             stack.Children.Add(all);
 
             var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
@@ -117,10 +117,10 @@ public static class Dialogs
                 btn.Click += (_, _) => { picked = choice; w.Close(); };
                 return btn;
             }
-            buttons.Children.Add(B("Annuler", "QuaiButton", ConflictChoice.Cancel));
-            buttons.Children.Add(B("Ignorer", "QuaiButton", ConflictChoice.Skip));
-            buttons.Children.Add(B("Garder les deux", "QuaiButton", ConflictChoice.KeepBoth));
-            buttons.Children.Add(B("Remplacer", "AccentButton", ConflictChoice.Replace));
+            buttons.Children.Add(B(Tr("Cancel"), "QuaiButton", ConflictChoice.Cancel));
+            buttons.Children.Add(B(Tr("Skip"), "QuaiButton", ConflictChoice.Skip));
+            buttons.Children.Add(B(Tr("Keep both"), "QuaiButton", ConflictChoice.KeepBoth));
+            buttons.Children.Add(B(Tr("Replace"), "AccentButton", ConflictChoice.Replace));
             stack.Children.Add(buttons);
             w.Content = stack;
             w.Closed += (_, _) => tcs.TrySetResult(new ConflictAnswer(picked ?? ConflictChoice.Cancel, all.IsChecked == true && picked != ConflictChoice.Cancel));
@@ -129,7 +129,7 @@ public static class Dialogs
         return tcs.Task;
     }
 
-    /// <summary>Saisie d'une ligne de texte (nom d'un favori, d'un dossier…).</summary>
+    /// <summary>Single-line text input (name of a favorite, of a folder…).</summary>
     public static string? Prompt(Window? owner, string title, string label, string initial = "")
     {
         var w = Create(owner, title, 420);
@@ -139,7 +139,7 @@ public static class Dialogs
         stack.Children.Add(box);
         string? result = null;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0) };
-        var cancel = MakeButton("Annuler", (Style)Application.Current.Resources["QuaiButton"], false, true);
+        var cancel = MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["QuaiButton"], false, true);
         var ok = MakeButton("OK", (Style)Application.Current.Resources["AccentButton"], true);
         ok.Click += (_, _) => { result = box.Text; w.Close(); };
         cancel.Click += (_, _) => w.Close();

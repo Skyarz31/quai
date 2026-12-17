@@ -15,7 +15,7 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Volet d'aperçu et de détails (Alt+P) : image, texte, dossier, ou propriétés du fichier. Tout est lu en arrière-plan et limité en taille.</summary>
+/// <summary>Preview and details pane (Alt+P): image, text, folder, or file properties. Everything is read in the background and size-limited.</summary>
 public sealed class PreviewPane : Grid
 {
     private static readonly HashSet<string> ImageExts = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".tif", ".tiff", ".webp", ".jfif" };
@@ -83,12 +83,12 @@ public sealed class PreviewPane : Grid
         if (sel.Count == 0)
         {
             _title.Text = PathUtil.DisplayTitle(_folder);
-            _body.Children.Add(Muted("Sélectionnez un fichier pour l'aperçu."));
+            _body.Children.Add(Muted(Tr("Select a file to preview it.")));
             return;
         }
         if (sel.Count > 1)
         {
-            _title.Text = Format.Count(sel.Count, "élément sélectionné", "éléments sélectionnés");
+            _title.Text = Tr("{0} selected", Format.Count(sel.Count, "item", "items"));
             long total = sel.Where(s => !s.IsDir && !s.IsDrive).Sum(s => s.Size);
             _body.Children.Add(Muted(total > 0 ? Format.Size(total) : ""));
             return;
@@ -99,17 +99,17 @@ public sealed class PreviewPane : Grid
         {
             if (it.IsDrive)
             {
-                _body.Children.Add(Muted(it.TypeOverride ?? "Lecteur"));
-                if (it.Size > 0) { Detail("Capacité", Format.Size(it.Size)); if (it.Free >= 0) Detail("Libre", Format.Size(it.Free)); }
+                _body.Children.Add(Muted(it.TypeOverride ?? Tr("Drive")));
+                if (it.Size > 0) { Detail(Tr("Capacity"), Format.Size(it.Size)); if (it.Free >= 0) Detail(Tr("Free"), Format.Size(it.Free)); }
                 return;
             }
             FileSystemInfo info = it.IsDir ? new DirectoryInfo(PathUtil.ToLong(it.FullPath)) : new FileInfo(PathUtil.ToLong(it.FullPath));
-            Detail("Type", IconCache.TypeName(it));
-            if (!it.IsDir) Detail("Taille", Format.Size(((FileInfo)info).Length) + $" ({((FileInfo)info).Length:N0} octets)");
-            Detail("Modifié", Format.Date(info.LastWriteTime));
-            Detail("Créé", Format.Date(info.CreationTime));
-            Detail("Emplacement", it.Dir);
-            Detail("Attributs", Attrs(info.Attributes));
+            Detail(Tr("Type"), IconCache.TypeName(it));
+            if (!it.IsDir) Detail(Tr("Size"), Format.Size(((FileInfo)info).Length) + $" ({((FileInfo)info).Length:N0} " + Tr("bytes") + ")");
+            Detail(Tr("Modified"), Format.Date(info.LastWriteTime));
+            Detail(Tr("Created"), Format.Date(info.CreationTime));
+            Detail(Tr("Location"), it.Dir);
+            Detail(Tr("Attributes"), Attrs(info.Attributes));
 
             if (it.IsDir)
             {
@@ -117,7 +117,7 @@ public sealed class PreviewPane : Grid
                 _body.Children.Add(icon);
                 var counts = await Task.Run(() => CountChildren(it.FullPath, ct), ct);
                 if (ct.IsCancellationRequested) return;
-                Detail("Contenu", counts);
+                Detail(Tr("Contents"), counts);
             }
             else if (ImageExts.Contains(it.Ext))
             {
@@ -126,9 +126,9 @@ public sealed class PreviewPane : Grid
                 if (img != null)
                 {
                     _body.Children.Add(new Image { Source = img, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 4, 0, 4) });
-                    Detail("Dimensions", $"{img.PixelWidth} × {img.PixelHeight}");
+                    Detail(Tr("Dimensions"), $"{img.PixelWidth} × {img.PixelHeight}");
                 }
-                else _body.Children.Add(Muted("Aperçu indisponible."));
+                else _body.Children.Add(Muted(Tr("Preview unavailable.")));
             }
             else if (TextExts.Contains(it.Ext) || (it.Size > 0 && it.Size < 2_000_000 && it.Ext.Length == 0))
             {
@@ -144,7 +144,7 @@ public sealed class PreviewPane : Grid
                     };
                     _body.Children.Add(tb);
                 }
-                else _body.Children.Add(Muted("Aperçu indisponible."));
+                else _body.Children.Add(Muted(Tr("Preview unavailable.")));
             }
             else
             {
@@ -154,17 +154,17 @@ public sealed class PreviewPane : Grid
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (!ct.IsCancellationRequested) { _body.Children.Clear(); _body.Children.Add(Muted("Impossible de lire cet élément : " + ex.Message)); }
+            if (!ct.IsCancellationRequested) { _body.Children.Clear(); _body.Children.Add(Muted(Tr("Could not read this item: {0}", ex.Message))); }
         }
     }
 
     private static string Attrs(FileAttributes a)
     {
         var l = new List<string>();
-        if ((a & FileAttributes.ReadOnly) != 0) l.Add("lecture seule");
-        if ((a & FileAttributes.Hidden) != 0) l.Add("caché");
-        if ((a & FileAttributes.System) != 0) l.Add("système");
-        if ((a & FileAttributes.Archive) != 0) l.Add("archive");
+        if ((a & FileAttributes.ReadOnly) != 0) l.Add(Tr("read-only"));
+        if ((a & FileAttributes.Hidden) != 0) l.Add(Tr("hidden"));
+        if ((a & FileAttributes.System) != 0) l.Add(Tr("system"));
+        if ((a & FileAttributes.Archive) != 0) l.Add(Tr("archive"));
         return l.Count == 0 ? "—" : string.Join(", ", l);
     }
 
@@ -176,9 +176,9 @@ public sealed class PreviewPane : Grid
         {
             ct.ThrowIfCancellationRequested();
             if (e is DirectoryInfo) dirs++; else files++;
-            if (files + dirs >= 100_000) return "plus de 100 000 éléments";
+            if (files + dirs >= 100_000) return Tr("more than 100,000 items");
         }
-        return $"{Format.Count(dirs, "dossier", "dossiers")}, {Format.Count(files, "fichier", "fichiers")}";
+        return $"{Format.Count(dirs, "folder", "folders")}, {Format.Count(files, "file", "files")}";
     }
 
     private static BitmapImage? LoadImage(string path)
@@ -188,7 +188,7 @@ public sealed class PreviewPane : Grid
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.UriSource = new Uri(PathUtil.ToLong(path));
-            bmp.DecodePixelWidth = 900; // jamais l'image pleine taille en mémoire
+            bmp.DecodePixelWidth = 900; // never the full-size image in memory
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             bmp.EndInit();
@@ -198,7 +198,7 @@ public sealed class PreviewPane : Grid
         catch { return null; }
     }
 
-    /// <summary>Lit au plus 24 Ko ; refuse le binaire (octet nul dans les premiers Ko).</summary>
+    /// <summary>Reads at most 24 KB; refuses binary (a null byte in the first KB).</summary>
     public static string? ReadText(string path)
     {
         try

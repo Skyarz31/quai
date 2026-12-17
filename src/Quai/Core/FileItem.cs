@@ -5,21 +5,24 @@ using System.Windows.Media;
 
 namespace Quai.Core;
 
-/// <summary>Un élément affiché dans la liste (fichier, dossier ou lecteur). Léger : le chemin complet est calculé à la demande.</summary>
+/// <summary>An item shown in the list (file, folder or drive). Lightweight: the full path is computed on demand.</summary>
 public sealed class FileItem : INotifyPropertyChanged
 {
     public string Dir { get; }
     public string Name { get; private set; }
     public bool IsDir { get; }
     public long Size { get; set; }
-    /// <summary>Espace libre (lecteurs seulement), -1 si inconnu.</summary>
+    /// <summary>Free space (drives only), -1 if unknown.</summary>
     public long Free { get; set; } = -1;
-    /// <summary>Taille calculée d'un dossier (-1 : inconnue).</summary>
+    /// <summary>Computed size of a folder (-1: unknown).</summary>
     public long FolderSize { get; set; } = -1;
     public DateTime Modified { get; set; }
+    public DateTime Created { get; set; }
+    /// <summary>"1920 × 1080" for images once read (null: not read yet).</summary>
+    public string? Dimensions { get; set; }
     public FileAttributes Attributes { get; set; }
     public bool IsDrive { get; init; }
-    /// <summary>Texte de type imposé (lecteurs).</summary>
+    /// <summary>Forced type text (drives).</summary>
     public string? TypeOverride { get; init; }
     public string? Path2 { get; init; }
 
@@ -28,6 +31,9 @@ public sealed class FileItem : INotifyPropertyChanged
 
     private string? _ext;
     public string Ext => IsDir ? "" : (_ext ??= System.IO.Path.GetExtension(Name));
+
+    /// <summary>Group label for the current "Group by" mode; read by the list's group headers.</summary>
+    public string Group => Grouping.Of(this, AppSettings.Current.GroupBy, DateTime.Now).Label;
 
     public bool IsHidden => (Attributes & FileAttributes.Hidden) != 0;
 
@@ -45,13 +51,16 @@ public sealed class FileItem : INotifyPropertyChanged
         set { if (!ReferenceEquals(_thumb, value)) { _thumb = value; PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Thumb))); } }
     }
 
-    /// <summary>L'élément visuel qui affiche cet élément (pour le renommage en place). Jamais conservé fortement ailleurs.</summary>
+    /// <summary>The visual that shows this item (for in-place renaming). Never held strongly elsewhere.</summary>
     internal IRenameTarget? Visual { get; set; }
 
     public FileItem(string dir, string name, bool isDir)
     {
         Dir = dir; Name = name; IsDir = isDir;
     }
+
+    /// <summary>The name, so that screen readers announce files by name.</summary>
+    public override string ToString() => Name;
 
     public void Rename(string newName)
     {
@@ -61,7 +70,7 @@ public sealed class FileItem : INotifyPropertyChanged
 
     public void Touch() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Data"));
 
-    /// <summary>Nom affiché, selon l'option « extensions visibles ».</summary>
+    /// <summary>Displayed name, according to the "show extensions" option.</summary>
     public string DisplayName(bool showExtensions)
     {
         if (IsDir || IsDrive || showExtensions) return Name;
@@ -72,7 +81,7 @@ public sealed class FileItem : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 }
 
-/// <summary>Un visuel qui sait passer en mode renommage.</summary>
+/// <summary>A visual that can switch to rename mode.</summary>
 internal interface IRenameTarget
 {
     void BeginRename(Action<string> commit, Action cancel);

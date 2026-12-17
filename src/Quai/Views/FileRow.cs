@@ -2,17 +2,16 @@ using System;
 using System.Windows;
 using System.Windows.Controls;
 using Quai.Core;
+using System.IO;
 using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Une ligne de la vue Détails. Les colonnes sont celles de l'en-tête (ColumnModel).</summary>
+/// <summary>A row of the Details view. Its columns are those of the header (ColumnModel).</summary>
 public sealed class FileRow : FileVisual
 {
-    private readonly TextBlock _date = Cell(false);
-    private readonly TextBlock _type = Cell(false);
-    private readonly TextBlock _size = Cell(true);
-    private readonly ColumnDefinition[] _cols = new ColumnDefinition[4];
+    private readonly TextBlock[] _cells = new TextBlock[ColumnModel.Count];
+    private readonly ColumnDefinition[] _cols = new ColumnDefinition[ColumnModel.Count];
     public static double RowHeight => AppSettings.Current.Density == "compact" ? 26 : 30;
 
     private static TextBlock Cell(bool right)
@@ -30,7 +29,7 @@ public sealed class FileRow : FileVisual
 
     public FileRow()
     {
-        for (int i = 0; i < 4; i++) { _cols[i] = new ColumnDefinition(); ColumnDefinitions.Add(_cols[i]); }
+        for (int i = 0; i < ColumnModel.Count; i++) { _cols[i] = new ColumnDefinition(); ColumnDefinitions.Add(_cols[i]); }
 
         var nameGrid = new Grid { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
@@ -41,11 +40,15 @@ public sealed class FileRow : FileVisual
         nameGrid.Children.Add(NameText); nameGrid.Children.Add(Edit);
         Children.Add(nameGrid);
 
-        SetColumn(_date, 1); SetColumn(_type, 2); SetColumn(_size, 3);
-        Children.Add(_date); Children.Add(_type); Children.Add(_size);
+        for (int i = 1; i < ColumnModel.Count; i++)
+        {
+            _cells[i] = Cell(ColumnModel.All[i].RightAlign);
+            SetColumn(_cells[i], i);
+            Children.Add(_cells[i]);
+        }
         SetColumnSpan(nameGrid, 1);
         AddDropMarker();
-        SetColumnSpan(Children[Children.Count - 1], 4);
+        SetColumnSpan(Children[Children.Count - 1], ColumnModel.Count);
 
         ApplyColumns();
         Loaded += (_, _) => { ColumnModel.Changed += ApplyColumns; ApplyColumns(); };
@@ -56,25 +59,51 @@ public sealed class FileRow : FileVisual
     {
         Height = RowHeight;
         _cols[0].Width = new GridLength(1, GridUnitType.Star);
-        _cols[0].MinWidth = ColumnModel.Get("name").MinWidth;
-        Place(1, "date", _date); Place(2, "type", _type); Place(3, "size", _size);
+        _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
+        for (int i = 1; i < ColumnModel.Count; i++)
+        {
+            var c = ColumnModel.All[i];
+            _cols[i].Width = new GridLength(c.Visible ? c.Width : 0);
+            _cells[i].Visibility = c.Visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (Item != null) Refresh();
     }
 
-    private void Place(int i, string id, UIElement cell)
-    {
-        var c = ColumnModel.Get(id);
-        _cols[i].Width = new GridLength(c.Visible ? c.Width : 0);
-        cell.Visibility = c.Visible ? Visibility.Visible : Visibility.Collapsed;
-    }
+    private static string Attributes(FileAttributes a) =>
+        ((a & FileAttributes.ReadOnly) != 0 ? "R" : "") + ((a & FileAttributes.Hidden) != 0 ? "H" : "") +
+        ((a & FileAttributes.System) != 0 ? "S" : "") + ((a & FileAttributes.Archive) != 0 ? "A" : "");
+
+    private static string SizeText(FileItem it) =>
+        it.IsDrive ? (it.Free >= 0 && it.Size > 0 ? Tr("{0} free of {1}", Format.Size(it.Free), Format.Size(it.Size)) : "")
+        : it.IsDir ? (it.FolderSize >= 0 ? Format.Size(it.FolderSize) : "")
+        : Format.Size(it.Size);
 
     protected override void Refresh()
     {
         base.Refresh();
         var it = Item!;
-        _date.Text = it.IsDrive ? "" : Format.Date(it.Modified);
-        _type.Text = IconCache.TypeName(it);
-        _size.Text = it.IsDrive ? (it.Free >= 0 && it.Size > 0 ? $"{Format.Size(it.Free)} libres sur {Format.Size(it.Size)}" : "")
-                   : it.IsDir ? (it.FolderSize >= 0 ? Format.Size(it.FolderSize) : "")
-                   : Format.Size(it.Size);
+        for (int i = 1; i < ColumnModel.Count; i++)
+        {
+            var c = ColumnModel.All[i];
+            if (!c.Visible) continue;
+            _cells[i].Text = c.Id switch
+            {
+                "date" => it.IsDrive ? "" : Format.Date(it.Modified),
+                "created" => it.IsDrive ? "" : Format.Date(it.Created),
+                "type" => IconCache.TypeName(it),
+                "size" => SizeText(it),
+                "attrs" => it.IsDrive ? "" : Attributes(it.Attributes),
+                "dims" => it.Dimensions ?? Dimensions(it),
+                _ => "",
+            };
+        }
+    }
+
+    /// <summary>Image size is read lazily, only for visible rows of an image file, two files at a time.</summary>
+    private string Dimensions(FileItem it)
+    {
+        if (it.IsDir || it.IsDrive || !MediaInfo.IsImage(it.Ext)) return "";
+        MediaInfo.RequestDimensions(it);
+        return "";
     }
 }

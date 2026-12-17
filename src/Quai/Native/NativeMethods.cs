@@ -5,7 +5,7 @@ namespace Quai.Native;
 
 internal static class NativeMethods
 {
-    // ---------- Icônes et types ----------
+    // ---------- Icons and types ----------
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct SHFILEINFO
     {
@@ -56,7 +56,7 @@ internal static class NativeMethods
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
 
-    // ---------- Copie avec progression ----------
+    // ---------- Copy with progress ----------
     public delegate uint CopyProgressRoutine(long total, long transferred, long streamSize, long streamTransferred,
         uint streamNumber, uint reason, IntPtr src, IntPtr dst, IntPtr data);
 
@@ -68,7 +68,7 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool CopyFileExW(string src, string dst, CopyProgressRoutine? cb, IntPtr data, ref int cancel, uint flags);
 
-    // ---------- Ouvrir / propriétés ----------
+    // ---------- Open / properties ----------
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct SHELLEXECUTEINFO
     {

@@ -6,7 +6,9 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.ComponentModel;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -17,8 +19,8 @@ using Quai.Services;
 namespace Quai.Views;
 
 /// <summary>
-/// Le contenu d'un dossier : en-tête de colonnes, liste virtualisée (Détails / Liste / Icônes), sélection au rectangle,
-/// glisser-déposer, renommage en place et suivi des changements du dossier. Tout le disque est lu hors du thread d'interface.
+/// The content of a folder: column header, virtualized list (Details / List / Icons), rectangle selection,
+/// drag and drop, in-place rename and tracking of the folder's changes. All disk reads happen off the UI thread.
 /// </summary>
 public sealed class FolderView : Grid
 {
@@ -56,7 +58,7 @@ public sealed class FolderView : Grid
     public bool ListLoaded => _loaded;
     public string? LastError { get; private set; }
 
-    /// <summary>Mesures de la dernière ouverture (voir docs/PERF.md).</summary>
+    /// <summary>Measurements of the last opening (see docs/PERF.md).</summary>
     public double LastFirstPaintMs { get; private set; }
     public double LastCompleteMs { get; private set; }
     private Stopwatch _loadClock = new();
@@ -83,7 +85,7 @@ public sealed class FolderView : Grid
         _list.AllowDrop = true;
         _list.SelectionMode = SelectionMode.Extended;
         _list.SetValue(TextSearch.TextPathProperty, "Name");
-        _list.IsTextSearchEnabled = true; // taper les premières lettres d'un nom pour s'y rendre, comme dans l'Explorateur
+        _list.IsTextSearchEnabled = true; // type the first letters of a name to jump to it, like in Explorer
         _list.SelectionChanged += (_, _) => StateChanged?.Invoke();
         _list.PreviewMouseLeftButtonDown += OnPreviewMouseDown;
         _list.PreviewMouseMove += OnPreviewMouseMove;
@@ -92,6 +94,7 @@ public sealed class FolderView : Grid
         _list.PreviewMouseRightButtonUp += OnRightUp;
         _list.MouseDoubleClick += OnDoubleClick;
         _list.PreviewKeyDown += OnListKeyDown;
+        _list.PreviewMouseWheel += OnWheel;
         _list.DragOver += OnDragOver;
         _list.DragLeave += (_, _) => ClearDropHighlight();
         _list.Drop += OnDrop;
@@ -110,9 +113,11 @@ public sealed class FolderView : Grid
         Children.Add(host);
 
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); ApplyPendingChanges(); };
-        _loadingTimer.Tick += (_, _) => { _loadingTimer.Stop(); if (!_loaded) ShowMessage("Chargement…"); };
+        _loadingTimer.Tick += (_, _) => { _loadingTimer.Stop(); if (!_loaded) ShowMessage(Tr("Loading…")); };
         _slowTimer.Tick += OnSlowClick;
         AppSettings.Changed += OnSettingsChanged;
+        _list.GroupStyle.Add(BuildGroupStyle());
+        _list.SetValue(VirtualizingPanel.IsVirtualizingWhenGroupingProperty, true);
         ApplyView(AppSettings.Current.View);
     }
 
@@ -176,6 +181,7 @@ public sealed class FolderView : Grid
         }
         _all.Clear();
         _all.AddRange(items);
+        if (Grouping.IsActive(Group)) Sorting.Sort(_all, AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
         RebuildIndex();
         ReplaceShown();
         _loaded = true;
@@ -193,9 +199,9 @@ public sealed class FolderView : Grid
         _loaded = true;
         LastError = ex switch
         {
-            UnauthorizedAccessException => "Accès refusé à ce dossier.",
-            DirectoryNotFoundException => "Ce dossier est introuvable.",
-            FileNotFoundException => "Ce dossier est introuvable.",
+            UnauthorizedAccessException => Tr("Access to this folder is denied."),
+            DirectoryNotFoundException => Tr("This folder cannot be found."),
+            FileNotFoundException => Tr("This folder cannot be found."),
             IOException io => io.Message,
             _ => ex.Message,
         };
@@ -219,7 +225,7 @@ public sealed class FolderView : Grid
     private void UpdateMessage()
     {
         if (_items.Count > 0) { _message.Visibility = Visibility.Collapsed; return; }
-        ShowMessage(_filter.Length > 0 ? "Aucun élément ne correspond au filtre." : "Ce dossier est vide.");
+        ShowMessage(_filter.Length > 0 ? Tr("No item matches the filter.") : Tr("This folder is empty."));
     }
 
     private void ShowMessage(string text)
@@ -276,14 +282,72 @@ public sealed class FolderView : Grid
         if (!_loaded) return;
         var s = AppSettings.Current;
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Sorting.Sort(_all, s.SortColumn, s.SortDescending);
+        Sorting.Sort(_all, s.SortColumn, s.SortDescending, Group);
         ReplaceShown();
         foreach (var it in _items) if (keep.Contains(it.Name)) _list.SelectedItems.Add(it);
         _header.Update();
     }
 
+    /// <summary>Ctrl + mouse wheel zooms the Icons view (tile size), like the Windows Explorer.</summary>
+    private void OnWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.Control || _view != "icons") return;
+        Zoom(e.Delta > 0 ? IconCell.Step : -IconCell.Step);
+        e.Handled = true;
+    }
+
+    public static void Zoom(int delta)
+    {
+        int size = Math.Clamp(delta == 0 ? IconCell.DefaultSize : AppSettings.Current.IconSize + delta, IconCell.MinSize, IconCell.MaxSize);
+        if (size == AppSettings.Current.IconSize) return;
+        AppSettings.Current.IconSize = size;
+        AppSettings.Notify();
+    }
+
+    /// <summary>Group mode in effect: only the Details view shows group headers.</summary>
+    private string Group => _view == "details" ? AppSettings.Current.GroupBy : "none";
+    private string _appliedGroup = "none";
+
+    /// <summary>Applies the "Group by" setting: group headers in the list, and the grouped sort order.</summary>
+    private void ApplyGrouping()
+    {
+        string g = Group;
+        if (g == _appliedGroup) return;
+        _appliedGroup = g;
+        var view = CollectionViewSource.GetDefaultView(_items);
+        using (view.DeferRefresh())
+        {
+            view.GroupDescriptions.Clear();
+            if (Grouping.IsActive(g)) view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.Group)));
+        }
+        if (_loaded) Resort();
+    }
+
+    private static GroupStyle BuildGroupStyle()
+    {
+        var text = new FrameworkElementFactory(typeof(TextBlock));
+        text.SetBinding(TextBlock.TextProperty, new Binding("Name"));
+        text.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
+        text.SetValue(TextBlock.FontSizeProperty, 13.0);
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TAccentBrush");
+        var count = new FrameworkElementFactory(typeof(TextBlock));
+        count.SetBinding(TextBlock.TextProperty, new Binding("ItemCount") { StringFormat = "  ({0})" });
+        count.SetValue(TextBlock.FontSizeProperty, 12.0);
+        count.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
+        var row = new FrameworkElementFactory(typeof(StackPanel));
+        row.SetValue(StackPanel.OrientationProperty, Orientation.Horizontal);
+        row.SetValue(FrameworkElement.MarginProperty, new Thickness(14, 12, 0, 4));
+        row.AppendChild(text); row.AppendChild(count);
+        var panel = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
+        return new GroupStyle { HeaderTemplate = new DataTemplate { VisualTree = row }, Panel = new ItemsPanelTemplate(panel) };
+    }
+
+    private int _appliedIconSize = AppSettings.Current.IconSize;
+
     private void OnSettingsChanged()
     {
+        ApplyGrouping();
+        if (_view == "icons" && _appliedIconSize != AppSettings.Current.IconSize) { _view = ""; ApplyView("icons"); }
         if (AppSettings.Current.View != _view) ApplyView(AppSettings.Current.View);
         if (_loaded && ShowHiddenChanged()) Refresh();
         else Resort();
@@ -301,6 +365,7 @@ public sealed class FolderView : Grid
     {
         if (view == _view) return;
         _view = view;
+        _appliedIconSize = AppSettings.Current.IconSize;
         _header.Visibility = view == "details" ? Visibility.Visible : Visibility.Collapsed;
         var template = new DataTemplate();
         Type visual;
@@ -344,10 +409,11 @@ public sealed class FolderView : Grid
         _list.ItemTemplate = template;
         _list.ItemsPanel = new ItemsPanelTemplate(panel);
         _header.Update();
+        ApplyGrouping();
     }
 
     // =====================================================================================================
-    //  Sélection
+    //  Selection
     // =====================================================================================================
 
     public List<FileItem> Selected => _list.SelectedItems.Cast<FileItem>().ToList();
@@ -362,6 +428,20 @@ public sealed class FolderView : Grid
         var sel = new HashSet<FileItem>(Selected);
         _list.UnselectAll();
         foreach (var i in _items) if (!sel.Contains(i)) _list.SelectedItems.Add(i);
+    }
+
+    /// <summary>Adds (or removes) every shown item matching <paramref name="match"/> to the selection.</summary>
+    public int SelectWhere(Func<FileItem, bool> match, bool select)
+    {
+        int n = 0;
+        foreach (var i in _items.ToList())
+        {
+            if (!match(i)) continue;
+            n++;
+            if (select) { if (!_list.SelectedItems.Contains(i)) _list.SelectedItems.Add(i); }
+            else _list.SelectedItems.Remove(i);
+        }
+        return n;
     }
 
     public void SelectByName(string name)
@@ -380,7 +460,7 @@ public sealed class FolderView : Grid
     }
 
     // =====================================================================================================
-    //  Souris : ouvrir, menu contextuel, clic lent = renommer, rectangle de sélection
+    //  Mouse: open, context menu, slow click = rename, selection rectangle
     // =====================================================================================================
 
     private FileItem? ItemAt(DependencyObject? source)
@@ -396,7 +476,7 @@ public sealed class FolderView : Grid
         else
         {
             string? err = FileLauncher.Open(it.FullPath);
-            if (err != null) Toast.Show("Impossible d'ouvrir ce fichier : " + err, true);
+            if (err != null) Toast.Show(Tr("Could not open this file: {0}", err), true);
         }
     }
 
@@ -427,7 +507,7 @@ public sealed class FolderView : Grid
             _list.UnselectAll();
             _list.SelectedItem = it;
         }
-        e.Handled = true; // garde la sélection multiple
+        e.Handled = true; // keeps the multiple selection
     }
 
     private void OnRightUp(object sender, MouseButtonEventArgs e)
@@ -437,7 +517,7 @@ public sealed class FolderView : Grid
         e.Handled = true;
     }
 
-    // --- clic lent sur un nom déjà sélectionné : renommer ---
+    // --- slow click on an already selected name: rename ---
     private readonly DispatcherTimer _slowTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private FileItem? _slowCandidate;
     private Point _downPoint;
@@ -462,7 +542,7 @@ public sealed class FolderView : Grid
         _slowCandidate = onName && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None
                          && _list.SelectedItems.Count == 1 && ReferenceEquals(_list.SelectedItem, it) && !it.IsDrive
             ? it : null;
-        // Un élément déjà sélectionné qu'on commence à tirer ne doit pas perdre le reste de la sélection.
+        // An already selected item that starts being dragged must not lose the rest of the selection.
         if (_list.SelectedItems.Contains(it) && _list.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None)
             e.Handled = true;
     }
@@ -473,7 +553,7 @@ public sealed class FolderView : Grid
         var it = ItemAt(e.OriginalSource as DependencyObject);
         if (it != null && _list.SelectedItems.Count > 1 && Keyboard.Modifiers == ModifierKeys.None && _dragArmed && _list.SelectedItems.Contains(it))
         {
-            // relâché sans avoir tiré : la sélection se réduit à l'élément cliqué
+            // released without dragging: the selection shrinks to the clicked item
             _list.UnselectAll();
             _list.SelectedItem = it;
         }
@@ -489,7 +569,7 @@ public sealed class FolderView : Grid
         if (it != null && _list.SelectedItems.Count == 1 && ReferenceEquals(_list.SelectedItem, it)) BeginRename(it);
     }
 
-    // --- rectangle de sélection ---
+    // --- selection rectangle ---
     private bool _bandActive;
     private Point _bandStart;
     private HashSet<FileItem> _bandBase = new();
@@ -552,7 +632,7 @@ public sealed class FolderView : Grid
     }
 
     // =====================================================================================================
-    //  Glisser-déposer
+    //  Drag and drop
     // =====================================================================================================
 
     private FileVisual? _dropVisual;
@@ -588,7 +668,7 @@ public sealed class FolderView : Grid
     public static DragDropEffects ChooseEffect(string[] paths, string target, DragDropKeyStates keys, DragDropEffects allowed)
     {
         if (paths.Length == 0) return DragDropEffects.None;
-        // jamais dans soi-même ni dans un de ses sous-dossiers
+        // never into itself or one of its subfolders
         foreach (var p in paths)
             if (Directory.Exists(p) && (string.Equals(Path2.Trim(p), Path2.Trim(target), StringComparison.OrdinalIgnoreCase) || PathUtil.IsSubPath(p, target)))
                 return DragDropEffects.None;
@@ -621,7 +701,7 @@ public sealed class FolderView : Grid
     }
 
     // =====================================================================================================
-    //  Clavier propre à la liste (vues Liste / Icônes)
+    //  List-specific keyboard (List / Icons views)
     // =====================================================================================================
 
     private void OnListKeyDown(object sender, KeyEventArgs e)
@@ -684,7 +764,7 @@ public sealed class FolderView : Grid
     }
 
     // =====================================================================================================
-    //  Renommage et ajout d'éléments
+    //  Renaming and adding items
     // =====================================================================================================
 
     public void BeginRename(FileItem item)
@@ -698,7 +778,7 @@ public sealed class FolderView : Grid
         });
     }
 
-    /// <summary>Applique un renommage réussi : le tri est conservé en repositionnant l'élément.</summary>
+    /// <summary>Applies a successful rename: the sort is preserved by repositioning the item.</summary>
     public void ApplyRename(FileItem item, string newName)
     {
         _byName.Remove(item.Name);
@@ -707,7 +787,7 @@ public sealed class FolderView : Grid
         item.Rename(newName);
         _byName[newName] = item;
         item.Icon = null;
-        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending);
+        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
         _all.Insert(Sorting.InsertIndex(_all, item, cmp), item);
         if (shown || (_filter.Length > 0 && newName.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)))
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
@@ -716,7 +796,7 @@ public sealed class FolderView : Grid
         StateChanged?.Invoke();
     }
 
-    /// <summary>Ajoute un élément créé par l'application (nouveau dossier…) et le sélectionne.</summary>
+    /// <summary>Adds an item created by the application (new folder…) and selects it.</summary>
     public FileItem? AddCreated(string name, bool isDir)
     {
         string full = System.IO.Path.Combine(_path, name);
@@ -737,6 +817,7 @@ public sealed class FolderView : Grid
         {
             Attributes = info.Attributes,
             Modified = info.LastWriteTime,
+            Created = info.CreationTime,
             Size = info is FileInfo fi ? fi.Length : -1,
         };
         return it;
@@ -744,7 +825,7 @@ public sealed class FolderView : Grid
 
     private void InsertItem(FileItem it)
     {
-        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending);
+        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
         _byName[it.Name] = it;
         _all.Insert(Sorting.InsertIndex(_all, it, cmp), it);
         if (_filter.Length == 0 || it.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase))
@@ -759,7 +840,7 @@ public sealed class FolderView : Grid
     }
 
     // =====================================================================================================
-    //  Suivi du dossier (FileSystemWatcher) : mises à jour incrémentales
+    //  Folder tracking (FileSystemWatcher): incremental updates
     // =====================================================================================================
 
     private void ConfigureWatcher(string path)
@@ -788,7 +869,7 @@ public sealed class FolderView : Grid
             w.EnableRaisingEvents = true;
             _watcher = w;
         }
-        catch { /* dossier réseau ou droits insuffisants : pas de suivi, l'actualisation manuelle reste possible */ }
+        catch { /* network folder or insufficient rights: no tracking, manual refresh still works */ }
     }
 
     private void Enqueue(string? name)

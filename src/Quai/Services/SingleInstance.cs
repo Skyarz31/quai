@@ -8,15 +8,15 @@ using System.Threading.Tasks;
 namespace Quai.Services;
 
 /// <summary>
-/// Une seule fenêtre Quai par session : un second lancement (ex. double-clic sur un dossier) transmet son chemin à la fenêtre ouverte, puis se ferme.
-/// Le message n'est qu'un chemin de dossier : il est vérifié (le dossier doit exister) et jamais exécuté. Canal réservé à l'utilisateur courant.
+/// One Quai window per session: a second launch (e.g. double-clicking a folder) hands its path to the open window, then exits.
+/// The message is only a folder path: it is checked (the folder must exist) and never executed. Channel restricted to the current user.
 /// </summary>
 public static class SingleInstance
 {
     internal static string Id = "Quai." + Environment.UserName.GetHashCode().ToString("X8");
     private static Mutex? _mutex;
 
-    /// <summary>Retourne vrai si cette instance est la première. Sinon, envoie <paramref name="path"/> à la première et retourne faux.</summary>
+    /// <summary>Returns true if this instance is the first. Otherwise sends <paramref name="path"/> to the first one and returns false.</summary>
     public static bool TryBecomeFirst(string? path)
     {
         _mutex = new Mutex(true, @"Local\" + Id, out bool created);
@@ -32,7 +32,7 @@ public static class SingleInstance
         }
         catch
         {
-            // la première instance ne répond pas (plantée ?) : on démarre quand même
+            // the first instance does not answer (crashed?): start anyway
             return true;
         }
     }

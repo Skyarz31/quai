@@ -15,21 +15,21 @@ public static class PathUtil
 
     private static readonly char[] Invalid = Path.GetInvalidFileNameChars();
 
-    /// <summary>Vérifie un nom de fichier ou de dossier (Windows). Retourne le message d'erreur, ou null si le nom est valide.</summary>
+    /// <summary>Validates a Windows file or folder name. Returns the error message, or null if the name is valid.</summary>
     public static string? ValidateName(string name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return "Le nom ne peut pas être vide.";
-        if (name.IndexOfAny(Invalid) >= 0) return "Un nom ne peut pas contenir : \\ / : * ? \" < > |";
-        if (name.EndsWith('.') || name.EndsWith(' ')) return "Un nom ne peut pas se terminer par un point ou un espace.";
-        if (name is "." or "..") return "Ce nom n'est pas valide.";
+        if (string.IsNullOrWhiteSpace(name)) return Tr("The name cannot be empty.");
+        if (name.IndexOfAny(Invalid) >= 0) return Tr("A name cannot contain: \\ / : * ? \" < > |");
+        if (name.EndsWith('.') || name.EndsWith(' ')) return Tr("A name cannot end with a dot or a space.");
+        if (name is "." or "..") return Tr("This name is not valid.");
         string stem = name;
         int dot = name.IndexOf('.');
         if (dot >= 0) stem = name.Substring(0, dot);
-        if (Reserved.Contains(stem.TrimEnd(' '), StringComparer.OrdinalIgnoreCase)) return $"« {stem} » est un nom réservé par Windows.";
+        if (Reserved.Contains(stem.TrimEnd(' '), StringComparer.OrdinalIgnoreCase)) return Tr("“{0}” is a name reserved by Windows.", stem);
         return null;
     }
 
-    /// <summary>Premier nom libre dans <paramref name="dir"/> : « base », « base (2) », « base (3) »…</summary>
+    /// <summary>First free name in <paramref name="dir"/>: "base", "base (2)", "base (3)"…</summary>
     public static string UniqueName(string dir, string name, bool isDir, string suffix = "")
     {
         string stem = isDir ? name : Path.GetFileNameWithoutExtension(name);
@@ -43,7 +43,7 @@ public static class PathUtil
 
     public static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
 
-    /// <summary>Préfixe \\?\ pour que les API Win32 acceptent les chemins de plus de 260 caractères.</summary>
+    /// <summary>\\?\ prefix so that Win32 APIs accept paths longer than 260 characters.</summary>
     public static string ToLong(string path)
     {
         if (path.Length < 240 || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
