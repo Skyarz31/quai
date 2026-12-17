@@ -183,21 +183,22 @@ public sealed class TabBar : Grid
 
     private UIElement MakeHeader(TabState tab)
     {
-        var grid = new Grid { Margin = new Thickness(10, 0, 4, 0) };
+        var grid = new Grid { Margin = new Thickness(10, 0, 2, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
         var icon = new Image { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, IsHitTestVisible = false };
         Grid.SetColumn(title, 1);
-        var close = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Opacity = 0.0 };
-        var x = new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        var close = new Border { Width = 26, Height = 26, CornerRadius = new CornerRadius(8), Background = Brushes.Transparent, Cursor = Cursors.Hand, Opacity = 0.0 };
+        var x = new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
         x.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         close.Child = x;
         Grid.SetColumn(close, 2);
         close.MouseEnter += (_, _) => { close.SetResourceReference(Border.BackgroundProperty, "TDangerSoftBrush"); x.SetResourceReference(TextBlock.ForegroundProperty, "TDangerBrush"); };
         close.MouseLeave += (_, _) => { close.Background = Brushes.Transparent; x.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush"); };
-        close.MouseLeftButtonUp += (_, e) => { TabCloseRequested?.Invoke(tab); e.Handled = true; };
+        // On press, and handled: the tab header captures the mouse on press (to drag the tab), which used to swallow the release meant for this button.
+        close.MouseLeftButtonDown += (_, e) => { e.Handled = true; TabCloseRequested?.Invoke(tab); };
         grid.Children.Add(icon); grid.Children.Add(title); grid.Children.Add(close);
 
         var header = new Border { Child = grid, Tag = tab, Height = 30, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Margin = new Thickness(1, 0, 1, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };

@@ -89,6 +89,16 @@ internal static class Bench
         }
     }
 
+    private static System.Collections.Generic.IEnumerable<T> FindAll<T>(DependencyObject d) where T : DependencyObject
+    {
+        for (int i = 0; i < System.Windows.Media.VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = System.Windows.Media.VisualTreeHelper.GetChild(d, i);
+            if (c is T t) yield return t;
+            foreach (var x in FindAll<T>(c)) yield return x;
+        }
+    }
+
     private static string _clickReport = "";
     private static string _idleReport = "";
 
@@ -113,15 +123,27 @@ internal static class Bench
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var seq = new[] { Path.Combine(home, "Desktop"), Path.Combine(home, "Downloads"), @"C:\Windows\System32", @"C:\Windows", @"C:\Program Files", Path.Combine(home, @"AppData\Local"),
                           Path.Combine(home, "Documents"), Path.Combine(home, "OneDrive"), Path.Combine(home, "Desktop"), @"C:\Windows\System32", @"C:\Windows" };
+        // real drill-down and back-up in the benched folder, with a stall monitor on the UI thread
+        string benchPath = view.Path;
+        var subs = Directory.EnumerateDirectories(benchPath).Take(14).ToList();
+        var seq2 = new System.Collections.Generic.List<(string Path, string? Select)>();
+        foreach (var d in seq) seq2.Add((d, null));
+        foreach (var sd in subs) { seq2.Add((sd, null)); seq2.Add((benchPath, Path.GetFileName(sd))); }
+        double stallMax = 0; var stallClock = Stopwatch.StartNew(); double lastTick = 0;
+        var stallTimer = new DispatcherTimer(DispatcherPriority.Send) { Interval = TimeSpan.FromMilliseconds(4) };
+        stallTimer.Tick += (_, _) => { double n = stallClock.Elapsed.TotalMilliseconds; stallMax = Math.Max(stallMax, n - lastTick); lastTick = n; };
+        lastTick = stallClock.Elapsed.TotalMilliseconds; stallTimer.Start();
         var nav = new System.Collections.Generic.List<string>();
-        foreach (var d in seq)
+        foreach (var (d, sel) in seq2)
         {
             if (!Directory.Exists(d)) continue;
+            stallMax = 0; lastTick = stallClock.Elapsed.TotalMilliseconds;
             var done = new System.Threading.Tasks.TaskCompletionSource();
             void H() { view.LoadCompleted -= H; done.TrySetResult(); }
             view.LoadCompleted += H;
             var sw = Stopwatch.StartNew();
-            view.Load(d);
+            view.Load(d, sel);
+            double syncPart = sw.Elapsed.TotalMilliseconds;
             await done.Task;
             double loaded = sw.Elapsed.TotalMilliseconds;
             var lsw = Stopwatch.StartNew();
@@ -132,7 +154,7 @@ internal static class Bench
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Input);
             double input = sw.Elapsed.TotalMilliseconds;
             await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
-            nav.Add($"{Path.GetFileName(d)}={loaded:F0}/layout{lay}/{render:F0}/{input:F0}/{sw.Elapsed.TotalMilliseconds:F0}");
+            nav.Add($"{(sel != null ? "^" : "")}{Path.GetFileName(d)}={view.ShownItems.Count}it sync{syncPart:F0} loaded{loaded:F0}/layout{lay}/idle{sw.Elapsed.TotalMilliseconds:F0}/maxstall{stallMax:F0}");
         }
         {
             var items = view.ShownItems.Take(60).ToList();
@@ -148,7 +170,21 @@ internal static class Bench
             double measure = csw.Elapsed.TotalMilliseconds;
             _clickReport += $"\nrow_cost_60_ms: create={create:F0} bind={bind:F0} measure_arrange={measure:F0}";
         }
-        _clickReport += "\nnav_loaded/render/input/idle_ms=" + string.Join(" ", nav);
+        stallTimer.Stop();
+        {
+            // press on the "x" of a tab must ask to close that tab
+            var bar = new TabBar();
+            bar.Tabs.Add(new TabState { Path = @"C:\" }); bar.Tabs.Add(new TabState { Path = @"C:\Windows" });
+            bar.SetActive(bar.Tabs[0]);
+            bar.Measure(new Size(900, 40)); bar.Arrange(new Rect(0, 0, 900, 40)); bar.UpdateLayout();
+            int closed = 0; bar.TabCloseRequested += _ => closed++;
+            var header = FindAll<System.Windows.Controls.Border>(bar).First(b => b.Tag is TabState);
+            var close = ((System.Windows.Controls.Grid)header.Child).Children.OfType<System.Windows.Controls.Border>().First();
+            var args = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent, Source = close };
+            close.RaiseEvent(args);
+            _clickReport += $"\ntab_close_press: requested={closed} close_size={close.Width}x{close.Height}";
+        }
+        _clickReport += "\nnav:\n  " + string.Join("\n  ", nav);
     }
 
     private static async System.Threading.Tasks.Task Task(string path, MainWindow window, string outFile)

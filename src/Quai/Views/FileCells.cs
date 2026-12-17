@@ -19,12 +19,13 @@ public sealed class ListCell : FileVisual
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Margin = new Thickness(0);
         Icon.Width = 18; Icon.Height = 18; Icon.HorizontalAlignment = HorizontalAlignment.Left; Icon.Margin = new Thickness(8, 0, 0, 0);
-        SetColumn(NameText, 1); SetColumn(Edit, 1);
+        SetColumn(NameText, 1);
         NameText.Margin = new Thickness(6, 0, 8, 0);
-        Children.Add(Icon); Children.Add(NameText); Children.Add(Edit);
-        AddDropMarker();
+        Children.Add(Icon); Children.Add(NameText);
         Height = CellHeight - 4;
     }
+
+    protected override void HostEdit(TextBox edit) { SetColumn(edit, 1); Children.Add(edit); }
 }
 
 /// <summary>Tile of the Icons view: thumbnail (or icon) above a two-line name.</summary>
@@ -55,12 +56,17 @@ public sealed class IconCell : FileVisual
         NameText.MaxHeight = 34;
         NameText.VerticalAlignment = VerticalAlignment.Top;
         NameText.Margin = new Thickness(4, 0, 4, 0);
-        Edit.TextAlignment = TextAlignment.Center;
-        Edit.VerticalAlignment = VerticalAlignment.Top;
-        Edit.FontSize = 12;
-        SetRow(NameText, 1); SetRow(Edit, 1);
-        Children.Add(Icon); Children.Add(NameText); Children.Add(Edit);
-        AddDropMarker();
+        SetRow(NameText, 1);
+        Children.Add(Icon); Children.Add(NameText);
         Width = CellWidth - 4; Height = CellHeightValue - 4;
+    }
+
+    protected override void HostEdit(TextBox edit)
+    {
+        edit.TextAlignment = TextAlignment.Center;
+        edit.VerticalAlignment = VerticalAlignment.Top;
+        edit.FontSize = 12;
+        SetRow(edit, 1);
+        Children.Add(edit);
     }
 }
