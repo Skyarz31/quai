@@ -11,6 +11,28 @@ public partial class App : Application
     public static readonly Stopwatch Clock = Stopwatch.StartNew();
     public static bool StartedAtLogon { get; private set; }
     public static bool Secondary { get; private set; }
+    /// <summary>Dossier (ou « dossier|fichier ») demandé en ligne de commande : <c>Quai.exe C:\dossier</c>, <c>Quai.exe /select,C:\x\f.txt</c>.</summary>
+    public static string? StartPath { get; private set; }
+
+    internal static string? ParseStartPath(string[] args)
+    {
+        for (int i = 0; i < args.Length; i++)
+        {
+            string a = args[i].Trim('"');
+            if (a.StartsWith("--")) { if (a is "--bench" or "--out" or "--shellmenu" or "--theme" or "--view") i++; continue; }
+            if (a.StartsWith("/select,", StringComparison.OrdinalIgnoreCase))
+            {
+                string f = a.Substring(8).Trim('"');
+                if (f.Length == 0 && i + 1 < args.Length) f = args[++i].Trim('"');
+                var dir = System.IO.Path.GetDirectoryName(f);
+                return dir == null ? f : dir + "|" + System.IO.Path.GetFileName(f);
+            }
+            if (a.StartsWith("/")) continue; // /e, /root, /n… (options de l'Explorateur : ignorées)
+            if (a.Length > 0) return a;
+        }
+        return null;
+    }
+
     public static readonly System.Collections.Generic.List<string> Marks = new();
     public static void Mark(string what) => Marks.Add($"{what}={Clock.Elapsed.TotalMilliseconds:F0}");
 
@@ -21,12 +43,17 @@ public partial class App : Application
         // Options de développement : fenêtre sur l'écran secondaire, réglages en lecture seule.
         Secondary = Array.IndexOf(e.Args, "--secondary") >= 0 || Array.IndexOf(e.Args, "--bench") >= 0 || Array.IndexOf(e.Args, "--shellmenu") >= 0;
         AppSettings.ReadOnly = Secondary;
+        StartPath = ParseStartPath(e.Args);
         AppSettings.Load();
+        {   // options de test : ne modifient jamais les réglages (ReadOnly)
+            int t = Array.IndexOf(e.Args, "--theme"); if (t >= 0 && t + 1 < e.Args.Length && Secondary) AppSettings.Current.Theme = e.Args[t + 1];
+            int v = Array.IndexOf(e.Args, "--view"); if (v >= 0 && v + 1 < e.Args.Length && Secondary) AppSettings.Current.View = e.Args[v + 1];
+        }
         ColumnModel.LoadFromSettings();
         Mark("settings"); Skin.ApplyFromSettings(); Mark("skin");
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) =>
         {
-            if (AppSettings.Current.Theme == "auto") Dispatcher.BeginInvoke(Skin.ApplyFromSettings);
+            if (AppSettings.Current.Theme == "system") Dispatcher.BeginInvoke(Skin.ApplyFromSettings);
         };
         DispatcherUnhandledException += (_, ex) =>
         {

@@ -67,15 +67,26 @@ public static class Skin
 
     public static void ApplyFromSettings()
     {
-        var s = AppSettings.Current;
-        bool dark = s.Theme switch { "dark" => true, "light" => false, _ => SystemIsDark() };
-        Apply(dark, s.Palette);
+        Apply(PaletteFor(AppSettings.Current.Theme));
     }
 
-    public static void Apply(bool dark, string palette)
+    /// <summary>
+    /// Les 4 thèmes :
+    ///   vice   = Vice City, l'identité de Terminus (nuit violette/rose) ;
+    ///   system = suit Windows (Sombre ou Clair neutres) ;
+    ///   light  = Clair neutre ; dark = Sombre neutre (gris/noir, sans aucune teinte Vice City).
+    /// </summary>
+    public static Palette PaletteFor(string theme) => theme switch
     {
-        bool classic = palette == "classic";
-        var p = classic ? (dark ? Midnight : Snow) : (dark ? ViceNight : ViceDay);
+        "vice" => ViceNight,
+        "light" => Snow,
+        "dark" => Midnight,
+        _ => SystemIsDark() ? Midnight : Snow,
+    };
+
+    public static void Apply(Palette p)
+    {
+        bool dark = p.Dark;
         Current = p;
         var res = Application.Current.Resources;
         void Set(string key, Color color)

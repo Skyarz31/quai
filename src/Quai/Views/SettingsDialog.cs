@@ -15,14 +15,12 @@ public static class SettingsDialog
     public static void Show(Window owner)
     {
         var s = AppSettings.Current;
-        var w = Dialogs.Create(owner, "Réglages", 480);
+        var w = Dialogs.Create(owner, "Réglages", 540);
         var root = new StackPanel { Margin = new Thickness(24, 18, 24, 22) };
 
         root.Children.Add(Section("Apparence"));
-        root.Children.Add(Row("Thème", Segmented(new[] { ("auto", "Système"), ("light", "Clair"), ("dark", "Sombre") }, s.Theme,
+        root.Children.Add(Row("Thème", Segmented(new[] { ("vice", "Vice City"), ("system", "Système"), ("light", "Clair"), ("dark", "Sombre") }, s.Theme,
             v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); })));
-        root.Children.Add(Row("Couleurs", Segmented(new[] { ("vice", "Vice"), ("classic", "Classique") }, s.Palette,
-            v => { s.Palette = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); })));
         root.Children.Add(Row("Densité", Segmented(new[] { ("comfortable", "Confortable"), ("compact", "Compact") }, s.Density,
             v => { s.Density = v; AppSettings.Notify(); })));
 

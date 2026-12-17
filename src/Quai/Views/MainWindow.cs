@@ -34,6 +34,7 @@ public sealed partial class MainWindow : Window
     private readonly ToggleButton _extBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Extensions de fichiers" };
     private readonly ToggleButton[] _viewBtns = new ToggleButton[3];
     private TabState _tab = new();
+    private string? _pendingSelect;
 
     private static Button IconBtn(string glyph, string tip) =>
         new() { Content = glyph, ToolTip = tip, Style = (Style)Application.Current.Resources["IconButton"] };
@@ -268,9 +269,21 @@ public sealed partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        App.Mark("loaded"); OnSettingsChanged();
+        App.Mark("loaded");
+        if (App.StartPath is { } sp0)
+        {
+            string d0 = sp0.Contains('|') ? sp0.Substring(0, sp0.IndexOf('|')) : sp0;
+            if (Directory.Exists(d0))
+            {
+                var nt = new TabState { Path = d0 };
+                _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tab)) + 1, nt);
+                _tab = nt; _tabs.SetActive(nt);
+                _pendingSelect = sp0.Contains('|') ? sp0.Substring(sp0.IndexOf('|') + 1) : null;
+            }
+        }
+        OnSettingsChanged();
         _view.ApplyView(AppSettings.Current.View);
-        LoadTab(_tab, null);
+        LoadTab(_tab, _pendingSelect);
         Bench.Run(this, _view);
     }
 

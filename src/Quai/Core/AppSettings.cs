@@ -21,8 +21,8 @@ public sealed class ColumnSetting
 /// <summary>Réglages enregistrés dans %APPDATA%\Quai\settings.json. Aucun envoi, tout reste sur le PC.</summary>
 public sealed class AppSettings
 {
-    public string Theme { get; set; } = "auto";          // auto | light | dark
-    public string Palette { get; set; } = "vice";        // vice | classic
+    public string Theme { get; set; } = "vice";          // vice | system | light | dark
+    public string Palette { get; set; } = "v2";          // obsolète (anciennes versions : vice | classic), sert de marqueur de migration
     public string Density { get; set; } = "comfortable"; // comfortable | compact
     public string View { get; set; } = "details";        // details | list | icons
     public bool ShowHidden { get; set; }
@@ -55,6 +55,11 @@ public sealed class AppSettings
                 Current = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJson.Default.AppSettings) ?? new AppSettings();
         }
         catch { Current = new AppSettings(); }
+        if (Current.Palette != "v2") // anciens réglages : thème auto|light|dark + palette vice|classic
+        {
+            Current.Theme = Current.Palette == "classic" ? (Current.Theme == "auto" ? "system" : Current.Theme) : "vice";
+            Current.Palette = "v2";
+        }
         if (Current.Favorites.Count == 0 && !File.Exists(FilePath))
         {
             foreach (var p in new[] { Known.Desktop, Known.Downloads, Known.Documents, Known.Pictures })
