@@ -416,6 +416,22 @@ public static class FileOperations
         }
     }
 
+    /// <summary>Met des éléments à la corbeille tout de suite (utilisé par « annuler »). Retourne ceux qui n'ont pas pu l'être.</summary>
+    public static List<string> RecycleNow(IReadOnlyList<string> paths)
+    {
+        var failed = new List<string>();
+        if (paths.Count == 0) return failed;
+        var op = new NativeMethods.SHFILEOPSTRUCT
+        {
+            wFunc = NativeMethods.FO_DELETE,
+            pFrom = string.Join('\0', paths) + '\0',
+            fFlags = (ushort)(NativeMethods.FOF_ALLOWUNDO | NativeMethods.FOF_NOCONFIRMATION | NativeMethods.FOF_NOERRORUI | NativeMethods.FOF_SILENT),
+        };
+        NativeMethods.SHFileOperationW(ref op);
+        foreach (var p in paths) if (PathUtil.Exists(p)) failed.Add(p);
+        return failed;
+    }
+
     public static void DeleteTree(string path, CancellationToken ct = default)
     {
         string lp = PathUtil.ToLong(path);

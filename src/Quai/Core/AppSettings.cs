@@ -36,6 +36,9 @@ public sealed class AppSettings
     public List<string> Favorites { get; set; } = new();
     public List<string> RunHistory { get; set; } = new();
     public bool ShowSidebar { get; set; } = true;
+    public bool DualPane { get; set; }
+    public string RightPath { get; set; } = "";
+    public bool ShowPreview { get; set; }
     public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
     public double Left { get; set; } = double.NaN;
