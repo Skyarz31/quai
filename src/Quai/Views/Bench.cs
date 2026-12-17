@@ -172,6 +172,20 @@ internal static class Bench
         }
         stallTimer.Stop();
         {
+            // sidebar: localized favorite name, hide / move / show again (in memory only)
+            var sb = new Sidebar();
+            sb.AddFavorite(Quai.Core.Known.Desktop);
+            string Dump() => string.Join(" | ", sb.NodeNames());
+            string first = Dump();
+            sb.HidePlaceForTest("videos"); sb.HidePlaceForTest("pictures");
+            string hidden = Dump();
+            sb.MovePlaceForTest("music", -1);
+            string moved = Dump();
+            sb.ShowPlaceForTest("videos");
+            _clickReport += "\nsidebar_default: " + first + "\nsidebar_hidden_videos_pictures: " + hidden + "\nsidebar_music_up: " + moved + "\nsidebar_videos_back: " + Dump();
+            var cs = Quai.Core.AppSettings.Current; cs.SidebarHidden.Clear(); cs.SidebarOrder.Clear(); cs.Favorites.Clear();
+        }
+        {
             // press on the "x" of a tab must ask to close that tab
             var bar = new TabBar();
             bar.Tabs.Add(new TabState { Path = @"C:\" }); bar.Tabs.Add(new TabState { Path = @"C:\Windows" });

@@ -61,12 +61,26 @@ public static class PathUtil
     public static bool SameVolume(string a, string b) =>
         string.Equals(Path.GetPathRoot(a), Path.GetPathRoot(b), StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>Localized name of a standard user folder (the folder on disk is always "Desktop", "Pictures"...: Explorer shows "Bureau", "Images").</summary>
+    private static string? KnownTitle(string path)
+    {
+        string p = Path.TrimEndingDirectorySeparator(path);
+        bool Is(string k) => k.Length > 0 && string.Equals(Path.TrimEndingDirectorySeparator(k), p, StringComparison.OrdinalIgnoreCase);
+        if (Is(Known.Desktop)) return Tr("Desktop");
+        if (Is(Known.Downloads)) return Tr("Downloads");
+        if (Is(Known.Pictures)) return Tr("Pictures");
+        if (Is(Known.Music)) return Tr("Music");
+        if (Is(Known.Videos)) return Tr("Videos");
+        return null;
+    }
+
     public static string DisplayTitle(string path)
     {
         if (path == FolderReader.ThisPc) return Tr("This PC");
         if (path == FolderReader.RecycleBin) return Tr("Recycle Bin");
         if (path == FolderReader.Network) return Tr("Network");
         if (FolderReader.IsServer(path)) return path.TrimEnd('\\');
+        if (KnownTitle(path) is { } known) return known;
         string t = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         return t.Length > 0 ? t : path;
     }

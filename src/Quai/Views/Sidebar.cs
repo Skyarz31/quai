@@ -27,6 +27,8 @@ public sealed class NavNode
     public bool Expanded { get; set; }
     public bool IsFavorite { get; init; }
     public string Section { get; init; } = "";
+    /// <summary>Stable id of a built-in place ("desktop"...), used to hide and reorder it; empty for favorites and drives.</summary>
+    public string Id { get; init; } = "";
     public ImageSource? Icon { get; set; }
     /// <summary>Segoe Fluent glyph for special places (This PC, Recent, Recycle Bin…).</summary>
     public string? Glyph { get; init; }
@@ -85,27 +87,47 @@ public sealed class Sidebar : Grid
         foreach (var f in favs.Where(Directory.Exists))
             _nodes.Add(Folder(f, 0, "fav", true));
         _nodes.Add(Header(Tr("Places"), "pc"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("This PC"), Path = FolderReader.ThisPc, Section = "pc", Glyph = "\uE770" });
-        string recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
-        if (Directory.Exists(recent)) _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recent"), Path = recent, Section = "pc", Glyph = "\uE81C" });
-        foreach (var (name, path) in UserFolders())
-            _nodes.Add(Folder(path, 0, "user", false, name));
-        string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
-        if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) _nodes.Add(Folder(onedrive, 0, "user", false, "OneDrive"));
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Recycle Bin"), Path = FolderReader.RecycleBin, Section = "pc", Glyph = "\uE74D" });
-        _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = Tr("Network"), Path = FolderReader.Network, Section = "pc", Glyph = "\uE839" });
-        _nodes.Add(Header(Tr("Drives"), "drives"));
+        var hidden = AppSettings.Current.SidebarHidden;
+        foreach (var n in OrderedPlaces().Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
+        if (!hidden.Contains("drives")) _nodes.Add(Header(Tr("Drives"), "drives"));
         Reselect();
     }
 
-    private IEnumerable<(string, string)> UserFolders()
+    /// <summary>The built-in places in the user's order (default order for the ones never moved).</summary>
+    private List<NavNode> OrderedPlaces()
     {
-        var res = new List<(string, string)>
+        var places = new List<NavNode>
         {
-            (Tr("Desktop"), Known.Desktop), (Tr("Downloads"), Known.Downloads), ("Documents", Known.Documents),
-            (Tr("Pictures"), Known.Pictures), (Tr("Music"), Known.Music), (Tr("Videos"), Known.Videos),
+            new() { Kind = NavKind.Folder, Id = "thispc", Name = Tr("This PC"), Path = FolderReader.ThisPc, Section = "pc", Glyph = "\uE770" },
         };
-        foreach (var r in res) if (!string.IsNullOrEmpty(r.Item2) && Directory.Exists(r.Item2)) yield return r;
+        string recent = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+        if (Directory.Exists(recent)) places.Add(new NavNode { Kind = NavKind.Folder, Id = "recent", Name = Tr("Recent"), Path = recent, Section = "pc", Glyph = "\uE81C" });
+        foreach (var (id, name, path) in UserFolders())
+            places.Add(new NavNode { Kind = NavKind.Folder, Id = id, Name = name, Path = path, Section = "user", Expandable = true });
+        string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
+        if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) places.Add(new NavNode { Kind = NavKind.Folder, Id = "onedrive", Name = "OneDrive", Path = onedrive, Section = "user", Expandable = true });
+        places.Add(new NavNode { Kind = NavKind.Folder, Id = "bin", Name = Tr("Recycle Bin"), Path = FolderReader.RecycleBin, Section = "pc", Glyph = "\uE74D" });
+        places.Add(new NavNode { Kind = NavKind.Folder, Id = "network", Name = Tr("Network"), Path = FolderReader.Network, Section = "pc", Glyph = "\uE839" });
+        var order = AppSettings.Current.SidebarOrder;
+        return places.Select((n, i) => (n, key: order.IndexOf(n.Id) is var k && k >= 0 ? k : 1000 + i)).OrderBy(t => t.key).Select(t => t.n).ToList();
+    }
+
+    /// <summary>Id and label of every place the menu can show or hide (including the ones hidden now).</summary>
+    private List<(string Id, string Label)> AllPlaces()
+    {
+        var l = OrderedPlaces().Select(n => (n.Id, n.Name)).ToList();
+        l.Add(("drives", Tr("Drives")));
+        return l;
+    }
+
+    private IEnumerable<(string, string, string)> UserFolders()
+    {
+        var res = new List<(string, string, string)>
+        {
+            ("desktop", Tr("Desktop"), Known.Desktop), ("downloads", Tr("Downloads"), Known.Downloads), ("documents", Tr("Documents"), Known.Documents),
+            ("pictures", Tr("Pictures"), Known.Pictures), ("music", Tr("Music"), Known.Music), ("videos", Tr("Videos"), Known.Videos),
+        };
+        foreach (var r in res) if (!string.IsNullOrEmpty(r.Item3) && Directory.Exists(r.Item3)) yield return r;
     }
 
     private static NavNode Folder(string path, int depth, string section, bool fav, string? name = null)
@@ -144,11 +166,19 @@ public sealed class Sidebar : Grid
         Reselect();
     }
 
+    // Bench / test hooks
+    internal IEnumerable<string> NodeNames() => _nodes.Where(n => n.Section != "drives" || n.Kind == NavKind.Header).Select(n => n.Name);
+    internal void HidePlaceForTest(string id) => SetPlaceShown(id, false);
+    internal void ShowPlaceForTest(string id) => SetPlaceShown(id, true);
+    internal void MovePlaceForTest(string id, int delta) => MovePlace(id, delta);
+
     public void ReloadFavorites()
     {
         var expanded = _nodes.Where(n => n.Expanded).Select(n => n.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var drives = _nodes.Where(n => n.Section == "drives" && n.Depth == 0 && n.Kind == NavKind.Folder).ToList();
         Build();
+        if (AppSettings.Current.SidebarHidden.Contains("drives")) { Reselect(); return; }
+        if (drives.Count == 0) { _ = LoadDrivesAsync(); return; }
         foreach (var d in drives) _nodes.Add(d);
         Reselect();
     }
@@ -228,7 +258,15 @@ public sealed class Sidebar : Grid
     private void OnRightClick(object sender, MouseButtonEventArgs e)
     {
         var n = NodeAt(e);
-        if (n == null || n.Kind != NavKind.Folder) return;
+        if (n == null || n.Kind != NavKind.Folder)
+        {
+            // Header or empty space: only the sidebar's own settings
+            var m = new ContextMenu();
+            m.Items.Add(ShowMenu());
+            m.IsOpen = true;
+            e.Handled = true;
+            return;
+        }
         var menu = new ContextMenu();
         var open = new MenuItem { Header = Tr("Open") }; open.Click += (_, _) => NavigateRequested?.Invoke(n.Path);
         var tab = new MenuItem { Header = Tr("Open in new tab") }; tab.Click += (_, _) => OpenInNewTabRequested?.Invoke(n.Path);
@@ -252,8 +290,71 @@ public sealed class Sidebar : Grid
             props.Click += (_, _) => FileLauncher.Properties(n.Path);
             menu.Items.Add(props);
         }
+        menu.Items.Add(new Separator());
+        if (n.IsFavorite)
+        {
+            var up = new MenuItem { Header = Tr("Move up") }; up.Click += (_, _) => MoveFavorite(n.Path, -1);
+            var down = new MenuItem { Header = Tr("Move down") }; down.Click += (_, _) => MoveFavorite(n.Path, 1);
+            menu.Items.Add(up); menu.Items.Add(down);
+        }
+        else if (n.Id.Length > 0)
+        {
+            var up = new MenuItem { Header = Tr("Move up") }; up.Click += (_, _) => MovePlace(n.Id, -1);
+            var down = new MenuItem { Header = Tr("Move down") }; down.Click += (_, _) => MovePlace(n.Id, 1);
+            var hide = new MenuItem { Header = Tr("Remove from sidebar") }; hide.Click += (_, _) => SetPlaceShown(n.Id, false);
+            menu.Items.Add(up); menu.Items.Add(down); menu.Items.Add(hide);
+        }
+        menu.Items.Add(ShowMenu());
         menu.IsOpen = true;
         e.Handled = true;
+    }
+
+    /// <summary>"Show in sidebar": a checkbox per built-in place, to bring back one that was removed.</summary>
+    private MenuItem ShowMenu()
+    {
+        var root = new MenuItem { Header = Tr("Show in sidebar") };
+        foreach (var (id, label) in AllPlaces())
+        {
+            string pid = id;
+            var it = new MenuItem { Header = label, IsCheckable = true, IsChecked = !AppSettings.Current.SidebarHidden.Contains(id), StaysOpenOnClick = true };
+            it.Click += (_, _) => SetPlaceShown(pid, it.IsChecked);
+            root.Items.Add(it);
+        }
+        return root;
+    }
+
+    private void SetPlaceShown(string id, bool shown)
+    {
+        var hidden = AppSettings.Current.SidebarHidden;
+        if (shown) hidden.RemoveAll(h => h == id);
+        else if (!hidden.Contains(id)) hidden.Add(id);
+        AppSettings.Notify(raise: false);
+        ReloadFavorites();
+    }
+
+    private void MovePlace(string id, int delta)
+    {
+        var ids = OrderedPlaces().Select(p => p.Id).ToList();
+        int i = ids.IndexOf(id), j = i + delta;
+        if (i < 0 || j < 0 || j >= ids.Count) return;
+        // skip the hidden neighbours: moving by one visible step
+        var hidden = AppSettings.Current.SidebarHidden;
+        while (j >= 0 && j < ids.Count && hidden.Contains(ids[j])) j += delta;
+        if (j < 0 || j >= ids.Count) return;
+        (ids[i], ids[j]) = (ids[j], ids[i]);
+        AppSettings.Current.SidebarOrder = ids;
+        AppSettings.Notify(raise: false);
+        ReloadFavorites();
+    }
+
+    private void MoveFavorite(string path, int delta)
+    {
+        var fav = AppSettings.Current.Favorites;
+        int i = fav.FindIndex(f => string.Equals(Trim(f), Trim(path), StringComparison.OrdinalIgnoreCase)), j = i + delta;
+        if (i < 0 || j < 0 || j >= fav.Count) return;
+        (fav[i], fav[j]) = (fav[j], fav[i]);
+        AppSettings.Notify(raise: false);
+        ReloadFavorites();
     }
 
     public void AddFavorite(string path)

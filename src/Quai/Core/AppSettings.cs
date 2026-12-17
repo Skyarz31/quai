@@ -43,6 +43,10 @@ public sealed class AppSettings
     public List<string> Tabs { get; set; } = new();
     public int ActiveTab { get; set; }
     public List<string> Favorites { get; set; } = new();
+    /// <summary>Sidebar places the user removed (ids such as "desktop", "videos", "drives"); the sidebar menu brings them back.</summary>
+    public List<string> SidebarHidden { get; set; } = new();
+    /// <summary>Order of the sidebar places chosen by the user (ids); empty = default order.</summary>
+    public List<string> SidebarOrder { get; set; } = new();
     public List<string> RunHistory { get; set; } = new();
     public bool ShowSidebar { get; set; } = true;
     public bool DualPane { get; set; }
