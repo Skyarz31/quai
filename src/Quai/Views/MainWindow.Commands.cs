@@ -27,6 +27,7 @@ public sealed partial class MainWindow
         if (ctrl && !alt && !shift && key == Key.K) { ShowPalette(); e.Handled = true; return; }
         if (ctrl && shift && !alt && key == Key.R) { ShowRun(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.N) { ShellExtras.NewWindow(_view.Path); e.Handled = true; return; }
+        if ((ctrl && !alt && key == Key.E) || (ctrl && shift && !alt && key == Key.F)) { ShowSearch(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.B) { ToggleSidebar(); e.Handled = true; return; }
         if (key == Key.F4 && !ctrl && !alt) { _crumb.BeginEdit(); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.L) || (alt && !ctrl && key == Key.D)) { _crumb.BeginEdit(); e.Handled = true; return; }
@@ -94,7 +95,7 @@ public sealed partial class MainWindow
             // Tout ce qui est réversible alimente « Annuler » (Ctrl+Z).
             if (job.Kind == OpKind.Copy && job.CopiedTo.Count > 0)
                 _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? $"Copier « {Path.GetFileName(job.CopiedTo[0])} »" : $"Copier {job.CopiedTo.Count} éléments", job.CopiedTo.ToList(), CopyOrigins(job)));
-            else if (job.Kind == OpKind.Move && job.Moved.Count > 0) _undo.Push(new MoveUndo(job.Moved.ToList()));
+            else if (job.Kind == OpKind.Move && job.Moved.Count > 0) { foreach (var (from, to) in job.Moved) LabelStore.Move(from, to); _undo.Push(new MoveUndo(job.Moved.ToList())); }
             else if (job.Kind == OpKind.Recycle) { var gone = job.Sources.Where(s => !PathUtil.Exists(s)).ToList(); if (gone.Count > 0) _undo.Push(new RecycleUndo(gone)); }
         }
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
@@ -183,6 +184,7 @@ public sealed partial class MainWindow
             return;
         }
         _view.ApplyRename(item, newName);
+        LabelStore.Move(Path.Combine(item.Dir, oldName), Path.Combine(item.Dir, newName));
         _undo.Push(new RenameUndo(new() { (Path.Combine(item.Dir, oldName), Path.Combine(item.Dir, newName)) }));
     }
 
@@ -233,6 +235,7 @@ public sealed partial class MainWindow
         if (err != null) Toast.Show("Renommage interrompu : " + err, true);
         if (done.Count > 0)
         {
+            foreach (var (from, to) in done) LabelStore.Move(from, to);
             _undo.Push(new RenameUndo(done));
             Toast.Show(Format.Count(done.Count, "élément renommé", "éléments renommés") + " (Ctrl+Z pour annuler).");
             _view.Refresh();

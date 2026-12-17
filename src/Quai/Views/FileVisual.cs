@@ -23,6 +23,7 @@ public abstract class FileVisual : Grid, IRenameTarget
     {
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
+    private readonly Border _label = new() { Width = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
     private Action<string>? _commit;
     private Action? _cancel;
     private bool _finishing;
@@ -37,13 +38,26 @@ public abstract class FileVisual : Grid, IRenameTarget
         SetColumnSpan(_drop, 8);
         SetRowSpan(_drop, 8);
         DataContextChanged += (_, e) => Rebind(e.OldValue as FileItem, e.NewValue as FileItem);
-        Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; if (Item != null) Refresh(); };
-        Unloaded += (_, _) => AppSettings.Changed -= OnSettingsChanged;
+        Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; LabelStore.Changed += OnSettingsChanged; if (Item != null) Refresh(); };
+        Unloaded += (_, _) => { AppSettings.Changed -= OnSettingsChanged; LabelStore.Changed -= OnSettingsChanged; };
         Edit.PreviewKeyDown += OnEditKey;
         Edit.LostKeyboardFocus += (_, _) => FinishRename(true);
     }
 
-    protected void AddDropMarker() => Children.Add(_drop);
+    protected void AddDropMarker()
+    {
+        Children.Add(_drop);
+        SetColumnSpan(_label, 8); SetRowSpan(_label, 8);
+        Children.Add(_label);
+    }
+
+    private void ApplyLabel()
+    {
+        int l = Item == null || Item.IsDrive ? 0 : LabelStore.Get(Item.FullPath);
+        if (l <= 0) { _label.Visibility = Visibility.Collapsed; return; }
+        _label.Background = new SolidColorBrush(LabelStore.Palette[l].Color);
+        _label.Visibility = Visibility.Visible;
+    }
 
     public void SetDropHighlight(bool on) => _drop.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
 
@@ -88,6 +102,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         var it = Item!;
         NameText.Text = it.DisplayName(AppSettings.Current.ShowExtensions);
         Opacity = it.IsHidden ? 0.55 : 1.0;
+        ApplyLabel();
         ApplyIcon();
         if (it.Icon == null || (WantThumb && it.Thumb == null)) IconCache.Request(it, IconRequestSize, WantThumb);
     }

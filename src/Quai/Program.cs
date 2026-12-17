@@ -3,14 +3,20 @@ using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using Quai.Services;
 
 namespace Quai;
 
 public static class Program
 {
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
+        // Instance unique (sauf modes de test, « --new-instance » et lancement au démarrage de Windows sans chemin) : un 2e lancement confie son dossier à la fenêtre ouverte.
+        bool testing = Array.IndexOf(args, "--secondary") >= 0 || Array.IndexOf(args, "--bench") >= 0 || Array.IndexOf(args, "--shellmenu") >= 0 || Array.IndexOf(args, "--new-instance") >= 0;
+        if (!testing && !SingleInstance.TryBecomeFirst(App.ParseStartPath(args))) return 0;
+        Quai.App.UseSingleInstance = !testing;
+
         // Le premier contrôle WPF créé charge les dictionnaires de thème et les assemblies de présentation (≈ 150–250 ms).
         // On le fait sur un thread annexe pendant que le thread principal lit les réglages et le skin.
         var warm = new Thread(WarmUp) { IsBackground = true, Name = "warmup", Priority = ThreadPriority.AboveNormal };
