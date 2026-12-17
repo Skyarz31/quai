@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.4
+
+### Changed
+- **Clearer OneDrive badges**: the status badges on files and folders are now solid discs with a contrasting symbol, easier to read at a glance in every theme.
+
 ## 0.3.3
 
 ### New
