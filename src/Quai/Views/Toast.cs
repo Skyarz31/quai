@@ -6,7 +6,7 @@ using System.Windows.Threading;
 
 namespace Quai.Views;
 
-/// <summary>Message bref en bas de la fenêtre (erreurs et confirmations discrètes). Jamais bloquant.</summary>
+/// <summary>Brief message at the bottom of the window (errors and discreet confirmations). Never blocking.</summary>
 public static class Toast
 {
     private static Panel? _host;

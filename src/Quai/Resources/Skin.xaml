@@ -2,7 +2,7 @@
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework">
 
-    <!-- Les clés T… (TBgBrush, TPanelBrush, TAccentBrush…) sont définies par Skin.Apply. Valeurs : docs/DESIGN.md -->
+    <!-- The T… keys (TBgBrush, TPanelBrush, TAccentBrush…) are defined by Skin.Apply. Values: docs/DESIGN.md -->
 
     <DropShadowEffect x:Key="SoftShadow" BlurRadius="20" ShadowDepth="2" Direction="270" Opacity="0.10" Color="#000000" />
 
@@ -43,7 +43,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Boutons de la barre de titre ===== -->
+    <!-- ===== Title bar buttons ===== -->
     <Style x:Key="CaptionButton" TargetType="Button">
         <Setter Property="Width" Value="46" />
         <Setter Property="Height" Value="40" />
@@ -94,7 +94,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Fenêtre principale : le contenu occupe toute la hauteur, les boutons flottent en haut à droite ===== -->
+    <!-- ===== Main window: the content fills the whole height, the buttons float at the top right ===== -->
     <Style x:Key="QuaiWindow" TargetType="Window">
         <Setter Property="WindowStyle" Value="None" />
         <Setter Property="Background" Value="{DynamicResource TBgBrush}" />
@@ -139,7 +139,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Fenêtre de dialogue : barre de titre discrète, titre centré ===== -->
+    <!-- ===== Dialog window: discreet title bar, centered title ===== -->
     <Style x:Key="QuaiDialog" TargetType="Window">
         <Setter Property="WindowStyle" Value="None" />
         <Setter Property="Background" Value="{DynamicResource TBgBrush}" />
@@ -235,7 +235,7 @@
         <Setter Property="Foreground" Value="White" />
     </Style>
 
-    <!-- Bouton d'icône (barre d'outils) : glyphe Segoe Fluent Icons -->
+    <!-- Icon button (toolbar): Segoe Fluent Icons glyph -->
     <Style x:Key="IconButton" TargetType="Button">
         <Setter Property="Width" Value="32" />
         <Setter Property="Height" Value="32" />
@@ -295,7 +295,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Contrôle segmenté ===== -->
+    <!-- ===== Segmented control ===== -->
     <Style x:Key="SegTrack" TargetType="Border">
         <Setter Property="Background" Value="{DynamicResource THoverBrush}" />
         <Setter Property="CornerRadius" Value="10" />
@@ -327,7 +327,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Champ de texte ===== -->
+    <!-- ===== Text field ===== -->
     <Style TargetType="TextBox">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="Background" Value="{DynamicResource TRaisedBrush}" />
@@ -355,7 +355,7 @@
         </Setter>
     </Style>
 
-    <!-- ===== Barres de défilement fines, en surimpression ===== -->
+    <!-- ===== Thin overlay scroll bars ===== -->
     <Style x:Key="ScrollPageButton" TargetType="RepeatButton">
         <Setter Property="Focusable" Value="False" />
         <Setter Property="IsTabStop" Value="False" />
@@ -544,7 +544,7 @@
         </Setter>
     </Style>
 
-    <!-- Ligne : filet fin, survol et sélection en surimpression -->
+    <!-- Row: thin rule, hover and selection overlay -->
     <Style x:Key="QuaiRow" TargetType="ListBoxItem">
         <Setter Property="Padding" Value="0" />
         <Setter Property="Margin" Value="0" />
@@ -571,7 +571,7 @@
         </Setter>
     </Style>
 
-    <!-- Tuile (vues Liste et Icônes) : pastille arrondie, sans filet -->
+    <!-- Tile (List and Icons views): rounded pill, no rule -->
     <Style x:Key="QuaiTile" TargetType="ListBoxItem">
         <Setter Property="Padding" Value="0" />
         <Setter Property="Margin" Value="0" />
@@ -595,7 +595,7 @@
         </Setter>
     </Style>
 
-    <!-- Entrée de navigation (barre latérale) -->
+    <!-- Navigation entry (sidebar) -->
     <Style x:Key="NavItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="FocusVisualStyle" Value="{x:Null}" />

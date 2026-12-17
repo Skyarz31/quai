@@ -15,12 +15,12 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Fenêtre principale : rail latéral, onglets, barre d'outils, liste, barre d'état. Les commandes sont dans MainWindow.Commands.cs.</summary>
+/// <summary>Main window: side rail, tabs, toolbar, list, status bar. The commands are in MainWindow.Commands.cs.</summary>
 public sealed partial class MainWindow : Window
 {
     private readonly TabBar _tabs = new();
     private readonly Sidebar _side = new();
-    // Double volet : deux vues, deux fils d'Ariane, deux historiques ; « _view », « _crumb », « _tab » désignent toujours le volet actif.
+    // Dual pane: two views, two breadcrumbs, two histories; "_view", "_crumb", "_tab" always refer to the active pane.
     private readonly FolderView _viewL = new(), _viewR = new();
     private readonly Breadcrumb _crumbL = new(), _crumbR = new();
     private int _active;            // 0 = gauche, 1 = droite
@@ -33,7 +33,7 @@ public sealed partial class MainWindow : Window
     private static Border MakeCard()
     {
         var card = new Border { Style = (Style)Application.Current.Resources["Card"], ClipToBounds = true };
-        // clip arrondi : l'en-tête et les lignes ne dépassent pas des coins
+        // rounded clip: the header and rows do not stick out of the corners
         card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
         return card;
     }
@@ -43,12 +43,13 @@ public sealed partial class MainWindow : Window
     private readonly TextBox _filter = new() { Width = 190, Height = 34, MinHeight = 34 };
     private readonly TextBlock _status = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _statusRight = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-    private readonly Button _back = IconBtn("", "Précédent (Alt+←)");
-    private readonly Button _forward = IconBtn("", "Suivant (Alt+→)");
-    private readonly Button _up = IconBtn("", "Dossier parent (Alt+↑)");
-    private readonly Button _refresh = IconBtn("", "Actualiser (F5)");
-    private readonly ToggleButton _hiddenBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Fichiers cachés (Ctrl+H)" };
-    private readonly ToggleButton _extBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Extensions de fichiers" };
+    private readonly Button _versionBtn = new();
+    private readonly Button _back = IconBtn("", Tr("Back (Alt+←) · right-click: history"));
+    private readonly Button _forward = IconBtn("", Tr("Forward (Alt+→) · right-click: history"));
+    private readonly Button _up = IconBtn("", Tr("Parent folder (Alt+↑)"));
+    private readonly Button _refresh = IconBtn("", Tr("Refresh (F5)"));
+    private readonly ToggleButton _hiddenBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = Tr("Hidden files (Ctrl+H)") };
+    private readonly ToggleButton _extBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = Tr("File extensions") };
     private readonly ToggleButton[] _viewBtns = new ToggleButton[3];
     private TabState _tabL = new(), _tabR = new();
     private TabState _tab { get => _active == 0 ? _tabL : _tabR; set { if (_active == 0) _tabL = value; else _tabR = value; } }
@@ -73,7 +74,7 @@ public sealed partial class MainWindow : Window
     }
 
     // ============================================================================================
-    //  Construction de l'interface
+    //  Building the interface
     // ============================================================================================
 
     private UIElement BuildLayout()
@@ -113,11 +114,24 @@ public sealed partial class MainWindow : Window
         var settings = new Button { Style = (Style)Application.Current.Resources["QuaiButton"], Margin = new Thickness(12, 6, 12, 14), HorizontalContentAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent };
         var srow = new StackPanel { Orientation = Orientation.Horizontal };
         srow.Children.Add(new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 15, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
-        srow.Children.Add(new TextBlock { Text = "Réglages", VerticalAlignment = VerticalAlignment.Center });
+        srow.Children.Add(new TextBlock { Text = Tr("Settings"), VerticalAlignment = VerticalAlignment.Center });
         settings.Content = srow;
         settings.Click += (_, _) => SettingsDialog.Show(this);
-        Grid.SetRow(settings, 2);
-        railGrid.Children.Add(settings);
+        var footer = new Grid();
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        settings.Margin = new Thickness(12, 6, 4, 14);
+        footer.Children.Add(settings);
+        _versionBtn.Style = (Style)Application.Current.Resources["QuaiButton"];
+        _versionBtn.Margin = new Thickness(0, 6, 12, 14);
+        _versionBtn.Background = Brushes.Transparent; _versionBtn.BorderBrush = Brushes.Transparent;
+        _versionBtn.Click += (_, _) => ShowVersions();
+        VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(UpdateVersionBadge);
+        UpdateVersionBadge();
+        Grid.SetColumn(_versionBtn, 1);
+        footer.Children.Add(_versionBtn);
+        Grid.SetRow(footer, 2);
+        railGrid.Children.Add(footer);
         rail.Child = railGrid;
         main.Children.Add(rail);
 
@@ -147,14 +161,14 @@ public sealed partial class MainWindow : Window
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         Grid.SetColumn(right, 2);
         _filter.Tag = "filter";
-        _filter.ToolTip = "Filtrer ce dossier (Ctrl+F)";
+        _filter.ToolTip = Tr("Filter this folder (Ctrl+F)");
         var filterBox = new Grid { Margin = new Thickness(0, 0, 10, 0) };
         filterBox.Children.Add(_filter);
-        var hint = new TextBlock { Text = "Filtrer…", Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
+        var hint = new TextBlock { Text = Tr("Filter…"), Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         filterBox.Children.Add(hint);
         _filter.TextChanged += (_, _) => { hint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _view.SetFilter(_filter.Text); };
-        var searchBtn = IconBtn("\uE721", "Rechercher dans les sous-dossiers (Ctrl+E)");
+        var searchBtn = IconBtn("\uE721", Tr("Search in subfolders (Ctrl+E)"));
         searchBtn.Click += (_, _) => ShowSearch(_filter.Text);
         right.Children.Add(filterBox);
         right.Children.Add(searchBtn);
@@ -163,7 +177,7 @@ public sealed partial class MainWindow : Window
         var segRow = new StackPanel { Orientation = Orientation.Horizontal };
         string[] ids = { "details", "list", "icons" };
         string[] glyphs = { "\uE80A", "\uE8FD", "\uE8A9" };
-        string[] tips = { "Détails (Ctrl+1)", "Liste (Ctrl+2)", "Icônes (Ctrl+3)" };
+        string[] tips = { Tr("Details (Ctrl+1)"), Tr("List (Ctrl+2)"), Tr("Icons (Ctrl+3)") };
         for (int i = 0; i < 3; i++)
         {
             var b = new ToggleButton { Content = glyphs[i], Style = (Style)Application.Current.Resources["Segment"], ToolTip = tips[i], Tag = ids[i] };
@@ -177,7 +191,7 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(tools, 1);
         content.Children.Add(tools);
 
-        // Volets : gauche | droite (double volet) | aperçu — chacun dans une carte arrondie
+        // Panes: left | right (dual pane) | preview — each in a rounded card
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
         _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0), MinWidth = 0 });
@@ -217,7 +231,7 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(_panes, 2);
         content.Children.Add(_panes);
 
-        // Barre d'état
+        // Status bar
         var statusBar = new Grid { Margin = new Thickness(26, 0, 26, 0) };
         _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         _statusRight.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
@@ -225,7 +239,7 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(statusBar, 3);
         content.Children.Add(statusBar);
 
-        // Opérations (en surimpression)
+        // Operations (overlay)
         root.Children.Add(new OperationsPanel(_queue));
         return root;
     }
@@ -245,6 +259,8 @@ public sealed partial class MainWindow : Window
     private void WireEvents()
     {
         _back.Click += (_, _) => GoBack();
+        _back.MouseRightButtonUp += (_, e) => { ShowHistoryMenu(_back, back: true); e.Handled = true; };
+        _forward.MouseRightButtonUp += (_, e) => { ShowHistoryMenu(_forward, back: false); e.Handled = true; };
         _forward.Click += (_, _) => GoForward();
         _up.Click += (_, _) => GoUp();
         _refresh.Click += (_, _) => _view.Refresh();
@@ -280,11 +296,12 @@ public sealed partial class MainWindow : Window
         _hiddenBtn.IsChecked = AppSettings.Current.ShowHidden;
         _extBtn.IsChecked = AppSettings.Current.ShowExtensions;
         ApplyFolderSizesSetting();
+        ApplyUiScale();
         foreach (var b in _viewBtns) b.IsChecked = (string)b.Tag == AppSettings.Current.View;
         UpdateStatus();
     }
 
-    private static string ViewName(string id) => id switch { "list" => "Liste", "icons" => "Icônes", _ => "Détails" };
+    private static string ViewName(string id) => id switch { "list" => Tr("List"), "icons" => Tr("Icons"), _ => Tr("Details") };
 
     private void SetView(string id)
     {
@@ -296,7 +313,7 @@ public sealed partial class MainWindow : Window
     private void ToggleExtensions() { AppSettings.Current.ShowExtensions = !AppSettings.Current.ShowExtensions; AppSettings.Notify(); }
 
     // ============================================================================================
-    //  Fenêtre : position et session
+    //  Window: position and session
     // ============================================================================================
 
     private void RestoreBounds0()
@@ -334,6 +351,14 @@ public sealed partial class MainWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         App.Mark("loaded");
+        _queue.Journal.Enabled = !App.Secondary;
+        Dispatcher.BeginInvoke(new Action(RecoverInterruptedOperations), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            WhatsNew.ShowIfNeeded(this, ShowVersions);
+            VersionsWindow.CheckInBackground();
+            if (!App.Secondary) Updater.CleanupOld(Environment.ProcessPath ?? "");
+        }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         ApplySidebar();
         if (App.StartPath is { } sp0)
         {
@@ -353,7 +378,7 @@ public sealed partial class MainWindow : Window
         if (AppSettings.Current.DualPane) { _dual = false; ToggleDualPane(); }
         if (AppSettings.Current.ShowPreview) { AppSettings.Current.ShowPreview = false; TogglePreview(); }
         Bench.Run(this, _viewL);
-        if (App.Secondary) ShowForTest(); // --show palette|run|settings : pour les captures d'écran de test
+        if (App.Secondary) ShowForTest(); // --show palette|run|settings: for test screenshots
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -375,7 +400,7 @@ public sealed partial class MainWindow : Window
     [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
     private struct MONITORINFO { public int cbSize, L, T, R, B, wL, wT, wR, wB; public uint flags; }
 
-    /// <summary>Mode test : place la fenêtre sur le premier écran qui n'est pas l'écran principal (jamais sur l'écran principal si un autre existe).</summary>
+    /// <summary>Test mode: puts the window on the first screen that is not the primary one (never on the primary screen if another exists).</summary>
     private void MoveToSecondaryMonitor()
     {
         MONITORINFO? found = null;
@@ -386,7 +411,7 @@ public sealed partial class MainWindow : Window
             return true;
         }, IntPtr.Zero);
         if (found is { } f) SetWindowPos(Handle, IntPtr.Zero, f.L + 80, f.T + 80, 0, 0, 0x0001 | 0x0004 | 0x0010); // NOSIZE | NOZORDER | NOACTIVATE
-        else { Left = -10000; Top = -10000; } // pas de 2e écran : hors écran plutôt que sur l'écran principal
+        else { Left = -10000; Top = -10000; } // no 2nd screen: off-screen rather than on the primary screen
     }
 
     public IntPtr Handle => new WindowInteropHelper(this).Handle;
@@ -395,7 +420,7 @@ public sealed partial class MainWindow : Window
     //  Navigation
     // ============================================================================================
 
-    /// <summary>Va vers un dossier (« dossier|fichier » sélectionne aussi le fichier). Retourne faux si impossible.</summary>
+    /// <summary>Navigates to a folder ("folder|file" also selects the file). Returns false if impossible.</summary>
     public bool Navigate(string spec, bool record = true)
     {
         string? select = null;
@@ -407,7 +432,7 @@ public sealed partial class MainWindow : Window
             if (path.Length == 2 && path[1] == ':') path += "\\";
             if (!Directory.Exists(path))
             {
-                // Comme la barre d'adresse de l'Explorateur : une commande (notepad, shell:startup, https://…) est lancée.
+                // Like the Explorer address bar: a command (notepad, shell:startup, https://…) is launched.
                 var rt = RunCommand.Resolve(spec, _view.Path);
                 if (rt.Kind == RunKind.Folder) return Navigate(rt.Target, record);
                 if (rt.Kind is RunKind.Url or RunKind.Shell or RunKind.Program or RunKind.File && !LooksLikePath(spec))
@@ -415,7 +440,7 @@ public sealed partial class MainWindow : Window
                     RunText(spec);
                     return false;
                 }
-                Toast.Show($"Ce dossier est introuvable : {path}", true);
+                Toast.Show(Tr("This folder cannot be found: {0}", path), true);
                 return false;
             }
         }
@@ -443,6 +468,26 @@ public sealed partial class MainWindow : Window
         string from = _tab.Path;
         var p = _tab.GoBack();
         if (p != null) { LoadTab(_tab, ChildName(p, from)); SaveTabs(); }
+    }
+
+    /// <summary>Right-click on Back / Forward: the list of visited folders, nearest first (like the Windows 10 Explorer dropdown).</summary>
+    private void ShowHistoryMenu(Button anchor, bool back)
+    {
+        var list = back ? _tab.Back : _tab.Forward;
+        if (list.Count == 0) return;
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom };
+        for (int steps = 1; steps <= Math.Min(list.Count, 15); steps++)
+        {
+            string path = list[^steps];
+            int n = steps;
+            menu.Items.Add(Item(PathUtil.DisplayTitle(path), path == FolderReader.ThisPc ? "\uE770" : "\uE8B7", () =>
+            {
+                string from = _tab.Path;
+                var p = _tab.Jump(back, n);
+                if (p != null) { LoadTab(_tab, back ? ChildName(p, from) : null); SaveTabs(); }
+            }));
+        }
+        menu.IsOpen = true;
     }
 
     private void GoForward()
@@ -510,7 +555,7 @@ public sealed partial class MainWindow : Window
     }
 
     // ============================================================================================
-    //  Barre d'état
+    //  Status bar
     // ============================================================================================
 
     private void UpdateStatus()
@@ -518,16 +563,16 @@ public sealed partial class MainWindow : Window
         var sel = _view.Selected;
         string text;
         if (_view.LastError != null) text = _view.LastError;
-        else if (!_view.ListLoaded) text = "Chargement…";
+        else if (!_view.ListLoaded) text = Tr("Loading…");
         else if (sel.Count == 0)
         {
-            text = Format.Count(_view.ShownCount, "élément", "éléments");
-            if (_view.Filter.Length > 0) text += $" (sur {_view.TotalCount})";
+            text = Format.Count(_view.ShownCount, "item", "items");
+            if (_view.Filter.Length > 0) text += " " + Tr("(of {0})", _view.TotalCount);
         }
         else
         {
-            long size = sel.Where(s => !s.IsDir).Sum(s => s.Size);
-            text = $"{Format.Count(sel.Count, "élément sélectionné", "éléments sélectionnés")}" + (size > 0 ? $"  ·  {Format.Size(size)}" : "");
+            long size = sel.Sum(s => s.IsDir ? Math.Max(0, s.FolderSize) : s.Size);
+            text = Tr("{0} selected of {1}", sel.Count, _view.ShownCount) + (size > 0 ? $"  ·  {Format.Size(size)}" : "");
         }
         _status.Text = text;
         _statusRight.Text = ViewName(AppSettings.Current.View);

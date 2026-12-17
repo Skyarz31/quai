@@ -7,10 +7,10 @@ using Quai.Native;
 
 namespace Quai.Services;
 
-/// <summary>Ouvrir un fichier, « Ouvrir avec », propriétés : via l'API shell de Windows.</summary>
+/// <summary>Open a file, "Open with", properties: through the Windows shell API.</summary>
 public static class FileLauncher
 {
-    /// <summary>Ouvre avec l'application par défaut. Retourne un message d'erreur, ou null.</summary>
+    /// <summary>Opens with the default application. Returns an error message, or null.</summary>
     public static string? Open(string path)
     {
         try
@@ -21,11 +21,11 @@ public static class FileLauncher
             Process.Start(psi)?.Dispose();
             return null;
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // annulé par l'utilisateur (UAC)
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // canceled by the user (UAC)
         catch (Exception ex) { return ex.Message; }
     }
 
-    /// <summary>Boîte « Ouvrir avec… » de Windows.</summary>
+    /// <summary>The Windows "Open with…" dialog.</summary>
     public static void OpenWith(string path) => Verb(path, "openas", false);
 
     public static void Properties(string path) => Verb(path, "properties", true);

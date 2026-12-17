@@ -10,16 +10,37 @@ using Quai.Core;
 
 namespace Quai.Services;
 
-/// <summary>Un type de fichier proposé par « Nouveau » (entrées ShellNew de Windows).</summary>
+/// <summary>A file type offered by "New" (Windows ShellNew entries).</summary>
 public sealed record NewEntry(string Label, string Ext, string? TemplateFile, byte[]? Data);
 
-/// <summary>Petites fonctions que l'Explorateur Windows offre en plus : Nouveau (ShellNew), raccourcis, ZIP, terminal, nouvelle fenêtre.</summary>
+/// <summary>Small features Windows Explorer offers on top: New (ShellNew), shortcuts, ZIP, terminal, new window.</summary>
 public static class ShellExtras
 {
+    /// <summary>Full path of a program found on PATH (e.g. "code" → code.cmd), or null.</summary>
+    public static string? FindOnPath(string program)
+    {
+        foreach (var dir in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries))
+            foreach (var ext in new[] { ".exe", ".cmd", ".bat" })
+            {
+                try { string p = System.IO.Path.Combine(dir.Trim('"'), program + ext); if (System.IO.File.Exists(p)) return p; } catch { }
+            }
+        return null;
+    }
+
+    /// <summary>NTFS junction (directory link) through <c>mklink /J</c>; needs no special privilege.</summary>
+    public static void CreateJunction(string link, string target)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        string err = p.StandardError.ReadToEnd();
+        p.WaitForExit();
+        if (p.ExitCode != 0) throw new System.IO.IOException(err.Trim().Length > 0 ? err.Trim() : "mklink failed");
+    }
+
     // ---------- Nouveau ▸ ----------
     private static List<NewEntry>? _entries;
 
-    /// <summary>Types de fichiers enregistrés dans Windows (Word, Excel, BMP…), sauf ceux que Quai gère déjà (.txt, .lnk).</summary>
+    /// <summary>File types registered in Windows (Word, Excel, BMP…), except those Quai already handles (.txt, .lnk).</summary>
     public static List<NewEntry> NewEntries()
     {
         if (_entries != null) return _entries;
@@ -65,13 +86,13 @@ public static class ShellExtras
         return _entries = res.OrderBy(e => e.Label, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
-    /// <summary>Crée un fichier vide ou modèle ; retourne le nom créé ou null en cas d'erreur (message dans err).</summary>
+    /// <summary>Creates an empty or template file; returns the created name or null on error (message in err).</summary>
     public static string? CreateNew(string dir, NewEntry e, out string? err)
     {
         err = null;
         try
         {
-            string name = PathUtil.UniqueName(dir, "Nouveau " + e.Label + e.Ext, false);
+            string name = PathUtil.UniqueName(dir, Tr("New {0}", e.Label) + e.Ext, false);
             string full = Path.Combine(dir, name);
             if (e.TemplateFile != null) File.Copy(e.TemplateFile, PathUtil.ToLong(full), false);
             else File.WriteAllBytes(PathUtil.ToLong(full), e.Data ?? Array.Empty<byte>());
@@ -87,7 +108,7 @@ public static class ShellExtras
         try
         {
             var t = Type.GetTypeFromProgID("WScript.Shell");
-            if (t == null) { err = "WScript.Shell indisponible."; return null; }
+            if (t == null) { err = Tr("WScript.Shell is unavailable."); return null; }
             dynamic sh = Activator.CreateInstance(t)!;
             dynamic lnk = sh.CreateShortcut(linkPath);
             lnk.TargetPath = target;
@@ -100,7 +121,7 @@ public static class ShellExtras
     }
 
     // ---------- ZIP ----------
-    /// <summary>Compresse les éléments dans un .zip du dossier de destination (jamais d'écrasement). Retourne le chemin du zip.</summary>
+    /// <summary>Compresses the items into a .zip in the destination folder (never overwrites). Returns the zip path.</summary>
     public static Task<string> ZipAsync(IReadOnlyList<string> paths, string destDir)
     {
         return Task.Run(() =>
@@ -143,7 +164,7 @@ public static class ShellExtras
         }
     }
 
-    /// <summary>Extrait un .zip dans un nouveau dossier voisin portant son nom. Retourne le dossier créé.</summary>
+    /// <summary>Extracts a .zip into a new neighboring folder named after it. Returns the created folder.</summary>
     public static Task<string> UnzipAsync(string zip)
     {
         return Task.Run(() =>
@@ -156,7 +177,7 @@ public static class ShellExtras
         });
     }
 
-    // ---------- Terminal et nouvelle fenêtre ----------
+    // ---------- Terminal and new window ----------
     public static void OpenTerminal(string dir)
     {
         if (string.IsNullOrEmpty(dir) || dir == FolderReader.ThisPc || !Directory.Exists(dir)) return;

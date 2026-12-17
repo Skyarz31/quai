@@ -10,9 +10,9 @@ using Quai.Native;
 namespace Quai.Views;
 
 /// <summary>
-/// Mode de mesure en ligne de commande (docs/PERF.md) :
-///   Quai.exe --bench &lt;dossier&gt; [--out fichier]   ouvre le dossier, écrit les temps, la mémoire, puis quitte.
-///   Quai.exe --shellmenu &lt;chemin&gt; [--out fichier]  liste les entrées du menu contextuel natif, puis quitte.
+/// Command-line measurement mode (docs/PERF.md):
+///   Quai.exe --bench &lt;folder&gt; [--out file]   opens the folder, writes the timings and memory, then exits.
+///   Quai.exe --shellmenu &lt;path&gt; [--out file]  lists the native context menu entries, then exits.
 /// </summary>
 internal static class MemoryInfo
 {
@@ -26,7 +26,7 @@ internal static class MemoryInfo
     [System.Runtime.InteropServices.DllImport("psapi.dll")]
     private static extern bool GetProcessMemoryInfo(IntPtr h, out PMC2 c, uint cb);
 
-    /// <summary>Working set privé (ce que le Gestionnaire des tâches affiche comme « Mémoire »).</summary>
+    /// <summary>Private working set (what Task Manager shows as "Memory").</summary>
     public static double PrivateWorkingSetMb()
     {
         var c = new PMC2 { cb = (uint)System.Runtime.InteropServices.Marshal.SizeOf<PMC2>() };

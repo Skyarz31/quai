@@ -9,16 +9,16 @@ namespace Quai.Services;
 
 public enum RunKind { None, Folder, File, Url, Shell, Program }
 
-/// <summary>Ce que Quai va faire d'une ligne tapée dans « Exécuter » (équivalent de Win+R).</summary>
+/// <summary>What Quai will do with a line typed into "Run" (the equivalent of Win+R).</summary>
 public sealed record RunTarget(RunKind Kind, string Target, string Args = "");
 
 public static class RunCommand
 {
     private static readonly Regex UrlRx = new(@"^[a-z][a-z0-9+.\-]+://", RegexOptions.IgnoreCase | RegexOptions.Compiled);
-    // « ms-settings:display », « shell:startup », « mailto:x@y » : un schéma d'au moins 2 lettres suivi de « : » (pas « C: »)
+    // "ms-settings:display", "shell:startup", "mailto:x@y": a scheme of at least 2 letters followed by ":" (not "C:")
     private static readonly Regex SchemeRx = new(@"^[a-z][a-z0-9+.\-]{1,}:(?!\\|/)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-    /// <summary>Analyse la saisie. Ne lance rien ; ne touche pas au système (sauf lecture du disque pour savoir si le chemin existe).</summary>
+    /// <summary>Parses the input. Launches nothing; does not touch the system (except reading the disk to know whether the path exists).</summary>
     public static RunTarget Resolve(string input, string cwd)
     {
         string text = (input ?? "").Trim();
@@ -36,7 +36,7 @@ public static class RunCommand
         string whole = text.Trim('"');
         if (TryExisting(whole, cwd, out var kind, out var full)) return new(kind, full);
 
-        // programme + arguments : "C:\x y\a.exe" -v   ou   cmd /k dir
+        // program + arguments: "C:\x y\a.exe" -v   or   cmd /k dir
         string program, args = "";
         if (text.StartsWith('"'))
         {
@@ -71,9 +71,9 @@ public static class RunCommand
     }
 
     /// <summary>
-    /// Lance la cible avec le Shell de Windows (donc PATH, « App Paths », associations de fichiers, schémas ms-settings:, shell:…).
-    /// Les dossiers ne sont pas lancés ici : l'appelant les ouvre dans Quai. Retourne un message d'erreur ou null.
-    /// L'élévation (admin) n'a lieu que si <paramref name="admin"/> est vrai, c'est-à-dire sur demande explicite de l'utilisateur ; Windows affiche alors son invite UAC.
+    /// Launches the target with the Windows Shell (so PATH, "App Paths", file associations, ms-settings: and shell: schemes…).
+    /// Folders are not launched here: the caller opens them in Quai. Returns an error message or null.
+    /// Elevation (admin) only happens if <paramref name="admin"/> is true, that is on the user's explicit request; Windows then shows its UAC prompt.
     /// </summary>
     public static string? Start(RunTarget t, string cwd, bool admin)
     {
@@ -91,15 +91,15 @@ public static class RunCommand
             Process.Start(psi)?.Dispose();
             return null;
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // UAC refusé par l'utilisateur
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // UAC declined by the user
         catch (Win32Exception ex) when (ex.NativeErrorCode is 2 or 3 or 193)
         {
-            return $"Windows ne trouve pas « {t.Target} ». Vérifiez le nom et réessayez.";
+            return Tr("Windows cannot find “{0}”. Check the name and try again.", t.Target);
         }
         catch (Exception ex) { return ex.Message; }
     }
 
-    /// <summary>Ajoute en tête de l'historique (sans doublon, 25 max).</summary>
+    /// <summary>Adds to the top of the history (no duplicates, 25 max).</summary>
     public static void Remember(string input)
     {
         var h = AppSettings.Current.RunHistory;

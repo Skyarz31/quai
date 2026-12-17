@@ -13,18 +13,25 @@ public sealed class ColumnDef
     public bool Visible { get; set; } = true;
     public bool RightAlign { get; init; }
     public double MinWidth { get; init; } = 60;
+    public bool Sortable { get; init; } = true;
+    /// <summary>Hidden until the user turns it on from the header's right-click menu.</summary>
 }
 
-/// <summary>Colonnes de la vue Détails : partagées par l'en-tête et toutes les lignes.</summary>
+/// <summary>Columns of the Details view: shared by the header and every row.</summary>
 public static class ColumnModel
 {
     public static readonly List<ColumnDef> All = new()
     {
-        new ColumnDef { Id = "name", Title = "Nom", Width = 0, MinWidth = 220 },
-        new ColumnDef { Id = "date", Title = "Modifié le", Width = 150 },
-        new ColumnDef { Id = "type", Title = "Type", Width = 150 },
-        new ColumnDef { Id = "size", Title = "Taille", Width = 150, RightAlign = true },
+        new ColumnDef { Id = "name", Title = Tr("Name"), Width = 0, MinWidth = 220 },
+        new ColumnDef { Id = "date", Title = Tr("Date modified"), Width = 150 },
+        new ColumnDef { Id = "created", Title = Tr("Date created"), Width = 150, Visible = false },
+        new ColumnDef { Id = "type", Title = Tr("Type"), Width = 150 },
+        new ColumnDef { Id = "size", Title = Tr("Size"), Width = 150, RightAlign = true },
+        new ColumnDef { Id = "dims", Title = Tr("Dimensions"), Width = 110, Visible = false, Sortable = false },
+        new ColumnDef { Id = "attrs", Title = Tr("Attributes"), Width = 90, Visible = false, Sortable = false },
     };
+
+    public static int Count => All.Count;
 
     public static event Action? Changed;
 

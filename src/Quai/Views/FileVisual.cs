@@ -10,8 +10,8 @@ using Quai.Services;
 namespace Quai.Views;
 
 /// <summary>
-/// Base des trois présentations d'un élément (ligne Détails, cellule Liste, tuile Icônes). Reçoit son élément par le DataContext
-/// (ListBox virtualisée, conteneurs recyclés) et écrit directement dans ses contrôles : pas de liaisons coûteuses.
+/// Base of the three presentations of an item (Details row, List cell, Icons tile). Receives its item through the DataContext
+/// (virtualized ListBox, recycled containers) and writes straight into its controls: no costly bindings.
 /// </summary>
 public abstract class FileVisual : Grid, IRenameTarget
 {
@@ -96,7 +96,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         Icon.Source = img;
     }
 
-    /// <summary>Remplit les contrôles à partir de l'élément courant.</summary>
+    /// <summary>Fills the controls from the current item.</summary>
     protected virtual void Refresh()
     {
         var it = Item!;
@@ -107,7 +107,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         if (it.Icon == null || (WantThumb && it.Thumb == null)) IconCache.Request(it, IconRequestSize, WantThumb);
     }
 
-    // ----- Renommage en place -----
+    // ----- In-place rename -----
     public void BeginRename(Action<string> commit, Action cancel)
     {
         if (Item == null) { cancel(); return; }

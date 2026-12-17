@@ -8,17 +8,17 @@ using System.Threading.Tasks;
 
 namespace Quai.Core;
 
-/// <summary>Énumération d'un dossier hors du thread d'interface, par lots, annulable.</summary>
+/// <summary>Enumerates a folder off the UI thread, in batches, cancellable.</summary>
 public static class FolderReader
 {
     public const string ThisPc = "::thispc";
 
-    /// <summary>Taille du premier lot publié si la lecture traîne.</summary>
+    /// <summary>Size of the first batch published if reading drags on.</summary>
     public const int FirstBatch = 400;
 
     /// <summary>
-    /// Lit le dossier. Si la lecture dépasse ~35 ms, un premier lot (non trié) est publié aussitôt avec <c>final = false</c>,
-    /// puis la liste complète, triée, avec <c>final = true</c>. Lève les exceptions d'accès au dossier.
+    /// Reads the folder. If reading takes more than ~35 ms, a first (unsorted) batch is published right away with <c>final = false</c>,
+    /// then the complete sorted list with <c>final = true</c>. Throws the folder access exceptions.
     /// </summary>
     public static Task ReadAsync(string path, bool showHidden, string sortColumn, bool descending,
         CancellationToken ct, Action<IReadOnlyList<FileItem>, bool> post)
@@ -51,6 +51,7 @@ public static class FolderReader
             };
             item.Size = e.IsDirectory ? -1 : e.Length;
             item.Modified = e.LastWriteTimeUtc.LocalDateTime;
+            item.Created = e.CreationTimeUtc.LocalDateTime;
             return item;
         }, options)
         {
@@ -82,11 +83,11 @@ public static class FolderReader
             string label = root.TrimEnd('\\');
             string type = d.DriveType switch
             {
-                DriveType.Fixed => "Disque local",
-                DriveType.Removable => "Disque amovible",
-                DriveType.Network => "Lecteur réseau",
-                DriveType.CDRom => "Lecteur de disque",
-                _ => "Lecteur",
+                DriveType.Fixed => Tr("Local disk"),
+                DriveType.Removable => Tr("Removable disk"),
+                DriveType.Network => Tr("Network drive"),
+                DriveType.CDRom => Tr("Disc drive"),
+                _ => Tr("Drive"),
             };
             long total = -1, free = -1;
             try

@@ -8,13 +8,13 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-/// <summary>En-tête de colonnes de la vue Détails : tri au clic, redimensionnement par glisser, colonnes affichables au clic droit.</summary>
+/// <summary>Column header of the Details view: sort on click, resize by dragging, columns shown from the right-click menu.</summary>
 public sealed class FileHeader : Border
 {
     private readonly Grid _grid = new();
-    private readonly ColumnDefinition[] _cols = new ColumnDefinition[4];
-    private readonly TextBlock[] _titles = new TextBlock[4];
-    private readonly FrameworkElement[] _cells = new FrameworkElement[4];
+    private readonly ColumnDefinition[] _cols = new ColumnDefinition[ColumnModel.Count];
+    private readonly TextBlock[] _titles = new TextBlock[ColumnModel.Count];
+    private readonly FrameworkElement[] _cells = new FrameworkElement[ColumnModel.Count];
     public event Action<string>? SortRequested;
 
     public FileHeader()
@@ -24,7 +24,7 @@ public sealed class FileHeader : Border
         BorderThickness = new Thickness(0, 0, 0, 1);
         Height = 32;
         Child = _grid;
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < ColumnModel.Count; i++)
         {
             _cols[i] = new ColumnDefinition();
             _grid.ColumnDefinitions.Add(_cols[i]);
@@ -56,7 +56,8 @@ public sealed class FileHeader : Border
                 cell.Children.Add(thumb);
             }
             string id = def.Id;
-            cell.MouseLeftButtonUp += (_, _) => SortRequested?.Invoke(id);
+            if (def.Sortable) cell.MouseLeftButtonUp += (_, _) => SortRequested?.Invoke(id);
+            else cell.Cursor = Cursors.Arrow;
             Grid.SetColumn(cell, i);
             _cells[i] = cell;
             _grid.Children.Add(cell);
@@ -78,15 +79,30 @@ public sealed class FileHeader : Border
             item.Click += (_, _) => { cc.Visible = item.IsChecked; ColumnModel.Commit(); };
             m.Items.Add(item);
         }
+        m.Items.Add(new Separator());
+        var group = new MenuItem { Header = Tr("Group by") };
+        foreach (var mode in Grouping.Modes)
+        {
+            string md = mode;
+            var gi = new MenuItem { Header = GroupName(md), IsCheckable = true, IsChecked = AppSettings.Current.GroupBy == md };
+            gi.Click += (_, _) => { AppSettings.Current.GroupBy = md; AppSettings.Notify(); };
+            group.Items.Add(gi);
+        }
+        m.Items.Add(group);
         return m;
     }
+
+    public static string GroupName(string mode) => mode switch
+    {
+        "type" => Tr("Type"), "date" => Tr("Date modified"), "size" => Tr("Size"), _ => Tr("(None)"),
+    };
 
     public void Update()
     {
         var s = AppSettings.Current;
         _cols[0].Width = new GridLength(1, GridUnitType.Star);
         _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
-        for (int i = 0; i < 4; i++)
+        for (int i = 0; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
             if (i > 0) _cols[i].Width = new GridLength(c.Visible ? c.Width : 0);

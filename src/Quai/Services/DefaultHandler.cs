@@ -4,13 +4,13 @@ using Microsoft.Win32;
 namespace Quai.Services;
 
 /// <summary>
-/// Faire de Quai le programme qui ouvre les dossiers (double-clic dans une application, « Ouvrir » sur un dossier, ShellExecute), de façon réversible.
-/// Tout est écrit dans HKCU (aucun droit administrateur) :
+/// Makes Quai the program that opens folders (double-click in an application, "Open" on a folder, ShellExecute), in a reversible way.
+/// Everything is written under HKCU (no administrator rights):
 ///   HKCU\Software\Classes\Directory\shell\Quai\command   = "Quai.exe" "%1"
 ///   HKCU\Software\Classes\Drive\shell\Quai\command       = "Quai.exe" "%1"
-///   HKCU\Software\Classes\Directory\shell  (par défaut)  = Quai          ← la valeur précédente est sauvegardée
-///   HKCU\Software\Quai\DefaultHandlerBackup              ← sauvegarde, supprimée à la désactivation
-/// Quai ne touche jamais à explorer.exe, ni au shell de Windows (barre des tâches, bureau, Win+E : inchangés).
+///   HKCU\Software\Classes\Directory\shell  (default)  = Quai          <- the previous value is backed up
+///   HKCU\Software\Quai\DefaultHandlerBackup              <- backup, removed on disable
+/// Quai never touches explorer.exe or the Windows shell (taskbar, desktop, Win+E: unchanged).
 /// </summary>
 public sealed class DefaultHandler
 {
@@ -41,7 +41,7 @@ public sealed class DefaultHandler
         catch { return false; }
     }
 
-    /// <summary>Chemin de l'exécutable actuellement enregistré (pour le réparer s'il a été déplacé).</summary>
+    /// <summary>Path of the currently registered executable (to repair it if it was moved).</summary>
     public string? RegisteredCommand()
     {
         try { using var cmd = Registry.CurrentUser.OpenSubKey($@"{_classes}\Directory\shell\{Verb}\command"); return cmd?.GetValue(null) as string; }
@@ -56,7 +56,7 @@ public sealed class DefaultHandler
             foreach (var t in Targets)
             {
                 using var shell = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell");
-                // sauvegarde de la valeur par défaut d'origine, une seule fois
+                // back up the original default value, once only
                 if (bk.GetValue(t + ".saved") == null)
                 {
                     object? prev = shell.GetValue(null);
@@ -64,7 +64,7 @@ public sealed class DefaultHandler
                     if (prev is string ps) bk.SetValue(t + ".previous", ps, RegistryValueKind.String);
                 }
                 using (var cmd = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell\{Verb}\command")) cmd.SetValue(null, CommandFor(exe));
-                using (var verb = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell\{Verb}")) verb.SetValue(null, "Ouvrir avec Quai");
+                using (var verb = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell\{Verb}")) verb.SetValue(null, Tr("Open with Quai"));
                 shell.SetValue(null, Verb);
             }
             return true;
@@ -83,7 +83,7 @@ public sealed class DefaultHandler
                 {
                     if (shell != null)
                     {
-                        // on ne restaure la valeur que si elle est toujours la nôtre
+                        // only restore the value if it is still ours
                         if (shell.GetValue(null) as string == Verb)
                         {
                             if (bk?.GetValue(t + ".previous") is string prev) shell.SetValue(null, prev, RegistryValueKind.String);
@@ -92,7 +92,7 @@ public sealed class DefaultHandler
                         shell.DeleteSubKeyTree(Verb, false);
                     }
                 }
-                // si nous avions créé la clé « shell » entière, elle est vide : on la retire
+                // if we created the whole "shell" key, it is empty: remove it
                 using var d = Registry.CurrentUser.OpenSubKey($@"{_classes}\{t}", true);
                 if (d != null)
                 {

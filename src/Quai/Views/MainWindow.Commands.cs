@@ -13,7 +13,7 @@ namespace Quai.Views;
 public sealed partial class MainWindow
 {
     // ============================================================================================
-    //  Clavier et souris
+    //  Keyboard and mouse
     // ============================================================================================
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs e)
@@ -23,12 +23,18 @@ public sealed partial class MainWindow
         bool ctrl = mods.HasFlag(ModifierKeys.Control), alt = mods.HasFlag(ModifierKeys.Alt), shift = mods.HasFlag(ModifierKeys.Shift);
         bool inText = Keyboard.FocusedElement is TextBox;
 
+        if (TryCustomKey(key, mods)) { e.Handled = true; return; }
+
         // --- raccourcis valables partout ---
         if (ctrl && !alt && !shift && key == Key.K) { ShowPalette(); e.Handled = true; return; }
         if (ctrl && shift && !alt && key == Key.R) { ShowRun(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.N) { ShellExtras.NewWindow(_view.Path); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.E) || (ctrl && shift && !alt && key == Key.F)) { ShowSearch(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.B) { ToggleSidebar(); e.Handled = true; return; }
+        if (ctrl && !alt && !shift && key is Key.OemPlus or Key.Add) { FolderView.Zoom(IconCell.Step); e.Handled = true; return; }
+        if (ctrl && !alt && !shift && key is Key.OemMinus or Key.Subtract) { FolderView.Zoom(-IconCell.Step); e.Handled = true; return; }
+        if (ctrl && !alt && !shift && key is Key.D0 or Key.NumPad0) { FolderView.Zoom(0); e.Handled = true; return; }
+        if (HandleSelectionKeys(key, Keyboard.Modifiers)) { e.Handled = true; return; }
         if (key == Key.F4 && !ctrl && !alt) { _crumb.BeginEdit(); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.L) || (alt && !ctrl && key == Key.D)) { _crumb.BeginEdit(); e.Handled = true; return; }
         if (ctrl && key == Key.T) { OpenInNewTab(_tab.Path.Length > 0 ? _tab.Path : Known.Home); e.Handled = true; return; }
@@ -52,7 +58,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        // --- raccourcis de la liste ---
+        // --- list shortcuts ---
         if (ctrl && !shift && key == Key.C) { CopySelection(false); e.Handled = true; }
         else if (ctrl && !shift && key == Key.X) { CopySelection(true); e.Handled = true; }
         else if (ctrl && !shift && key == Key.V) { Paste(); e.Handled = true; }
@@ -76,14 +82,32 @@ public sealed partial class MainWindow
     }
 
     // ============================================================================================
-    //  Opérations de fichiers
+    //  File operations
     // ============================================================================================
+
+    /// <summary>Offers to finish file operations that were interrupted by a crash or a power cut.</summary>
+    private void RecoverInterruptedOperations()
+    {
+        var prev = _queue.Journal.Previous;
+        if (prev.Count == 0 || App.Secondary) return;
+        var names = prev.Select(e => Tr("{0}: {1} item(s) → {2}", Tr(e.Kind), e.Sources.Count, e.DestDir.Length > 0 ? e.DestDir : "…")).ToList();
+        bool resume = Dialogs.Confirm(this, Tr("Interrupted operations"),
+            Tr("Quai was closed while these operations were running. Resume them? Files already copied are skipped."), names, Tr("Resume"), false);
+        _queue.Journal.Reset();
+        if (!resume) return;
+        foreach (var e in prev)
+        {
+            if (!Enum.TryParse<OpKind>(e.Kind, out var kind)) continue;
+            Enqueue(new OperationJob(kind, e.Sources, e.DestDir) { ResumeMode = true });
+        }
+    }
 
     private List<FileItem> Targets() => _view.Selected.Where(i => !i.IsDrive).ToList();
 
     private void Enqueue(OperationJob job)
     {
         job.ResolveConflict = info => Dialogs.AskConflict(this, info);
+        job.Verify = AppSettings.Current.VerifyCopies;
         job.Finished += OnJobFinished;
         _queue.Enqueue(job);
     }
@@ -92,25 +116,25 @@ public sealed partial class MainWindow
     {
         if (job.State == JobState.Done || (job.State == JobState.Failed && job.Kind != OpKind.Recycle))
         {
-            // Tout ce qui est réversible alimente « Annuler » (Ctrl+Z).
+            // Everything reversible feeds "Undo" (Ctrl+Z).
             if (job.Kind == OpKind.Copy && job.CopiedTo.Count > 0)
-                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? $"Copier « {Path.GetFileName(job.CopiedTo[0])} »" : $"Copier {job.CopiedTo.Count} éléments", job.CopiedTo.ToList(), CopyOrigins(job)));
+                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? Tr("Copy “{0}”", Path.GetFileName(job.CopiedTo[0])) : Tr("Copy {0} items", job.CopiedTo.Count), job.CopiedTo.ToList(), CopyOrigins(job)));
             else if (job.Kind == OpKind.Move && job.Moved.Count > 0) { foreach (var (from, to) in job.Moved) LabelStore.Move(from, to); _undo.Push(new MoveUndo(job.Moved.ToList())); }
             else if (job.Kind == OpKind.Recycle) { var gone = job.Sources.Where(s => !PathUtil.Exists(s)).ToList(); if (gone.Count > 0) _undo.Push(new RecycleUndo(gone)); }
         }
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
         {
             var names = job.RecycleFailures.Select(Path.GetFileName).Cast<string>().ToList();
-            bool ok = Dialogs.Confirm(this, "Suppression définitive",
-                "Windows n'a pas pu placer ces éléments dans la corbeille (trop volumineux, disque réseau ou corbeille désactivée). Les supprimer définitivement ? Cette action est irréversible.",
-                names, "Supprimer définitivement", true);
+            bool ok = Dialogs.Confirm(this, Tr("Permanent deletion"),
+                Tr("Windows could not move these items to the Recycle Bin (too large, network drive or Recycle Bin disabled). Delete them permanently? This cannot be undone."),
+                names, Tr("Delete permanently"), true);
             if (ok) Enqueue(new OperationJob(OpKind.Delete, job.RecycleFailures.ToList()));
         }
         else if (job.State == JobState.Failed && job.Errors.Count > 0)
-            Toast.Show($"{job.Title} : {job.Errors[0]}" + (job.Errors.Count > 1 ? $" (+{job.Errors.Count - 1} autre(s))" : ""), true);
+            Toast.Show($"{job.Title}: {job.Errors[0]}" + (job.Errors.Count > 1 ? " " + Tr("(+{0} more)", job.Errors.Count - 1) : ""), true);
     }
 
-    /// <summary>Associe chaque copie à sa source (même nom de fichier) pour pouvoir la refaire.</summary>
+    /// <summary>Associates each copy with its source (same file name) so it can be redone.</summary>
     private static List<(string Source, string Dest)> CopyOrigins(OperationJob job)
     {
         var res = new List<(string, string)>();
@@ -127,8 +151,8 @@ public sealed partial class MainWindow
     {
         var t = Targets();
         if (t.Count == 0) return;
-        if (!ClipboardFiles.Set(t.Select(i => i.FullPath).ToArray(), cut)) Toast.Show("Le presse-papiers est occupé, réessayez.", true);
-        else Toast.Show(cut ? $"{Format.Count(t.Count, "élément coupé", "éléments coupés")}" : $"{Format.Count(t.Count, "élément copié", "éléments copiés")}");
+        if (!ClipboardFiles.Set(t.Select(i => i.FullPath).ToArray(), cut)) Toast.Show(Tr("The clipboard is busy, try again."), true);
+        else Toast.Show(cut ? Tr("{0} cut", Format.Count(t.Count, "item", "items")) : Tr("{0} copied", Format.Count(t.Count, "item", "items")));
     }
 
     public void Paste(string? into = null)
@@ -136,7 +160,7 @@ public sealed partial class MainWindow
         string dest = into ?? _view.Path;
         if (dest == FolderReader.ThisPc || dest.Length == 0) return;
         var files = ClipboardFiles.Get(out bool cut).Where(PathUtil.Exists).ToArray();
-        if (files.Length == 0) { Toast.Show("Rien à coller."); return; }
+        if (files.Length == 0) { Toast.Show(Tr("Nothing to paste.")); return; }
         Enqueue(new OperationJob(cut ? OpKind.Move : OpKind.Copy, files, dest));
         if (cut) { try { Clipboard.Clear(); } catch { } }
     }
@@ -153,10 +177,10 @@ public sealed partial class MainWindow
         var paths = t.Select(i => i.FullPath).ToList();
         if (permanent)
         {
-            bool ok = Dialogs.Confirm(this, "Suppression définitive",
-                t.Count == 1 ? "Supprimer définitivement cet élément ? Il ne pourra pas être récupéré."
-                             : $"Supprimer définitivement ces {t.Count} éléments ? Ils ne pourront pas être récupérés.",
-                t.Select(i => i.Name), "Supprimer définitivement", true);
+            bool ok = Dialogs.Confirm(this, Tr("Permanent deletion"),
+                t.Count == 1 ? Tr("Permanently delete this item? It cannot be recovered.")
+                             : Tr("Permanently delete these {0} items? They cannot be recovered.", t.Count),
+                t.Select(i => i.Name), Tr("Delete permanently"), true);
             if (!ok) return;
             Enqueue(new OperationJob(OpKind.Delete, paths));
         }
@@ -198,9 +222,9 @@ public sealed partial class MainWindow
         string? err = folder ? FileOperations.CreateFolder(dir, out string name) : FileOperations.CreateFile(dir, out name);
         name = folder ? name : name;
         if (err != null) { Toast.Show(err, true); return; }
-        // re-lecture des noms : CreateFolder / CreateFile ont rempli `name`
+        // names re-read: CreateFolder / CreateFile filled in `name`
         string created = folder ? name : name;
-        _undo.Push(new CreateUndo(folder ? $"Nouveau dossier « {created} »" : $"Nouveau fichier « {created} »", new() { Path.Combine(dir, created) }, null, folder));
+        _undo.Push(new CreateUndo(folder ? Tr("New folder “{0}”", created) : Tr("New file “{0}”", created), new() { Path.Combine(dir, created) }, null, folder));
         var it = _view.AddCreated(created, folder);
         if (it != null) _view.BeginRename(it);
     }
@@ -210,7 +234,7 @@ public sealed partial class MainWindow
         var t = Targets();
         string text = t.Count > 0 ? string.Join("\r\n", t.Select(i => "\"" + i.FullPath + "\"")) : "\"" + _view.Path + "\"";
         ClipboardFiles.SetText(text);
-        Toast.Show("Chemin copié.");
+        Toast.Show(Tr("Path copied."));
     }
 
     public void ShowProperties()
@@ -221,23 +245,23 @@ public sealed partial class MainWindow
     }
 
     // ============================================================================================
-    //  Renommage en masse et annuler / rétablir
+    //  Bulk rename and undo / redo
     // ============================================================================================
 
     public void BulkRenameSelection()
     {
         var sel = Targets();
-        if (sel.Count < 2) { Toast.Show("Sélectionnez au moins deux éléments."); return; }
+        if (sel.Count < 2) { Toast.Show(Tr("Select at least two items.")); return; }
         var entries = sel.Select(i => new RenameEntry(i.Dir, i.Name, i.IsDir, i.Modified)).ToList();
         var plan = BulkRenameDialog.Show(this, entries);
         if (plan == null) return;
         var done = BulkRename.Apply(plan, out string? err);
-        if (err != null) Toast.Show("Renommage interrompu : " + err, true);
+        if (err != null) Toast.Show(Tr("Renaming stopped: {0}", err), true);
         if (done.Count > 0)
         {
             foreach (var (from, to) in done) LabelStore.Move(from, to);
             _undo.Push(new RenameUndo(done));
-            Toast.Show(Format.Count(done.Count, "élément renommé", "éléments renommés") + " (Ctrl+Z pour annuler).");
+            Toast.Show(Tr("{0} renamed (Ctrl+Z to undo).", Format.Count(done.Count, "item", "items")));
             _view.Refresh();
         }
     }
@@ -246,7 +270,7 @@ public sealed partial class MainWindow
     {
         string? err = _undo.Undo(out string? done);
         if (err != null) { Toast.Show(err, true); return; }
-        Toast.Show("Annulé : " + done);
+        Toast.Show(Tr("Undone: {0}", done));
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 
@@ -254,7 +278,7 @@ public sealed partial class MainWindow
     {
         string? err = _undo.Redo(out string? done);
         if (err != null) { Toast.Show(err, true); return; }
-        Toast.Show("Rétabli : " + done);
+        Toast.Show(Tr("Redone: {0}", done));
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 }

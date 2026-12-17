@@ -8,7 +8,7 @@ using Quai.Core;
 
 namespace Quai.Services;
 
-/// <summary>Taille d'un dossier (somme récursive, liens symboliques non suivis). Calcul en arrière-plan, annulable, mis en cache quelques minutes.</summary>
+/// <summary>Size of a folder (recursive sum, symbolic links not followed). Computed in the background, cancellable, cached for a few minutes.</summary>
 public static class FolderSizes
 {
     private static readonly ConcurrentDictionary<string, (long Size, DateTime At)> Cache = new(StringComparer.OrdinalIgnoreCase);

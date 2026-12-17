@@ -8,17 +8,17 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>« Exécuter » : l'équivalent de Win+R, dans Quai (Ctrl+Maj+R). Programmes, dossiers, documents, adresses Internet, commandes shell:.</summary>
+/// <summary>"Run": the equivalent of Win+R, inside Quai (Ctrl+Shift+R). Programs, folders, documents, Internet addresses, shell: commands.</summary>
 public static class RunDialog
 {
-    /// <summary>Retourne (saisie, administrateur) ou null si annulé.</summary>
+    /// <summary>Returns (input, administrator) or null if canceled.</summary>
     public static (string Text, bool Admin)? Show(Window owner, string initial = "")
     {
-        var w = Dialogs.Create(owner, "Exécuter", 520);
+        var w = Dialogs.Create(owner, Tr("Run"), 520);
         var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
         stack.Children.Add(new TextBlock
         {
-            Text = "Tapez le nom d'un programme, d'un dossier, d'un document ou d'une ressource Internet, et Quai l'ouvrira pour vous.",
+            Text = Tr("Type the name of a program, folder, document or Internet resource, and Quai will open it for you."),
             TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12),
         });
         var box = new TextBox { Text = initial };
@@ -28,26 +28,26 @@ public static class RunDialog
         foreach (var h in AppSettings.Current.RunHistory) history.Items.Add(h);
         if (history.Items.Count > 0)
         {
-            var lbl = Dialogs.Muted("Récents", 12); lbl.Margin = new Thickness(2, 12, 0, 0);
+            var lbl = Dialogs.Muted(Tr("Recent"), 12); lbl.Margin = new Thickness(2, 12, 0, 0);
             stack.Children.Add(lbl);
             stack.Children.Add(history);
         }
-        var admin = new CheckBox { Content = "Exécuter avec les privilèges d'administrateur (Ctrl+Maj+Entrée)", Margin = new Thickness(0, 14, 0, 0) };
+        var admin = new CheckBox { Content = Tr("Run with administrator privileges (Ctrl+Shift+Enter)"), Margin = new Thickness(0, 14, 0, 0) };
         stack.Children.Add(admin);
-        stack.Children.Add(Dialogs.Muted("Exemples : notepad · cmd · %APPDATA% · shell:startup · ms-settings:display · https://… · C:\\dossier", 12));
+        stack.Children.Add(Dialogs.Muted(Tr("Examples: notepad · cmd · %APPDATA% · shell:startup · ms-settings:display · https://… · C:\\folder"), 12));
         ((TextBlock)stack.Children[^1]).Margin = new Thickness(0, 8, 0, 0);
 
         (string, bool)? result = null;
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-        var browse = Dialogs.MakeButton("Parcourir…", (Style)Application.Current.Resources["QuaiButton"]);
-        var cancel = Dialogs.MakeButton("Annuler", (Style)Application.Current.Resources["QuaiButton"], false, true);
+        var browse = Dialogs.MakeButton(Tr("Browse…"), (Style)Application.Current.Resources["QuaiButton"]);
+        var cancel = Dialogs.MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["QuaiButton"], false, true);
         var ok = Dialogs.MakeButton("OK", (Style)Application.Current.Resources["AccentButton"], true);
         void Accept() { if (box.Text.Trim().Length == 0) return; result = (box.Text.Trim(), admin.IsChecked == true); w.Close(); }
         ok.Click += (_, _) => Accept();
         cancel.Click += (_, _) => w.Close();
         browse.Click += (_, _) =>
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = "Parcourir", CheckFileExists = true };
+            var d = new Microsoft.Win32.OpenFileDialog { Title = Tr("Browse"), CheckFileExists = true };
             if (d.ShowDialog(w) == true) { box.Text = "\"" + d.FileName + "\""; box.CaretIndex = box.Text.Length; }
         };
         box.PreviewKeyDown += (_, e) =>

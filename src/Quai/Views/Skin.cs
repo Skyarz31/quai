@@ -6,7 +6,7 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-/// <summary>Les couleurs d'une ambiance (valeurs exactes de Terminus : voir docs/DESIGN.md).</summary>
+/// <summary>The colors of a theme (exact values from Terminus: see docs/DESIGN.md).</summary>
 public sealed record Palette(
     string Name, bool Dark,
     Color Bg, Color Panel, Color Raised, Color Hover, Color Line, Color LineStrong,
@@ -51,7 +51,7 @@ public static class Skin
         return b;
     }
 
-    /// <summary>Vrai si Windows est en thème sombre pour les applications.</summary>
+    /// <summary>True if Windows is in dark theme for applications.</summary>
     public static bool SystemIsDark()
     {
         try
@@ -62,7 +62,7 @@ public static class Skin
         catch { return true; }
     }
 
-    /// <summary>Animations autorisées ? Faux si Windows demande de les réduire. Toujours ≤ 150 ms.</summary>
+    /// <summary>Animations allowed? False if Windows asks to reduce them. Always ≤ 150 ms.</summary>
     public static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
 
     public static void ApplyFromSettings()
@@ -71,10 +71,10 @@ public static class Skin
     }
 
     /// <summary>
-    /// Les 4 thèmes :
-    ///   vice   = Vice City, l'identité de Terminus (nuit violette/rose) ;
-    ///   system = suit Windows (Sombre ou Clair neutres) ;
-    ///   light  = Clair neutre ; dark = Sombre neutre (gris/noir, sans aucune teinte Vice City).
+    /// The 4 themes:
+    ///   vice   = Vice City, the Terminus identity (purple/pink night);
+    ///   system = follows Windows (neutral Dark or Light);
+    ///   light  = neutral Light; dark = neutral Dark (gray/black, no Vice City tint).
     /// </summary>
     public static Palette PaletteFor(string theme) => theme switch
     {

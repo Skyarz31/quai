@@ -1,17 +1,17 @@
 <#
 .SYNOPSIS
-  Installe ou désinstalle Quai pour l'utilisateur courant (aucun droit administrateur).
+  Installs or uninstalls Quai for the current user (no administrator rights).
 
 .DESCRIPTION
-  Installer :    .\Install-Quai.ps1                 (Quai.exe doit être à côté du script, ou -Source <chemin>)
-  Désinstaller : .\Install-Quai.ps1 -Uninstall
+  Install:    .\Install-Quai.ps1                 (Quai.exe must sit next to the script, or use -Source <path>)
+  Uninstall:  .\Install-Quai.ps1 -Uninstall
 
-  Ce que fait l'installation (et rien d'autre) :
-    1. copie Quai.exe dans  %LOCALAPPDATA%\Programs\Quai\
-    2. crée un raccourci « Quai » dans le menu Démarrer de l'utilisateur
-    3. ajoute une entrée dans Paramètres > Applications  (HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Quai)
-  La désinstallation exécute d'abord « Quai.exe --cleanup » (retire le lancement au démarrage et l'association des dossiers si vous les aviez activés),
-  puis supprime ces trois éléments. Les réglages (%APPDATA%\Quai) sont conservés sauf avec -RemoveSettings.
+  What the installation does (and nothing else):
+    1. copies Quai.exe to  %LOCALAPPDATA%\Programs\Quai\
+    2. creates a "Quai" shortcut in the user's Start menu
+    3. adds an entry in Settings > Apps  (HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Quai)
+  Uninstalling first runs "Quai.exe --cleanup" (removes the startup launch and the folder association if you had enabled them),
+  then removes those three items. Settings (%APPDATA%\Quai) are kept unless -RemoveSettings is given.
 #>
 param(
     [string]$Source = (Join-Path $PSScriptRoot 'Quai.exe'),
@@ -32,18 +32,18 @@ if ($Uninstall) {
     Start-Sleep -Milliseconds 500
     Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
     if ($RemoveSettings) { Remove-Item (Join-Path $env:APPDATA 'Quai') -Recurse -Force -ErrorAction SilentlyContinue }
-    Write-Host 'Quai est désinstallé.'
+    Write-Host 'Quai has been uninstalled.'
     return
 }
 
-if (-not (Test-Path $Source)) { throw "Quai.exe introuvable : $Source" }
+if (-not (Test-Path $Source)) { throw "Quai.exe not found: $Source" }
 Get-Process Quai -ErrorAction SilentlyContinue | Stop-Process -Force
 New-Item -ItemType Directory -Force $dir | Out-Null
 Copy-Item $Source $exe -Force
 Copy-Item $PSCommandPath (Join-Path $dir 'Install-Quai.ps1') -Force
 
 $sh = New-Object -ComObject WScript.Shell
-$s = $sh.CreateShortcut($lnk); $s.TargetPath = $exe; $s.WorkingDirectory = $dir; $s.Description = 'Quai, explorateur de fichiers'; $s.Save()
+$s = $sh.CreateShortcut($lnk); $s.TargetPath = $exe; $s.WorkingDirectory = $dir; $s.Description = 'Quai, a fast file explorer'; $s.Save()
 
 $ver = (Get-Item $exe).VersionInfo.ProductVersion
 New-Item -Path $key -Force | Out-Null
@@ -55,4 +55,4 @@ Set-ItemProperty $key DisplayIcon $exe
 Set-ItemProperty $key UninstallString "powershell.exe -NoProfile -ExecutionPolicy Bypass -File `"$dir\Install-Quai.ps1`" -Uninstall"
 Set-ItemProperty $key NoModify 1
 Set-ItemProperty $key NoRepair 1
-Write-Host "Quai $ver installé dans $dir (menu Démarrer : Quai)."
+Write-Host "Quai $ver installed in $dir (Start menu: Quai)."

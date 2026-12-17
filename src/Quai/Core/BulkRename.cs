@@ -14,7 +14,7 @@ public sealed class BulkRenameOptions
     public string Replace { get; set; } = "";
     public bool UseRegex { get; set; }
     public bool CaseSensitive { get; set; }
-    /// <summary>Modèle optionnel : {name} nom d'origine, {n} compteur (ou {n:3} sur 3 chiffres), {date} date de modification, {parent} dossier.</summary>
+    /// <summary>Optional pattern: {name} original name, {n} counter (or {n:3} on 3 digits), {date} modification date, {parent} folder.</summary>
     public string Mask { get; set; } = "";
     public string Prefix { get; set; } = "";
     public string Suffix { get; set; } = "";
@@ -28,7 +28,7 @@ public sealed class BulkRenameOptions
 public sealed record RenameEntry(string Dir, string OldName, bool IsDir, DateTime Modified);
 public sealed record RenamePlan(RenameEntry Entry, string NewName, string? Problem);
 
-/// <summary>Calcul pur (sans toucher au disque, sauf pour détecter les collisions) du renommage en masse.</summary>
+/// <summary>Pure computation of the bulk rename (does not touch the disk, except to detect collisions).</summary>
 public static class BulkRename
 {
     private static readonly Regex Token = new(@"\{(name|n|date|parent|ext)(?::(\d+))?\}", RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -40,7 +40,7 @@ public static class BulkRename
         if (o.Find.Length > 0)
         {
             try { rx = new Regex(o.UseRegex ? o.Find : Regex.Escape(o.Find), o.CaseSensitive ? RegexOptions.None : RegexOptions.IgnoreCase); }
-            catch (ArgumentException ex) { rxError = "Expression régulière invalide : " + ex.Message; }
+            catch (ArgumentException ex) { rxError = Tr("Invalid regular expression: {0}", ex.Message); }
         }
         var result = new List<RenamePlan>();
         int counter = o.Start;
@@ -48,7 +48,7 @@ public static class BulkRename
         {
             string stem = e.IsDir ? e.OldName : Path.GetFileNameWithoutExtension(e.OldName);
             string ext = e.IsDir ? "" : Path.GetExtension(e.OldName);
-            if (e.OldName.StartsWith('.') && ext == e.OldName) { stem = e.OldName; ext = ""; } // « .gitignore » : pas d'extension
+            if (e.OldName.StartsWith('.') && ext == e.OldName) { stem = e.OldName; ext = ""; } // ".gitignore": no extension
 
             if (rx != null)
             {
@@ -81,7 +81,7 @@ public static class BulkRename
             result.Add(new RenamePlan(e, name, problem));
         }
 
-        // collisions : entre elles (sans tenir compte de la casse) et avec les éléments existants qui ne sont pas renommés
+        // collisions: among themselves (case-insensitive) and with existing items that are not being renamed
         var moving = new HashSet<string>(items.Select(i => Path.Combine(i.Dir, i.OldName)), StringComparer.OrdinalIgnoreCase);
         var groups = result.Where(p => p.Problem == null && p.NewName != p.Entry.OldName)
                            .GroupBy(p => Path.Combine(p.Entry.Dir, p.NewName), StringComparer.OrdinalIgnoreCase);
@@ -91,8 +91,8 @@ public static class BulkRename
             var p = result[i];
             if (p.Problem != null || p.NewName == p.Entry.OldName) continue;
             string full = Path.Combine(p.Entry.Dir, p.NewName);
-            if (dupes.Contains(p)) result[i] = p with { Problem = "Deux éléments auraient le même nom" };
-            else if (checkDisk && !moving.Contains(full) && PathUtil.Exists(full)) result[i] = p with { Problem = "Un élément porte déjà ce nom" };
+            if (dupes.Contains(p)) result[i] = p with { Problem = Tr("Two items would get the same name") };
+            else if (checkDisk && !moving.Contains(full) && PathUtil.Exists(full)) result[i] = p with { Problem = Tr("An item already has this name") };
         }
         return result;
     }
@@ -107,8 +107,8 @@ public static class BulkRename
     };
 
     /// <summary>
-    /// Applique le plan en deux temps (nom temporaire puis nom final) pour que les permutations et chaînes (a→b, b→c) ne se marchent pas dessus.
-    /// En cas d'échec en cours de route, tout ce qui a été fait est annulé. Retourne les paires (ancien chemin, nouveau chemin) réussies.
+    /// Applies the plan in two steps (temporary name, then final name) so that swaps and chains (a→b, b→c) do not trip over each other.
+    /// If anything fails along the way, everything done so far is undone. Returns the (old path, new path) pairs that succeeded.
     /// </summary>
     public static List<(string From, string To)> Apply(IEnumerable<RenamePlan> plan, out string? error)
     {

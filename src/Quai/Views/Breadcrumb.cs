@@ -15,7 +15,7 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Panneau qui garde toujours visible la fin du chemin : si tout ne tient pas, le début est rogné à gauche.</summary>
+/// <summary>Panel that always keeps the end of the path visible: if everything does not fit, the beginning is clipped on the left.</summary>
 public sealed class TailPanel : Panel
 {
     protected override Size MeasureOverride(Size availableSize)
@@ -42,7 +42,7 @@ public sealed class TailPanel : Panel
     }
 }
 
-/// <summary>Fil d'Ariane cliquable ; un clic dans l'espace libre (ou Ctrl+L / Alt+D) permet de taper un chemin, avec autocomplétion.</summary>
+/// <summary>Clickable breadcrumb; a click in the free space (or Ctrl+L / Alt+D) lets you type a path, with autocompletion.</summary>
 public sealed class Breadcrumb : Border
 {
     private readonly TailPanel _segments = new() { ClipToBounds = true };
@@ -185,7 +185,7 @@ public sealed class Breadcrumb : Border
         if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
         else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
-        if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = "(aucun sous-dossier)", IsEnabled = false });
+        if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = Tr("(no subfolders)"), IsEnabled = false });
         foreach (var d in dirs)
         {
             string label = full == FolderReader.ThisPc ? d.TrimEnd('\\') : System.IO.Path.GetFileName(d);
@@ -210,7 +210,7 @@ public sealed class Breadcrumb : Border
     }
 
     // ----------------------------------------------------------------------------------------------
-    //  Saisie d'un chemin
+    //  Typing a path
     // ----------------------------------------------------------------------------------------------
 
     public void BeginEdit()
@@ -294,7 +294,7 @@ public sealed class Breadcrumb : Border
             if (dir != null) PathSubmitted?.Invoke(dir + "|" + System.IO.Path.GetFileName(text));
             return;
         }
-        // chemin introuvable : le champ devient rouge un instant, sans rien perdre de ce qui a été tapé
+        // path not found: the field briefly turns red, without losing anything that was typed
         _edit.SetResourceReference(Control.ForegroundProperty, "TDangerBrush");
         SetResourceReference(BorderBrushProperty, "TDangerBrush");
         var t = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };

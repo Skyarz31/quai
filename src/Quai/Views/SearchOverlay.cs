@@ -15,8 +15,8 @@ using Quai.Services;
 namespace Quai.Views;
 
 /// <summary>
-/// Recherche dans les sous-dossiers (Ctrl+E). L'index des noms est construit en arrière-plan pendant la saisie ;
-/// les résultats se mettent à jour en direct. « Ce lecteur » cherche sur tout le disque.
+/// Search in subfolders (Ctrl+E). The name index is built in the background while typing;
+/// results update live. "This drive" searches the whole disk.
 /// </summary>
 public sealed class SearchOverlay : Grid
 {
@@ -87,7 +87,7 @@ public sealed class SearchOverlay : Grid
         if (Visibility != Visibility.Visible) return;
         Visibility = Visibility.Collapsed;
         _searchCts?.Cancel();
-        _release.Start();     // l'index reste 2 minutes (rouvrir la recherche est alors instantané), puis la mémoire est rendue
+        _release.Start();     // the index stays for 2 minutes (reopening the search is then instant), then the memory is given back
         _closed();
     }
 
@@ -111,8 +111,8 @@ public sealed class SearchOverlay : Grid
     private void StartIndex()
     {
         string root = RootForScope();
-        _scope.Content = _wholeDrive ? "Ce lecteur" : "Ce dossier";
-        _scope.ToolTip = "Cliquez pour chercher " + (_wholeDrive ? "dans le dossier actuel" : "sur tout le lecteur");
+        _scope.Content = _wholeDrive ? Tr("This drive") : Tr("This folder");
+        _scope.ToolTip = _wholeDrive ? Tr("Click to search the current folder only") : Tr("Click to search the whole drive");
         if (_index != null && string.Equals(_index.Root, root, StringComparison.OrdinalIgnoreCase) && (_index.Complete || _buildCts is { IsCancellationRequested: false }))
         {
             Run();
@@ -121,7 +121,7 @@ public sealed class SearchOverlay : Grid
         _buildCts?.Cancel();
         var cts = _buildCts = new CancellationTokenSource();
         var idx = _index = new SearchIndex(root);
-        _status.Text = "Indexation de " + root + "…";
+        _status.Text = Tr("Indexing {0}…", root);
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
         poll.Tick += (_, _) =>
         {
@@ -130,31 +130,57 @@ public sealed class SearchOverlay : Grid
             Run(live: true);
         };
         poll.Start();
-        _ = idx.BuildAsync(cts.Token).ContinueWith(t => { /* annulé ou erreur : le suivi par poll s'arrête tout seul */ }, TaskScheduler.Default);
+        _ = idx.BuildAsync(cts.Token).ContinueWith(t => { /* canceled or failed: the polling stops by itself */ }, TaskScheduler.Default);
     }
 
     private async void Run(bool live = false)
     {
         var idx = _index;
-        string q = _box.Text.Trim();
+        string text = _box.Text.Trim();
         if (idx == null) return;
-        if (q.Length < 2)
+        var query = SearchQuery.Parse(text);
+        bool tooShort = query.Content == null && !query.HasFilters && text.Replace(" ", "").Length < 2;
+        if (query.IsEmpty || tooShort)
         {
             _list.ItemsSource = null;
-            _status.Text = idx.Complete ? $"{idx.Count:N0} éléments indexés. Tapez au moins 2 caractères." : $"Indexation… {idx.Count:N0} éléments. Tapez au moins 2 caractères.";
+            string state0 = idx.Complete ? Plural(idx.Count, "{0} item indexed", "{0:N0} items indexed") : Tr("Indexing… {0:N0} items", idx.Count);
+            _status.Text = state0 + " · " + Tr("Filters: type:image  ext:pdf  size:>10mb  date:week  content:word");
             return;
         }
         _searchCts?.Cancel();
         var cts = _searchCts = new CancellationTokenSource();
+        string state = idx.Complete ? Tr("{0:N0} items indexed", idx.Count) : Tr("Indexing… {0:N0} items", idx.Count);
         try
         {
-            var hits = await Task.Run(() => idx.Search(q, 300, cts.Token), cts.Token);
+            if (query.Content != null)
+            {
+                _list.ItemsSource = null;
+                _status.Text = Tr("Searching inside files…");
+                var found = new System.Collections.Concurrent.ConcurrentQueue<SearchHit>();
+                var all = new List<SearchHit>();
+                var work = Task.Run(() => idx.SearchContent(query, 300, cts.Token, found.Enqueue), cts.Token);
+                while (!work.IsCompleted)
+                {
+                    await Task.WhenAny(work, Task.Delay(150));
+                    if (cts.IsCancellationRequested) return;
+                    while (found.TryDequeue(out var h)) all.Add(h);
+                    _list.ItemsSource = all.ToList();
+                    if (_list.SelectedIndex < 0 && all.Count > 0) _list.SelectedIndex = 0;
+                    _status.Text = Tr("Searching inside files… {0} found", all.Count);
+                }
+                await work;
+                while (found.TryDequeue(out var h)) all.Add(h);
+                _list.ItemsSource = all.ToList();
+                if (_list.SelectedIndex < 0 && all.Count > 0) _list.SelectedIndex = 0;
+                _status.Text = Format.Count(all.Count, "result", "results") + " · " + Tr("text files up to 5 MB") + " · " + state;
+                return;
+            }
+            var hits = await Task.Run(() => idx.Search(query, 300, cts.Token), cts.Token);
             if (cts.IsCancellationRequested) return;
             int sel = _list.SelectedIndex;
             _list.ItemsSource = hits;
             if (hits.Count > 0) _list.SelectedIndex = live && sel >= 0 && sel < hits.Count ? sel : 0;
-            string state = idx.Complete ? $"{idx.Count:N0} éléments indexés" : $"Indexation en cours… {idx.Count:N0}";
-            _status.Text = $"{Format.Count(hits.Count, "résultat", "résultats")}{(hits.Count == 300 ? " (300 premiers)" : "")} · {state} · Entrée : afficher · Ctrl+Entrée : ouvrir";
+            _status.Text = $"{Format.Count(hits.Count, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
         }
         catch (OperationCanceledException) { }
     }
@@ -204,7 +230,7 @@ public sealed class SearchOverlay : Grid
             DataContextChanged += (_, e) =>
             {
                 if (e.NewValue is not SearchHit h) return;
-                _name.Text = h.Name; _dir.Text = h.Dir;
+                _name.Text = h.Name; _dir.Text = h.Snippet ?? h.Dir; _dir.ToolTip = h.Dir;
                 var it = new FileItem(h.Dir, h.Name, h.IsDir);
                 _icon.Source = IconCache.GetFast(it);
             };

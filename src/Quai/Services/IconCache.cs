@@ -15,9 +15,9 @@ using Quai.Native;
 namespace Quai.Services;
 
 /// <summary>
-/// Icônes et miniatures chargées en différé. Les icônes « par extension » viennent du cache mémoire (instantané) ;
-/// seules les icônes propres à un fichier (.exe, .lnk, .ico…) et les miniatures passent par une file en arrière-plan.
-/// Les miniatures s'appuient sur le cache de miniatures de Windows (sur disque) via IShellItemImageFactory.
+/// Icons and thumbnails loaded lazily. "By extension" icons come from the in-memory cache (instant);
+/// only icons specific to a file (.exe, .lnk, .ico…) and thumbnails go through a background queue.
+/// Thumbnails rely on the Windows thumbnail cache (on disk) through IShellItemImageFactory.
 /// </summary>
 public static class IconCache
 {
@@ -37,12 +37,12 @@ public static class IconCache
 
     public static bool HasThumbnail(FileItem f) => !f.IsDir && ThumbExts.Contains(f.Ext);
 
-    // File d'attente LIFO : ce qui vient d'apparaître à l'écran passe en premier.
+    // LIFO queue: what just appeared on screen goes first.
     private static readonly Stack<(FileItem Item, int Size, bool Thumb)> Queue = new();
     private static readonly object Gate = new();
     private static int _workers;
 
-    /// <summary>Icône disponible tout de suite (dossier, extension connue), sinon une icône générique.</summary>
+    /// <summary>Icon available right away (folder, known extension), otherwise a generic icon.</summary>
     public static ImageSource? GetFast(FileItem f)
     {
         if (f.IsDrive) return _drive ??= Load("C:\\", NativeMethods.SHGFI_ICON, 0, false) ?? FolderIcon();
@@ -64,7 +64,7 @@ public static class IconCache
         return loaded;
     }
 
-    /// <summary>Nom du type affiché par Windows (« Document texte », « Dossier de fichiers »…), mis en cache par extension.</summary>
+    /// <summary>Type name displayed by Windows ("Text Document", "File folder"…), cached by extension.</summary>
     public static string TypeName(FileItem f)
     {
         if (f.TypeOverride != null) return f.TypeOverride;
@@ -76,14 +76,14 @@ public static class IconCache
         NativeMethods.SHGetFileInfo(probe, attrs, ref info, (uint)Marshal.SizeOf<NativeMethods.SHFILEINFO>(),
             NativeMethods.SHGFI_TYPENAME | NativeMethods.SHGFI_USEFILEATTRIBUTES);
         t = info.szTypeName;
-        // Pas de description enregistrée (ou simple identifiant « txtfile ») : « Fichier GITIGNORE », comme l'Explorateur.
+        // No registered description (or a bare identifier such as "txtfile"): "GITIGNORE file", like Explorer.
         if (string.IsNullOrEmpty(t) || (t.Length > 0 && t.All(c => char.IsLower(c) || char.IsDigit(c) || c is '.' or '_' or '-')))
-            t = f.Ext.Length > 1 ? "Fichier " + f.Ext.Substring(1).ToUpperInvariant() : "Fichier";
+            t = f.Ext.Length > 1 ? Tr("{0} file", f.Ext.Substring(1).ToUpperInvariant()) : Tr("File");
         TypeNames[key] = t;
         return t;
     }
 
-    /// <summary>Demande l'icône propre au fichier et/ou la miniature (en arrière-plan).</summary>
+    /// <summary>Requests the file-specific icon and/or the thumbnail (in the background).</summary>
     public static void Request(FileItem f, int size, bool wantThumb)
     {
         bool perFile = !f.IsDir && !f.IsDrive && PerFile.Contains(f.Ext);
@@ -126,11 +126,11 @@ public static class IconCache
                     if (icon != null) Application.Current?.Dispatcher.BeginInvoke(() => f.Icon = icon);
                 }
             }
-            catch { /* une icône manquante n'est jamais une erreur */ }
+            catch { /* a missing icon is never an error */ }
         }
     }
 
-    /// <summary>Icône d'un chemin précis (barre latérale, onglets).</summary>
+    /// <summary>Icon of a specific path (sidebar, tabs).</summary>
     public static ImageSource? ForPath(string path) => Load(path, NativeMethods.SHGFI_ICON, 0, false);
 
     private static ImageSource? Load(string path, uint flags, uint attrs, bool _)
@@ -162,7 +162,7 @@ public static class IconCache
         finally { Marshal.ReleaseComObject(factory); }
     }
 
-    /// <summary>Convertit un HBITMAP 32 bits (alpha prémultiplié) en image WPF avec transparence.</summary>
+    /// <summary>Converts a 32-bit HBITMAP (premultiplied alpha) to a WPF image with transparency.</summary>
     internal static BitmapSource? FromHBitmap(IntPtr hbm)
     {
         if (NativeMethods.GetObject(hbm, Marshal.SizeOf<NativeMethods.BITMAP>(), out var bm) == 0) return null;

@@ -5,7 +5,7 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-/// <summary>Cellule de la vue Liste : petite icône + nom, en colonnes.</summary>
+/// <summary>Cell of the List view: small icon + name, in columns.</summary>
 public sealed class ListCell : FileVisual
 {
     public const double CellWidth = 240;
@@ -25,19 +25,22 @@ public sealed class ListCell : FileVisual
     }
 }
 
-/// <summary>Tuile de la vue Icônes : miniature (ou icône) au-dessus du nom sur deux lignes.</summary>
+/// <summary>Tile of the Icons view: thumbnail (or icon) above a two-line name.</summary>
 public sealed class IconCell : FileVisual
 {
-    public const double CellWidth = 112;
-    public const double CellHeightValue = 116;
-    protected override int IconRequestSize => 96;
+    public const int MinSize = 64, MaxSize = 240, DefaultSize = 112, Step = 16;
+    /// <summary>Tile width in pixels (the "zoom" of the Icons view); the picture is the tile minus its margins.</summary>
+    public static double CellWidth => Math.Clamp(AppSettings.Current.IconSize, MinSize, MaxSize);
+    public static double CellHeightValue => CellWidth + 4;
+    private static double Picture => CellWidth - 48;
+    protected override int IconRequestSize => 192;
     protected override bool WantThumb => true;
 
     public IconCell()
     {
-        RowDefinitions.Add(new RowDefinition { Height = new GridLength(72) });
+        RowDefinitions.Add(new RowDefinition { Height = new GridLength(Picture + 8) });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Icon.Width = 64; Icon.Height = 64;
+        Icon.Width = Picture; Icon.Height = Picture;
         Icon.HorizontalAlignment = HorizontalAlignment.Center; Icon.VerticalAlignment = VerticalAlignment.Center;
         Icon.Stretch = System.Windows.Media.Stretch.Uniform;
         Icon.Margin = new Thickness(0, 6, 0, 0);

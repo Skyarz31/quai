@@ -8,14 +8,14 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-/// <summary>Renommage en masse avec aperçu en direct. Rien n'est renommé tant que l'utilisateur n'a pas validé, et jamais en cas de conflit.</summary>
+/// <summary>Bulk rename with a live preview. Nothing is renamed until the user confirms, and never when there is a conflict.</summary>
 public static class BulkRenameDialog
 {
     public static List<RenamePlan>? Show(Window owner, IReadOnlyList<RenameEntry> items)
     {
         var o = new BulkRenameOptions();
         Action Update = () => { };
-        var w = Dialogs.Create(owner, $"Renommer {items.Count} éléments", 640);
+        var w = Dialogs.Create(owner, Tr("Rename {0} items", items.Count), 640);
         var root = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
 
         TextBox Field(string label, Action<string> set, string hint = "", double width = double.NaN)
@@ -50,24 +50,24 @@ public static class BulkRenameDialog
             return b;
         }
 
-        var find = Field("Rechercher", v => o.Find = v);
-        Field("Remplacer par", v => o.Replace = v);
+        var find = Field(Tr("Find"), v => o.Find = v);
+        Field(Tr("Replace with"), v => o.Replace = v);
         var checks = new WrapPanel();
-        checks.Children.Add(Check("Expression régulière", v => o.UseRegex = v));
-        checks.Children.Add(Check("Respecter la casse", v => o.CaseSensitive = v));
-        checks.Children.Add(Check("Nettoyer les espaces", v => o.TrimSpaces = v));
+        checks.Children.Add(Check(Tr("Regular expression"), v => o.UseRegex = v));
+        checks.Children.Add(Check(Tr("Match case"), v => o.CaseSensitive = v));
+        checks.Children.Add(Check(Tr("Trim spaces"), v => o.TrimSpaces = v));
         root.Children.Add(checks);
-        Field("Modèle", v => o.Mask = v, "Exemple : Vacances_{n:3}   —   {name} nom d'origine, {n} compteur, {date} date, {parent} dossier, {ext} extension");
+        Field(Tr("Pattern"), v => o.Mask = v, Tr("Example: Holiday_{n:3}   —   {name} original name, {n} counter, {date} date, {parent} folder, {ext} extension"));
         var num = new StackPanel { Orientation = Orientation.Horizontal };
-        root.Children.Add(Dialogs.Muted("Modèle : {name} · {n} · {n:3} (3 chiffres) · {date} · {parent}", 12));
+        root.Children.Add(Dialogs.Muted(Tr("Pattern: {name} · {n} · {n:3} (3 digits) · {date} · {parent}"), 12));
         ((TextBlock)root.Children[^1]).Margin = new Thickness(150, -4, 0, 10);
-        Field("Compteur : début", v => o.Start = int.TryParse(v, out var n) ? n : 1, "", 80).Text = "1";
-        Field("Compteur : pas", v => o.Step = int.TryParse(v, out var n) && n != 0 ? n : 1, "", 80).Text = "1";
-        Field("Préfixe", v => o.Prefix = v);
-        Field("Suffixe", v => o.Suffix = v);
+        Field(Tr("Counter: start"), v => o.Start = int.TryParse(v, out var n) ? n : 1, "", 80).Text = "1";
+        Field(Tr("Counter: step"), v => o.Step = int.TryParse(v, out var n) && n != 0 ? n : 1, "", 80).Text = "1";
+        Field(Tr("Prefix"), v => o.Prefix = v);
+        Field(Tr("Suffix"), v => o.Suffix = v);
         var opts = new WrapPanel();
-        opts.Children.Add(Cycle("Casse", new[] { "none", "lower", "upper", "title", "sentence" }, new[] { "inchangée", "minuscules", "MAJUSCULES", "Mots Capitalisés", "Première lettre" }, v => o.CaseMode = v));
-        opts.Children.Add(Cycle("Extension", new[] { "keep", "lower", "upper" }, new[] { "inchangée", "minuscules", "MAJUSCULES" }, v => o.ExtMode = v));
+        opts.Children.Add(Cycle(Tr("Case"), new[] { "none", "lower", "upper", "title", "sentence" }, new[] { Tr("unchanged"), Tr("lowercase"), Tr("UPPERCASE"), Tr("Capitalized Words"), Tr("First letter") }, v => o.CaseMode = v));
+        opts.Children.Add(Cycle(Tr("Extension"), new[] { "keep", "lower", "upper" }, new[] { Tr("unchanged"), Tr("lowercase"), Tr("UPPERCASE") }, v => o.ExtMode = v));
         root.Children.Add(opts);
 
         var list = new ListBox { MaxHeight = 220, Style = (Style)Application.Current.Resources["QuaiList"], Margin = new Thickness(0, 4, 0, 0) };
@@ -78,8 +78,8 @@ public static class BulkRenameDialog
 
         List<RenamePlan> plan = new();
         List<RenamePlan>? result = null;
-        var ok = Dialogs.MakeButton("Renommer", (Style)Application.Current.Resources["AccentButton"], true);
-        var cancel = Dialogs.MakeButton("Annuler", (Style)Application.Current.Resources["QuaiButton"], false, true);
+        var ok = Dialogs.MakeButton(Tr("Rename"), (Style)Application.Current.Resources["AccentButton"], true);
+        var cancel = Dialogs.MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["QuaiButton"], false, true);
         cancel.Click += (_, _) => w.Close();
         ok.Click += (_, _) => { result = plan; w.Close(); };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
@@ -101,7 +101,7 @@ public static class BulkRenameDialog
             }
             int changes = plan.Count(p => p.NewName != p.Entry.OldName), bad = plan.Count(p => p.Problem != null);
             ok.IsEnabled = changes > 0 && bad == 0;
-            status.Text = bad > 0 ? $"{Format.Count(bad, "conflit à corriger", "conflits à corriger")} avant de renommer." : changes == 0 ? "Aucun changement." : $"{Format.Count(changes, "élément sera renommé", "éléments seront renommés")}.";
+            status.Text = bad > 0 ? Tr("{0} to fix before renaming.", Format.Count(bad, "conflict", "conflicts")) : changes == 0 ? Tr("No changes.") : Tr("{0} will be renamed.", Format.Count(changes, "item", "items"));
         };
 
         w.Content = new ScrollViewer { Content = root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = SystemParameters.WorkArea.Height - 80 };

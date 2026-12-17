@@ -6,11 +6,11 @@ using Quai.Core;
 
 namespace Quai.Services;
 
-/// <summary>Une action de fichiers que l'on peut défaire puis refaire. Les suppressions définitives n'y entrent jamais.</summary>
+/// <summary>A file action that can be undone and then redone. Permanent deletions never enter it.</summary>
 public abstract class UndoAction
 {
     public abstract string Description { get; }
-    /// <summary>Retourne null si tout s'est bien passé, sinon un message.</summary>
+    /// <summary>Returns null if everything went well, otherwise a message.</summary>
     public abstract string? Undo();
     public abstract string? Redo();
 }
@@ -36,7 +36,7 @@ public sealed class UndoStack
     public string? Undo(out string? done)
     {
         done = null;
-        if (_undo.Count == 0) return "Rien à annuler.";
+        if (_undo.Count == 0) return Tr("Nothing to undo.");
         var a = _undo[^1];
         string? err = a.Undo();
         if (err != null) return err;
@@ -49,7 +49,7 @@ public sealed class UndoStack
     public string? Redo(out string? done)
     {
         done = null;
-        if (_redo.Count == 0) return "Rien à rétablir.";
+        if (_redo.Count == 0) return Tr("Nothing to redo.");
         var a = _redo[^1];
         string? err = a.Redo();
         if (err != null) return err;
@@ -60,17 +60,17 @@ public sealed class UndoStack
     }
 }
 
-/// <summary>Renommage(s) : défaire = remettre les anciens noms (en deux temps, comme l'application).</summary>
+/// <summary>Rename(s): undo = put the old names back (in two steps, like the application).</summary>
 public sealed class RenameUndo : UndoAction
 {
     private readonly List<(string From, string To)> _pairs;
     public RenameUndo(List<(string From, string To)> pairs) => _pairs = pairs;
-    public override string Description => _pairs.Count == 1 ? $"Renommer « {Path.GetFileName(_pairs[0].From)} »" : $"Renommer {_pairs.Count} éléments";
+    public override string Description => _pairs.Count == 1 ? Tr("Rename “{0}”", Path.GetFileName(_pairs[0].From)) : Tr("Rename {0} items", _pairs.Count);
 
     private static string? Run(IReadOnlyList<(string From, string To)> pairs)
     {
         var plan = pairs.Select(p => new RenamePlan(new RenameEntry(Path.GetDirectoryName(p.From)!, Path.GetFileName(p.From), Directory.Exists(PathUtil.ToLong(p.From)), default), Path.GetFileName(p.To), null)).ToList();
-        foreach (var p in pairs) if (!PathUtil.Exists(p.From)) return $"« {Path.GetFileName(p.From)} » n'existe plus.";
+        foreach (var p in pairs) if (!PathUtil.Exists(p.From)) return Tr("“{0}” no longer exists.", Path.GetFileName(p.From));
         BulkRename.Apply(plan, out var err);
         return err;
     }
@@ -79,19 +79,19 @@ public sealed class RenameUndo : UndoAction
     public override string? Redo() => Run(_pairs);
 }
 
-/// <summary>Déplacement(s) : défaire = remettre chaque élément à son emplacement d'origine (s'il est libre).</summary>
+/// <summary>Move(s): undo = put each item back at its original location (if it is free).</summary>
 public sealed class MoveUndo : UndoAction
 {
     private readonly List<(string From, string To)> _moved;
     public MoveUndo(List<(string From, string To)> moved) => _moved = moved;
-    public override string Description => _moved.Count == 1 ? $"Déplacer « {Path.GetFileName(_moved[0].From)} »" : $"Déplacer {_moved.Count} éléments";
+    public override string Description => _moved.Count == 1 ? Tr("Move “{0}”", Path.GetFileName(_moved[0].From)) : Tr("Move {0} items", _moved.Count);
 
     private static string? Do(IEnumerable<(string From, string To)> pairs)
     {
         foreach (var (from, to) in pairs)
         {
-            if (!PathUtil.Exists(from)) return $"« {Path.GetFileName(from)} » n'existe plus.";
-            if (PathUtil.Exists(to)) return $"« {Path.GetFileName(to)} » existe déjà à l'emplacement d'origine.";
+            if (!PathUtil.Exists(from)) return Tr("“{0}” no longer exists.", Path.GetFileName(from));
+            if (PathUtil.Exists(to)) return Tr("“{0}” already exists at the original location.", Path.GetFileName(to));
             try
             {
                 Directory.CreateDirectory(PathUtil.ToLong(Path.GetDirectoryName(to)!));
@@ -107,12 +107,12 @@ public sealed class MoveUndo : UndoAction
     public override string? Redo() => Do(_moved);
 }
 
-/// <summary>Copie(s) ou création(s) : défaire = mettre les éléments créés à la corbeille ; rétablir = les refaire par copie depuis la source.</summary>
+/// <summary>Copy or creation: undo = move the created items to the Recycle Bin; redo = copy them again from the source.</summary>
 public sealed class CreateUndo : UndoAction
 {
     private readonly string _label;
     private readonly List<string> _created;
-    private readonly List<(string Source, string Dest)> _origins; // pour rétablir une copie
+    private readonly List<(string Source, string Dest)> _origins; // to redo a copy
     private readonly bool _isFolderCreation;
     public CreateUndo(string label, List<string> created, List<(string Source, string Dest)>? origins = null, bool isFolderCreation = false)
     { _label = label; _created = created; _origins = origins ?? new(); _isFolderCreation = isFolderCreation; }
@@ -123,14 +123,14 @@ public sealed class CreateUndo : UndoAction
         var existing = _created.Where(PathUtil.Exists).ToList();
         if (existing.Count == 0) return null;
         var failed = FileOperations.RecycleNow(existing);
-        return failed.Count == 0 ? null : $"Impossible de mettre « {Path.GetFileName(failed[0])} » à la corbeille.";
+        return failed.Count == 0 ? null : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
     }
 
     public override string? Redo()
     {
         foreach (var path in _created)
         {
-            if (PathUtil.Exists(path)) return $"« {Path.GetFileName(path)} » existe déjà.";
+            if (PathUtil.Exists(path)) return Tr("“{0}” already exists.", Path.GetFileName(path));
             try
             {
                 var origin = _origins.FirstOrDefault(o => string.Equals(o.Dest, path, StringComparison.OrdinalIgnoreCase));
@@ -154,30 +154,30 @@ public sealed class CreateUndo : UndoAction
     }
 }
 
-/// <summary>Mise à la corbeille : défaire = « Restaurer » depuis la corbeille de Windows ; rétablir = remettre à la corbeille.</summary>
+/// <summary>Move to the Recycle Bin: undo = "Restore" from the Windows Recycle Bin; redo = move back to the Recycle Bin.</summary>
 public sealed class RecycleUndo : UndoAction
 {
     private readonly List<string> _paths;
     public RecycleUndo(List<string> paths) => _paths = paths;
-    public override string Description => _paths.Count == 1 ? $"Supprimer « {Path.GetFileName(_paths[0])} »" : $"Supprimer {_paths.Count} éléments";
+    public override string Description => _paths.Count == 1 ? Tr("Delete “{0}”", Path.GetFileName(_paths[0])) : Tr("Delete {0} items", _paths.Count);
 
     public override string? Undo()
     {
         var missing = RecycleBin.Restore(_paths);
-        return missing.Count == 0 ? null : $"« {Path.GetFileName(missing[0])} » est introuvable dans la corbeille (vidée ?).";
+        return missing.Count == 0 ? null : Tr("“{0}” was not found in the Recycle Bin (emptied?).", Path.GetFileName(missing[0]));
     }
 
     public override string? Redo()
     {
         var failed = FileOperations.RecycleNow(_paths.Where(PathUtil.Exists).ToList());
-        return failed.Count == 0 ? null : $"Impossible de mettre « {Path.GetFileName(failed[0])} » à la corbeille.";
+        return failed.Count == 0 ? null : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
     }
 }
 
-/// <summary>Restauration depuis la corbeille via l'objet Shell de Windows (aucune API non documentée).</summary>
+/// <summary>Restore from the Recycle Bin through the Windows Shell object (no undocumented API).</summary>
 public static class RecycleBin
 {
-    /// <summary>Restaure les chemins d'origine donnés. Retourne ceux qui n'ont pas été trouvés.</summary>
+    /// <summary>Restores the given original paths. Returns those that were not found.</summary>
     public static List<string> Restore(IReadOnlyList<string> originals)
     {
         var notFound = new List<string>(originals);
@@ -187,13 +187,13 @@ public static class RecycleBin
             if (t == null) return notFound;
             dynamic shell = Activator.CreateInstance(t)!;
             dynamic bin = shell.NameSpace(10); // ssfBITBUCKET
-            // les plus récemment supprimés d'abord : si plusieurs éléments portent le même chemin d'origine, on restaure le dernier
+            // most recently deleted first: if several items share the same original path, restore the last one
             var items = new List<(dynamic Item, string Orig, DateTime Deleted)>();
             foreach (dynamic item in bin.Items())
             {
                 string loc = bin.GetDetailsOf(item, 1);
                 string name = item.Name;
-                string real = Path.GetExtension((string)item.Path);   // l'extension réelle (le nom affiché peut la cacher)
+                string real = Path.GetExtension((string)item.Path);   // the real extension (the displayed name may hide it)
                 string full = Path.Combine(loc, name);
                 if (real.Length > 0 && !full.EndsWith(real, StringComparison.OrdinalIgnoreCase)) full += real;
                 DateTime.TryParse((string)bin.GetDetailsOf(item, 2), out var deleted);
@@ -216,7 +216,7 @@ public static class RecycleBin
             }
         }
         catch { }
-        // la restauration est asynchrone côté Windows : on laisse un instant avant de vérifier
+        // restoration is asynchronous on the Windows side: wait a moment before checking
         for (int i = 0; i < 20 && notFound.Any(o => !PathUtil.Exists(o) && originals.Contains(o)) && notFound.Count < originals.Count; i++) System.Threading.Thread.Sleep(50);
         return notFound.Where(o => !PathUtil.Exists(o)).ToList();
     }

@@ -6,7 +6,7 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-/// <summary>Collection qui sait se remplacer d'un bloc avec une seule notification (Reset) : indispensable pour 100 000 éléments.</summary>
+/// <summary>Collection that can replace itself in one go with a single notification (Reset): essential for 100,000 items.</summary>
 public sealed class BulkCollection : ObservableCollection<FileItem>
 {
     public void ReplaceAll(IEnumerable<FileItem> items)
