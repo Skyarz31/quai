@@ -49,66 +49,84 @@ public sealed class SearchIndex
         lock (_gate) { _dirs.Add(dir); return _dirs.Count - 1; }
     }
 
-    /// <summary>Walks the whole tree. Top-level subfolders are processed in parallel.</summary>
+    private void AddRange(List<Entry> batch)
+    {
+        if (batch.Count == 0) return;
+        lock (_gate)
+        {
+            foreach (var e in batch)
+            {
+                int b = _count / BlockSize;
+                if (b >= _blocks.Length) Array.Resize(ref _blocks, _blocks.Length * 2);
+                _blocks[b] ??= new Entry[BlockSize];
+                _blocks[b][_count % BlockSize] = e;
+                _count++;
+            }
+        }
+        batch.Clear();
+    }
+
+    /// <summary>
+    /// Walks the whole tree with a pool of workers sharing one queue of folders: a single huge folder no longer leaves the other
+    /// threads idle, and the disk always has several requests in flight (what makes SSDs and network drives fast).
+    /// </summary>
     public Task BuildAsync(CancellationToken ct, Action<int>? progress = null)
     {
         return Task.Run(() =>
         {
-            var top = new List<string>();
-            try
+            var work = new System.Collections.Concurrent.ConcurrentQueue<(string Path, int Id)>();
+            long pending = 0; int foldersDone = 0;
+            int rootId = AddDir(Clean(Root));
+            Interlocked.Increment(ref pending);
+            work.Enqueue((Root, rootId));
+
+            void Worker()
             {
-                var rootDir = AddDir(Root);
-                foreach (var d in Directory.EnumerateDirectories(PathUtil.ToLong(Root), "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint }))
-                    top.Add(Clean(d));
-                IndexFolderFlat(Root, rootDir);
-            }
-            catch { }
-            int done = 0;
-            Parallel.ForEach(top, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = ct }, d =>
-            {
-                try
+                var batch = new List<Entry>(512);
+                var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, BufferSize = 64 * 1024 };
+                while (true)
                 {
-                    int id = AddDir(d);
-                    Add(new Entry { Lower = Path.GetFileName(d).ToLowerInvariant(), Name = Path.GetFileName(d), Dir = 0, IsDir = true });
-                    IndexTree(d, ct);
+                    ct.ThrowIfCancellationRequested();
+                    if (!work.TryDequeue(out var item))
+                    {
+                        if (Interlocked.Read(ref pending) == 0) return;
+                        Thread.Sleep(1);
+                        continue;
+                    }
+                    try
+                    {
+                        foreach (var e in new FileSystemEnumerable<(string Name, bool Dir, bool Link, long Len, long Ticks)>(PathUtil.ToLong(item.Path),
+                            (ref FileSystemEntry fe) => (fe.FileName.ToString(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0, fe.IsDirectory ? 0 : fe.Length, fe.LastWriteTimeUtc.UtcTicks), opt))
+                        {
+                            batch.Add(new Entry { Lower = e.Name.ToLowerInvariant(), Name = e.Name, Dir = item.Id, IsDir = e.Dir, Size = e.Len, Ticks = e.Ticks });
+                            if (e.Dir && !e.Link)             // links are listed but never followed (no loops, no duplicates)
+                            {
+                                string full = Path.Combine(item.Path, e.Name);
+                                Interlocked.Increment(ref pending);
+                                work.Enqueue((full, AddDir(Clean(full))));
+                            }
+                        }
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch { /* unreadable folder: skipped */ }
+                    finally
+                    {
+                        AddRange(batch);
+                        Interlocked.Decrement(ref pending);
+                        progress?.Invoke(Interlocked.Increment(ref foldersDone));
+                    }
                 }
-                catch (OperationCanceledException) { throw; }
-                catch { }
-                progress?.Invoke(Interlocked.Increment(ref done));
-            });
+            }
+
+            int workers = Math.Clamp(Environment.ProcessorCount * 2, 4, 16);
+            var tasks = Enumerable.Range(0, workers).Select(_ => Task.Factory.StartNew(Worker, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
+            Task.WaitAll(tasks);
             Built = DateTime.UtcNow;
             Complete = true;
         }, ct);
     }
 
     private static string Clean(string p) => p.StartsWith(@"\\?\") ? p.Substring(4) : p;
-
-    private void IndexFolderFlat(string dir, int dirId)
-    {
-        var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false };
-        foreach (var e in new FileSystemEnumerable<(string Name, bool Dir, long Len, long Ticks)>(PathUtil.ToLong(dir),
-            (ref FileSystemEntry fe) => (fe.FileName.ToString(), fe.IsDirectory, fe.IsDirectory ? 0 : fe.Length, fe.LastWriteTimeUtc.UtcTicks), opt))
-        {
-            if (e.Dir) continue; // top-level folders are added by BuildAsync
-            Add(new Entry { Lower = e.Name.ToLowerInvariant(), Name = e.Name, Dir = dirId, IsDir = false, Size = e.Len, Ticks = e.Ticks });
-        }
-    }
-
-    private void IndexTree(string root, CancellationToken ct)
-    {
-        var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true, BufferSize = 64 * 1024 };
-        string lastDir = "";
-        int lastId = -1, n = 0;
-        var en = new FileSystemEnumerable<(string Dir, string Name, bool IsDir, long Len, long Ticks)>(PathUtil.ToLong(root),
-            (ref FileSystemEntry fe) => (fe.Directory.ToString(), fe.FileName.ToString(), fe.IsDirectory, fe.IsDirectory ? 0 : fe.Length, fe.LastWriteTimeUtc.UtcTicks), opt);
-        foreach (var e in en)
-        {
-            if ((++n & 0x1FFF) == 0) ct.ThrowIfCancellationRequested();
-            string dir = Clean(e.Dir);
-            if (lastId < 0 || !string.Equals(dir, lastDir, StringComparison.Ordinal)) { lastId = AddDir(dir); lastDir = dir; }
-            Add(new Entry { Lower = e.Name.ToLowerInvariant(), Name = e.Name, Dir = lastId, IsDir = e.IsDir, Size = e.Len, Ticks = e.Ticks });
-        }
-    }
 
     /// <summary>Convenience overload: parses the text of the search box.</summary>
     public List<SearchHit> Search(string query, int max, CancellationToken ct) => Search(SearchQuery.Parse(query), max, ct);
