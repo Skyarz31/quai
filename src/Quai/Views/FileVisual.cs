@@ -24,8 +24,8 @@ public abstract class FileVisual : Grid, IRenameTarget
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
     private readonly Border _label = new() { Width = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
-    private readonly TextBlock _cloudGlyph = new() { FontFamily = Skin.Icons, FontSize = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    private readonly Border _cloud = new() { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+    private readonly TextBlock _cloudGlyph = new() { FontFamily = Skin.Icons, FontSize = 9, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _cloud = new() { Width = 14, Height = 14, CornerRadius = new CornerRadius(7), IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private Action<string>? _commit;
     private Action? _cancel;
     private bool _finishing;
@@ -52,7 +52,6 @@ public abstract class FileVisual : Grid, IRenameTarget
         SetColumnSpan(_label, 8); SetRowSpan(_label, 8);
         Children.Add(_label);
         _cloud.Child = _cloudGlyph;
-        _cloud.SetResourceReference(Border.BackgroundProperty, "TBgBrush");
         _cloud.Margin = CloudMargin;
         if (CloudRow > 0) SetRow(_cloud, CloudRow);
         SetColumn(_cloud, 0);
@@ -67,15 +66,16 @@ public abstract class FileVisual : Grid, IRenameTarget
     {
         var s = Item?.Cloud ?? CloudState.None;
         if (s == CloudState.None) { _cloud.Visibility = Visibility.Collapsed; return; }
-        (string glyph, string brush) = s switch
+        // Solid disc with a contrasting glyph (like the Windows badges), readable on any theme and at a glance.
+        (string glyph, string fill, string ink) = s switch
         {
-            CloudState.OnlineOnly => ("\uE753", "TMutedBrush"),
-            CloudState.Pending => ("\uE895", "TAccentBrush"),
-            CloudState.Pinned => ("\uE930", "TOkBrush"),
-            _ => ("\uE73E", "TOkBrush"),
+            CloudState.OnlineOnly => ("\uE753", "TRaisedBrush", "TTextBrush"),
+            CloudState.Pending => ("\uE895", "TAccentBrush", "TOnAccentBrush"),
+            _ => ("\uE73E", "TOkBrush", "TBgBrush"),
         };
         _cloudGlyph.Text = glyph;
-        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        _cloud.SetResourceReference(Border.BackgroundProperty, fill);
+        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, ink);
         _cloud.ToolTip = CloudText(s);
         _cloud.Visibility = Visibility.Visible;
     }
