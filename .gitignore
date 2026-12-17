@@ -1,0 +1,24 @@
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/gen/
+
+# Node
+node_modules/
+dist/
+
+# Builds et installeurs
+*.exe
+*.msi
+
+# Éditeurs / OS
+.vs/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
+
+# Local
+.env
+*.log
+.claude/settings.local.json
