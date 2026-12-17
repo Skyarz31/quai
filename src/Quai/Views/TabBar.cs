@@ -1,0 +1,235 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Shell;
+using Quai.Core;
+using Quai.Services;
+
+namespace Quai.Views;
+
+/// <summary>État d'un onglet : dossier courant et historique Précédent / Suivant.</summary>
+public sealed class TabState
+{
+    public string Path { get; set; } = "";
+    public List<string> Back { get; } = new();
+    public List<string> Forward { get; } = new();
+    public string Title => PathUtil.DisplayTitle(Path);
+
+    public void Navigate(string path)
+    {
+        if (Path.Length > 0 && Path != path) { Back.Add(Path); if (Back.Count > 100) Back.RemoveAt(0); }
+        Forward.Clear();
+        Path = path;
+    }
+
+    public bool CanBack => Back.Count > 0;
+    public bool CanForward => Forward.Count > 0;
+
+    public string? GoBack()
+    {
+        if (!CanBack) return null;
+        Forward.Add(Path);
+        Path = Back[^1]; Back.RemoveAt(Back.Count - 1);
+        return Path;
+    }
+
+    public string? GoForward()
+    {
+        if (!CanForward) return null;
+        Back.Add(Path);
+        Path = Forward[^1]; Forward.RemoveAt(Forward.Count - 1);
+        return Path;
+    }
+}
+
+/// <summary>Répartit la largeur entre les onglets (jusqu'à 220 px chacun).</summary>
+public sealed class TabPanel : Panel
+{
+    public const double MaxTab = 220, MinTab = 70;
+
+    public double TabWidth(double available)
+    {
+        int n = Math.Max(1, InternalChildren.Count);
+        return Math.Max(MinTab, Math.Min(MaxTab, available / n));
+    }
+
+    protected override Size MeasureOverride(Size availableSize)
+    {
+        double w = TabWidth(availableSize.Width);
+        foreach (UIElement c in InternalChildren) c.Measure(new Size(w, availableSize.Height));
+        return new Size(Math.Min(availableSize.Width, w * InternalChildren.Count), availableSize.Height);
+    }
+
+    protected override Size ArrangeOverride(Size finalSize)
+    {
+        double w = TabWidth(finalSize.Width);
+        double x = 0;
+        foreach (UIElement c in InternalChildren) { c.Arrange(new Rect(x, 0, w, finalSize.Height)); x += w; }
+        return finalSize;
+    }
+}
+
+/// <summary>Barre d'onglets : ouvrir, fermer, réordonner à la souris. Les boutons de fenêtre flottent à droite.</summary>
+public sealed class TabBar : Grid
+{
+    private readonly TabPanel _panel = new();
+    private readonly Button _add = new() { Content = "", Style = (Style)Application.Current.Resources["IconButton"], Width = 30, Height = 30, ToolTip = "Nouvel onglet (Ctrl+T)", Margin = new Thickness(4, 0, 0, 0) };
+    public ObservableCollection<TabState> Tabs { get; } = new();
+    private TabState? _active;
+    private TabState? _dragging;
+    private Point _dragStart;
+    private bool _dragMoved;
+
+    public event Action<TabState>? TabSelected;
+    public event Action<TabState>? TabCloseRequested;
+    public event Action? NewTabRequested;
+    public event Action<TabState>? TabDuplicateRequested;
+    public event Action? OrderChanged;
+
+    public TabState? Active => _active;
+
+    public TabBar()
+    {
+        Height = 40;
+        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        WindowChrome.SetIsHitTestVisibleInChrome(_panel, true);
+        WindowChrome.SetIsHitTestVisibleInChrome(_add, true);
+        var dock = new DockPanel { LastChildFill = false, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(10, 0, 140, 5) };
+        SetColumnSpan(dock, 2);
+        var holder = new Grid();
+        holder.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Auto) });
+        _add.Click += (_, _) => NewTabRequested?.Invoke();
+        // le panneau d'onglets prend la place disponible, le bouton « + » suit le dernier onglet
+        var lay = new TabLayout(_panel, _add);
+        lay.Margin = new Thickness(10, 0, 140, 5);
+        lay.VerticalAlignment = VerticalAlignment.Bottom;
+        SetColumnSpan(lay, 2);
+        Children.Add(lay);
+        Tabs.CollectionChanged += (_, _) => Rebuild();
+    }
+
+    private sealed class TabLayout : Panel
+    {
+        private readonly TabPanel _tabs; private readonly Button _plus;
+        public TabLayout(TabPanel tabs, Button plus) { _tabs = tabs; _plus = plus; Children.Add(tabs); Children.Add(plus); Height = 32; }
+        protected override Size MeasureOverride(Size a)
+        {
+            _plus.Measure(new Size(40, a.Height));
+            _tabs.Measure(new Size(Math.Max(0, a.Width - 40), a.Height));
+            return new Size(a.Width, 32);
+        }
+        protected override Size ArrangeOverride(Size f)
+        {
+            double avail = Math.Max(0, f.Width - 40);
+            double w = _tabs.TabWidth(avail) * _tabs.Children.Count;
+            w = Math.Min(w, avail);
+            _tabs.Arrange(new Rect(0, 0, w, f.Height));
+            _plus.Arrange(new Rect(w + 2, 1, 30, 30));
+            return f;
+        }
+    }
+
+    public void SetActive(TabState tab)
+    {
+        _active = tab;
+        UpdateVisuals();
+    }
+
+    public void Rebuild()
+    {
+        _panel.Children.Clear();
+        foreach (var t in Tabs) _panel.Children.Add(MakeHeader(t));
+        _panel.InvalidateMeasure();
+        (_panel.Parent as UIElement)?.InvalidateArrange();
+        UpdateVisuals();
+    }
+
+    /// <summary>Met à jour titres et icônes (après une navigation).</summary>
+    public void UpdateVisuals()
+    {
+        foreach (Border h in _panel.Children.OfType<Border>())
+        {
+            var t = (TabState)h.Tag;
+            bool active = ReferenceEquals(t, _active);
+            h.SetResourceReference(Border.BackgroundProperty, active ? "TRaisedBrush" : "TTransparent");
+            if (!active) h.Background = Brushes.Transparent;
+            h.SetResourceReference(Border.BorderBrushProperty, active ? "TLineBrush" : "TTransparent");
+            if (!active) h.BorderBrush = Brushes.Transparent;
+            var grid = (Grid)h.Child;
+            var title = grid.Children.OfType<TextBlock>().First();
+            title.Text = t.Title;
+            title.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TTextBrush" : "TMutedBrush");
+            var img = grid.Children.OfType<Image>().First();
+            img.Source = t.Path == FolderReader.ThisPc ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
+            h.ToolTip = t.Path == FolderReader.ThisPc ? "Ce PC" : t.Path;
+        }
+    }
+
+    private UIElement MakeHeader(TabState tab)
+    {
+        var grid = new Grid { Margin = new Thickness(10, 0, 4, 0) };
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        var icon = new Image { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
+        var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, IsHitTestVisible = false };
+        Grid.SetColumn(title, 1);
+        var close = new Border { Width = 20, Height = 20, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Opacity = 0.0 };
+        var x = new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 9, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        x.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        close.Child = x;
+        Grid.SetColumn(close, 2);
+        close.MouseEnter += (_, _) => { close.SetResourceReference(Border.BackgroundProperty, "TDangerSoftBrush"); x.SetResourceReference(TextBlock.ForegroundProperty, "TDangerBrush"); };
+        close.MouseLeave += (_, _) => { close.Background = Brushes.Transparent; x.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush"); };
+        close.MouseLeftButtonUp += (_, e) => { TabCloseRequested?.Invoke(tab); e.Handled = true; };
+        grid.Children.Add(icon); grid.Children.Add(title); grid.Children.Add(close);
+
+        var header = new Border { Child = grid, Tag = tab, Height = 30, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Margin = new Thickness(1, 0, 1, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
+        WindowChrome.SetIsHitTestVisibleInChrome(header, true);
+        header.MouseEnter += (_, _) =>
+        {
+            close.Opacity = 1;
+            if (!ReferenceEquals(tab, _active)) header.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
+        };
+        header.MouseLeave += (_, _) =>
+        {
+            close.Opacity = ReferenceEquals(tab, _active) ? 1 : 0;
+            if (!ReferenceEquals(tab, _active)) header.Background = Brushes.Transparent;
+        };
+        header.MouseLeftButtonDown += (_, e) =>
+        {
+            _dragging = tab; _dragStart = e.GetPosition(this); _dragMoved = false;
+            header.CaptureMouse();
+            if (!ReferenceEquals(tab, _active)) TabSelected?.Invoke(tab);
+        };
+        header.MouseMove += (_, e) =>
+        {
+            if (_dragging != tab || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(_panel);
+            if (!_dragMoved && Math.Abs(e.GetPosition(this).X - _dragStart.X) < 6) return;
+            _dragMoved = true;
+            double w = _panel.TabWidth(_panel.ActualWidth <= 0 ? 1000 : ActualWidth - 190);
+            int target = (int)Math.Max(0, Math.Min(Tabs.Count - 1, Math.Floor(p.X / Math.Max(1, _panel.Children.Count > 0 ? _panel.Children[0].RenderSize.Width : w))));
+            int cur = Tabs.IndexOf(tab);
+            if (target != cur && cur >= 0) { Tabs.Move(cur, target); OrderChanged?.Invoke(); header.CaptureMouse(); }
+        };
+        header.MouseLeftButtonUp += (_, _) => { if (_dragging == tab) { _dragging = null; header.ReleaseMouseCapture(); } };
+        header.MouseDown += (_, e) => { if (e.ChangedButton == MouseButton.Middle) { TabCloseRequested?.Invoke(tab); e.Handled = true; } };
+        var menu = new ContextMenu();
+        var dup = new MenuItem { Header = "Dupliquer l'onglet" };
+        dup.Click += (_, _) => TabDuplicateRequested?.Invoke(tab);
+        var cls = new MenuItem { Header = "Fermer l'onglet" };
+        cls.Click += (_, _) => TabCloseRequested?.Invoke(tab);
+        menu.Items.Add(dup); menu.Items.Add(cls);
+        header.ContextMenu = menu;
+        return header;
+    }
+}
