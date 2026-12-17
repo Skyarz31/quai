@@ -57,7 +57,7 @@ State as of v0.3.1. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 | Open in Terminal | ✅ | Windows Terminal, otherwise PowerShell |
 | Image rotation, burn, print, format, eject | ⚠️ | Only through the native menu (Windows verbs) |
 | Map / disconnect network drive, uninstall a program, disk cleanup, optimize drives, Windows settings | ✅ | Command palette (`Ctrl+K`), "Windows" group |
-| OneDrive sync status (badges) | ❌ | |
+| OneDrive sync status (badges) | ✅ | Read-only, in the background; status bar summary |
 | Verify copies with a checksum | ➕ | Optional, Settings |
 | Checksum, links and junctions, open in VS Code | ➕ | Context menu → Tools |
 

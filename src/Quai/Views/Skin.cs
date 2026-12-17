@@ -66,6 +66,29 @@ public static class Skin
     /// <summary>Animations allowed? False if Windows asks to reduce them. Always ≤ 150 ms.</summary>
     public static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
 
+    /// <summary>
+    /// The gauge's sheen (determinate) and glide (indeterminate) are started here rather than by a template trigger: they are loading
+    /// indicators, the only animations the app keeps, and they follow the system's "animation effects" switch.
+    /// </summary>
+    public static void RegisterGauge() =>
+        EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ProgressBar), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
+        {
+            if (!AnimationsOn || s is not System.Windows.Controls.ProgressBar pb || pb.Template == null) return;
+            void Run(string part, double seconds, bool ease)
+            {
+                if (pb.Template.FindName(part, pb) is not System.Windows.Controls.Border b || b.Background is not LinearGradientBrush brush) return;
+                var move = new TranslateTransform(-1, 0);
+                var live = brush.Clone();   // brushes of a template are frozen: animate a copy
+                live.RelativeTransform = move;
+                b.Background = live;
+                var anim = new System.Windows.Media.Animation.DoubleAnimation(-1, 1, TimeSpan.FromSeconds(seconds)) { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever };
+                if (ease) anim.EasingFunction = new System.Windows.Media.Animation.SineEase { EasingMode = System.Windows.Media.Animation.EasingMode.EaseInOut };
+                move.BeginAnimation(TranslateTransform.XProperty, anim);
+            }
+            Run("Sheen", 1.8, false);
+            Run("Glide", 1.3, true);
+        }));
+
     public static void ApplyFromSettings()
     {
         Apply(PaletteFor(AppSettings.Current.Theme));

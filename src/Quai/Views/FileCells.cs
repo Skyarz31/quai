@@ -11,6 +11,8 @@ public sealed class ListCell : FileVisual
     public const double CellWidth = 240;
     public static double CellHeight => AppSettings.Current.Density == "compact" ? 26 : 30;
 
+    protected override Thickness CloudMargin => new(18, 13, 0, 0);
+
     public ListCell()
     {
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
@@ -35,6 +37,8 @@ public sealed class IconCell : FileVisual
     private static double Picture => CellWidth - 48;
     protected override int IconRequestSize => 192;
     protected override bool WantThumb => true;
+    protected override int CloudRow => 0;
+    protected override Thickness CloudMargin => new((CellWidth - 4) / 2 + Picture / 2 - 12, 6 + Picture - 10, 0, 0);
 
     public IconCell()
     {

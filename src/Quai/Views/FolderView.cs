@@ -22,7 +22,7 @@ namespace Quai.Views;
 /// The content of a folder: column header, virtualized list (Details / List / Icons), rectangle selection,
 /// drag and drop, in-place rename and tracking of the folder's changes. All disk reads happen off the UI thread.
 /// </summary>
-public sealed class FolderView : Grid
+public sealed partial class FolderView : Grid
 {
     private readonly ListBox _list = new();
     private readonly FileHeader _header = new();
@@ -175,6 +175,7 @@ public sealed class FolderView : Grid
         ColumnModel.SetBinMode(path == FolderReader.RecycleBin);
         _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
         ConfigureWatcher(path);
+        ResetCloud();
         _loadClock.Restart();
         LastFirstPaintMs = 0;
         _loadingTimer.Stop();
@@ -230,6 +231,7 @@ public sealed class FolderView : Grid
         UpdateMessage();
         StateChanged?.Invoke();
         LoadCompleted?.Invoke();
+        ScanCloud(false);
     }
 
     private void OnLoadError(Exception ex)
@@ -988,11 +990,13 @@ public sealed class FolderView : Grid
         }
         UpdateMessage();
         StateChanged?.Invoke();
+        ScanCloud(true);
     }
 
     public void Detach()
     {
         _cts?.Cancel();
+        _cloudCts?.Cancel(); _cloudTimer.Stop();
         if (_watcher != null) { _watcher.EnableRaisingEvents = false; _watcher.Dispose(); _watcher = null; }
     }
 }
