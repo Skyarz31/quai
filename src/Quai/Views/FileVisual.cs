@@ -1,0 +1,128 @@
+using System;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using Quai.Core;
+using Quai.Services;
+
+namespace Quai.Views;
+
+/// <summary>
+/// Base des trois présentations d'un élément (ligne Détails, cellule Liste, tuile Icônes). Reçoit son élément par le DataContext
+/// (ListBox virtualisée, conteneurs recyclés) et écrit directement dans ses contrôles : pas de liaisons coûteuses.
+/// </summary>
+public abstract class FileVisual : Grid, IRenameTarget
+{
+    protected FileItem? Item;
+    protected readonly Image Icon = new();
+    protected readonly TextBlock NameText = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, Tag = "name" };
+    protected readonly TextBox Edit = new() { Visibility = Visibility.Collapsed, MinHeight = 0, Padding = new Thickness(4, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _drop = new()
+    {
+        BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
+    };
+    private Action<string>? _commit;
+    private Action? _cancel;
+    private bool _finishing;
+
+    protected FileVisual()
+    {
+        Background = Brushes.Transparent;
+        RenderOptions.SetBitmapScalingMode(Icon, BitmapScalingMode.HighQuality);
+        Icon.IsHitTestVisible = false;
+        _drop.SetResourceReference(Border.BackgroundProperty, "TSelectBrush");
+        _drop.SetResourceReference(Border.BorderBrushProperty, "TAccentBrush");
+        SetColumnSpan(_drop, 8);
+        SetRowSpan(_drop, 8);
+        DataContextChanged += (_, e) => Rebind(e.OldValue as FileItem, e.NewValue as FileItem);
+        Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; if (Item != null) Refresh(); };
+        Unloaded += (_, _) => AppSettings.Changed -= OnSettingsChanged;
+        Edit.PreviewKeyDown += OnEditKey;
+        Edit.LostKeyboardFocus += (_, _) => FinishRename(true);
+    }
+
+    protected void AddDropMarker() => Children.Add(_drop);
+
+    public void SetDropHighlight(bool on) => _drop.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+
+    private void OnSettingsChanged() { if (Item != null) Refresh(); }
+
+    private void Rebind(FileItem? old, FileItem? now)
+    {
+        if (old != null)
+        {
+            old.PropertyChanged -= OnItemChanged;
+            if (ReferenceEquals(old.Visual, this)) old.Visual = null;
+        }
+        if (_commit != null) FinishRename(false);
+        Item = now;
+        if (now == null) return;
+        now.PropertyChanged += OnItemChanged;
+        now.Visual = this;
+        Refresh();
+    }
+
+    private void OnItemChanged(object? s, PropertyChangedEventArgs e)
+    {
+        if (Item == null) return;
+        if (e.PropertyName is nameof(FileItem.Icon) or nameof(FileItem.Thumb)) ApplyIcon();
+        else Refresh();
+    }
+
+    protected virtual int IconRequestSize => 32;
+    protected virtual bool WantThumb => false;
+
+    protected void ApplyIcon()
+    {
+        var it = Item;
+        if (it == null) return;
+        ImageSource? img = (WantThumb ? it.Thumb : null) ?? it.Icon ?? IconCache.GetFast(it);
+        Icon.Source = img;
+    }
+
+    /// <summary>Remplit les contrôles à partir de l'élément courant.</summary>
+    protected virtual void Refresh()
+    {
+        var it = Item!;
+        NameText.Text = it.DisplayName(AppSettings.Current.ShowExtensions);
+        Opacity = it.IsHidden ? 0.55 : 1.0;
+        ApplyIcon();
+        if (it.Icon == null || (WantThumb && it.Thumb == null)) IconCache.Request(it, IconRequestSize, WantThumb);
+    }
+
+    // ----- Renommage en place -----
+    public void BeginRename(Action<string> commit, Action cancel)
+    {
+        if (Item == null) { cancel(); return; }
+        _commit = commit; _cancel = cancel; _finishing = false;
+        Edit.Text = Item.Name;
+        NameText.Visibility = Visibility.Collapsed;
+        Edit.Visibility = Visibility.Visible;
+        Edit.Focus();
+        Keyboard.Focus(Edit);
+        int len = Item.IsDir || Item.IsDrive ? Item.Name.Length : Item.Name.Length - Item.Ext.Length;
+        Edit.Select(0, len);
+    }
+
+    private void OnEditKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) { e.Handled = true; FinishRename(true); }
+        else if (e.Key == Key.Escape) { e.Handled = true; FinishRename(false); }
+    }
+
+    private void FinishRename(bool apply)
+    {
+        if (_commit == null || _finishing) return;
+        _finishing = true;
+        var commit = _commit; var cancel = _cancel;
+        string text = Edit.Text;
+        _commit = null; _cancel = null;
+        Edit.Visibility = Visibility.Collapsed;
+        NameText.Visibility = Visibility.Visible;
+        if (apply && Item != null && text != Item.Name) commit!(text);
+        else cancel?.Invoke();
+        _finishing = false;
+    }
+}
