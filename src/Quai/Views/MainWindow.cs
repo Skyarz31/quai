@@ -20,8 +20,25 @@ public sealed partial class MainWindow : Window
 {
     private readonly TabBar _tabs = new();
     private readonly Sidebar _side = new();
-    private readonly FolderView _view = new();
-    private readonly Breadcrumb _crumb = new();
+    // Double volet : deux vues, deux fils d'Ariane, deux historiques ; « _view », « _crumb », « _tab » désignent toujours le volet actif.
+    private readonly FolderView _viewL = new(), _viewR = new();
+    private readonly Breadcrumb _crumbL = new(), _crumbR = new();
+    private int _active;            // 0 = gauche, 1 = droite
+    private bool _dual;
+    private readonly Grid _panes = new();
+    private readonly UndoStack _undo = new();
+    private Border _cardL = null!, _cardR = null!, _cardP = null!;
+    private GridSplitter _split1 = null!, _split2 = null!;
+
+    private static Border MakeCard()
+    {
+        var card = new Border { Style = (Style)Application.Current.Resources["Card"], ClipToBounds = true };
+        // clip arrondi : l'en-tête et les lignes ne dépassent pas des coins
+        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
+        return card;
+    }
+    private FolderView _view => _active == 0 ? _viewL : _viewR;
+    private Breadcrumb _crumb => _active == 0 ? _crumbL : _crumbR;
     private readonly OperationQueue _queue = new();
     private readonly TextBox _filter = new() { Width = 190, Height = 34, MinHeight = 34 };
     private readonly TextBlock _status = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
@@ -33,7 +50,8 @@ public sealed partial class MainWindow : Window
     private readonly ToggleButton _hiddenBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Fichiers cachés (Ctrl+H)" };
     private readonly ToggleButton _extBtn = new() { Content = "", Style = (Style)Application.Current.Resources["IconToggle"], ToolTip = "Extensions de fichiers" };
     private readonly ToggleButton[] _viewBtns = new ToggleButton[3];
-    private TabState _tab = new();
+    private TabState _tabL = new(), _tabR = new();
+    private TabState _tab { get => _active == 0 ? _tabL : _tabR; set { if (_active == 0) _tabL = value; else _tabR = value; } }
     private string? _pendingSelect;
 
     private static Button IconBtn(string glyph, string tip) =>
@@ -122,9 +140,9 @@ public sealed partial class MainWindow : Window
         var nav = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         nav.Children.Add(_back); nav.Children.Add(_forward); nav.Children.Add(_up); nav.Children.Add(_refresh);
         tools.Children.Add(nav);
-        Grid.SetColumn(_crumb, 1);
-        _crumb.VerticalAlignment = VerticalAlignment.Center;
-        tools.Children.Add(_crumb);
+        Grid.SetColumn(_crumbL, 1);
+        _crumbL.VerticalAlignment = VerticalAlignment.Center;
+        tools.Children.Add(_crumbL);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
         Grid.SetColumn(right, 2);
@@ -156,15 +174,45 @@ public sealed partial class MainWindow : Window
         Grid.SetRow(tools, 1);
         content.Children.Add(tools);
 
-        // Liste dans une carte arrondie
-        var card = new Border { Style = (Style)Application.Current.Resources["Card"], Margin = new Thickness(14, 0, 14, 0), ClipToBounds = true };
-        var cardGrid = new Grid();
-        cardGrid.Children.Add(_view);
-        // clip arrondi : l'en-tête et les lignes ne dépassent pas des coins
-        card.SizeChanged += (_, e) => card.Clip = new RectangleGeometry(new Rect(0, 0, e.NewSize.Width, e.NewSize.Height), 13, 13);
-        card.Child = cardGrid;
-        Grid.SetRow(card, 2);
-        content.Children.Add(card);
+        // Volets : gauche | droite (double volet) | aperçu — chacun dans une carte arrondie
+        _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+        _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0), MinWidth = 0 });
+        _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0) });
+        _panes.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0), MinWidth = 0 });
+        _cardL = MakeCard(); _cardL.Child = _viewL;
+        _cardL.Margin = new Thickness(14, 0, 0, 0);
+        _panes.Children.Add(_cardL);
+
+        var rightGrid = new Grid();
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(42) });
+        rightGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        _crumbR.Margin = new Thickness(8, 5, 8, 3);
+        rightGrid.Children.Add(_crumbR);
+        Grid.SetRow(_viewR, 1);
+        rightGrid.Children.Add(_viewR);
+        _cardR = MakeCard(); _cardR.Child = rightGrid;
+        Grid.SetColumn(_cardR, 2);
+        _panes.Children.Add(_cardR);
+
+        _split1 = new GridSplitter { Width = 8, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Visibility = Visibility.Collapsed };
+        Grid.SetColumn(_split1, 1);
+        _panes.Children.Add(_split1);
+
+        _cardP = MakeCard();
+        Grid.SetColumn(_cardP, 4);
+        _panes.Children.Add(_cardP);
+        _split2 = new GridSplitter { Width = 8, HorizontalAlignment = HorizontalAlignment.Stretch, Background = Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Visibility = Visibility.Collapsed };
+        Grid.SetColumn(_split2, 3);
+        _panes.Children.Add(_split2);
+        _cardP.Margin = new Thickness(0, 0, 14, 0);
+        _cardR.Margin = new Thickness(0);
+        _cardL.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => SetActivePane(0)), true);
+        _cardR.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, _) => SetActivePane(1)), true);
+        _cardL.GotKeyboardFocus += (_, _) => SetActivePane(0);
+        _cardR.GotKeyboardFocus += (_, _) => SetActivePane(1);
+        Grid.SetRow(_panes, 2);
+        content.Children.Add(_panes);
 
         // Barre d'état
         var statusBar = new Grid { Margin = new Thickness(26, 0, 26, 0) };
@@ -179,6 +227,17 @@ public sealed partial class MainWindow : Window
         return root;
     }
 
+    private void WireView(FolderView v, int pane)
+    {
+        v.NavigateRequested += p => { SetActivePane(pane); Navigate(p); };
+        v.OpenInNewTabRequested += p => OpenInNewTab(p);
+        v.StateChanged += () => { if (_active == pane) { UpdateStatus(); UpdatePreview(); } };
+        v.ContextMenuRequested += (item, _) => { SetActivePane(pane); ShowContextMenu(item); };
+        v.DropRequested += OnDropped;
+        v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
+        v.SortChanged += _ => v.Resort();
+    }
+
     private void WireEvents()
     {
         _back.Click += (_, _) => GoBack();
@@ -188,22 +247,19 @@ public sealed partial class MainWindow : Window
         _hiddenBtn.Click += (_, _) => ToggleHidden();
         _extBtn.Click += (_, _) => ToggleExtensions();
 
-        _crumb.PathSubmitted += spec => { Navigate(spec); };
-        _crumb.EditEnded += () => _view.FocusList();
+        _crumbL.PathSubmitted += spec => { SetActivePane(0); Navigate(spec); };
+        _crumbL.EditEnded += () => _viewL.FocusList();
+        _crumbR.PathSubmitted += spec => { SetActivePane(1); Navigate(spec); };
+        _crumbR.EditEnded += () => _viewR.FocusList();
 
         _side.NavigateRequested += p => Navigate(p);
         _side.OpenInNewTabRequested += p => OpenInNewTab(p);
         _side.DropRequested += OnDropped;
 
-        _view.NavigateRequested += p => Navigate(p);
-        _view.OpenInNewTabRequested += p => OpenInNewTab(p);
-        _view.StateChanged += UpdateStatus;
-        _view.ContextMenuRequested += (item, _) => ShowContextMenu(item);
-        _view.DropRequested += OnDropped;
-        _view.RenameRequested += OnRenameRequested;
-        _view.SortChanged += _ => _view.Resort();
+        WireView(_viewL, 0);
+        WireView(_viewR, 1);
 
-        _tabs.NewTabRequested += () => OpenInNewTab(_tab.Path.Length > 0 ? _tab.Path : Known.Home);
+        _tabs.NewTabRequested += () => OpenInNewTab(_tabL.Path.Length > 0 ? _tabL.Path : Known.Home);
         _tabs.TabSelected += SwitchTo;
         _tabs.TabCloseRequested += CloseTab;
         _tabs.TabDuplicateRequested += t => OpenInNewTab(t.Path);
@@ -258,15 +314,15 @@ public sealed partial class MainWindow : Window
         var paths = s.Tabs.Where(p => p == FolderReader.ThisPc || Directory.Exists(p)).ToList();
         if (paths.Count == 0) paths.Add(Known.Home);
         foreach (var p in paths) _tabs.Tabs.Add(new TabState { Path = p });
-        _tab = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
-        _tabs.SetActive(_tab);
+        _tabL = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
+        _tabs.SetActive(_tabL);
     }
 
     private void SaveTabs()
     {
         var s = AppSettings.Current;
         s.Tabs = _tabs.Tabs.Select(t => t.Path).ToList();
-        s.ActiveTab = Math.Max(0, _tabs.Tabs.IndexOf(_tab));
+        s.ActiveTab = Math.Max(0, _tabs.Tabs.IndexOf(_tabL));
         AppSettings.Notify(raise: false);
     }
 
@@ -280,15 +336,18 @@ public sealed partial class MainWindow : Window
             if (Directory.Exists(d0))
             {
                 var nt = new TabState { Path = d0 };
-                _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tab)) + 1, nt);
-                _tab = nt; _tabs.SetActive(nt);
+                _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1, nt);
+                _tabL = nt; _tabs.SetActive(nt);
                 _pendingSelect = sp0.Contains('|') ? sp0.Substring(sp0.IndexOf('|') + 1) : null;
             }
         }
+        ApplyPaneLayout();
         OnSettingsChanged();
-        _view.ApplyView(AppSettings.Current.View);
-        LoadTab(_tab, _pendingSelect);
-        Bench.Run(this, _view);
+        _viewL.ApplyView(AppSettings.Current.View);
+        LoadTab(_tabL, _pendingSelect);
+        if (AppSettings.Current.DualPane) { _dual = false; ToggleDualPane(); }
+        if (AppSettings.Current.ShowPreview) { AppSettings.Current.ShowPreview = false; TogglePreview(); }
+        Bench.Run(this, _viewL);
         if (App.Secondary) ShowForTest(); // --show palette|run|settings : pour les captures d'écran de test
     }
 
@@ -299,7 +358,8 @@ public sealed partial class MainWindow : Window
         var b = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         s.Left = b.Left; s.Top = b.Top; s.Width = b.Width; s.Height = b.Height;
         SaveTabs();
-        _view.Detach();
+        _viewL.Detach(); _viewR.Detach();
+        s.DualPane = _dual; s.RightPath = _tabR.Path;
         AppSettings.Save();
     }
 
@@ -369,10 +429,7 @@ public sealed partial class MainWindow : Window
         _crumb.SetPath(tab.Path);
         _side.SetCurrent(tab.Path);
         _tabs.UpdateVisuals();
-        _back.IsEnabled = tab.CanBack;
-        _forward.IsEnabled = tab.CanForward;
-        _up.IsEnabled = tab.Path != FolderReader.ThisPc;
-        Title = PathUtil.DisplayTitle(tab.Path) + " — Quai";
+        UpdateNavButtons();
         UpdateStatus();
     }
 
@@ -413,6 +470,7 @@ public sealed partial class MainWindow : Window
 
     private void SwitchTo(TabState tab)
     {
+        SetActivePane(0);
         _tab = tab;
         _tabs.SetActive(tab);
         LoadTab(tab, null);
@@ -423,7 +481,7 @@ public sealed partial class MainWindow : Window
     {
         if (path != FolderReader.ThisPc && !Directory.Exists(path)) return;
         var t = new TabState { Path = path };
-        int at = Math.Max(0, _tabs.Tabs.IndexOf(_tab)) + 1;
+        int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);
         SwitchTo(t);
     }
@@ -432,7 +490,7 @@ public sealed partial class MainWindow : Window
     {
         if (_tabs.Tabs.Count <= 1) { Close(); return; }
         int i = _tabs.Tabs.IndexOf(tab);
-        bool wasActive = ReferenceEquals(tab, _tab);
+        bool wasActive = ReferenceEquals(tab, _tabL);
         _tabs.Tabs.Remove(tab);
         if (wasActive) SwitchTo(_tabs.Tabs[Math.Min(i, _tabs.Tabs.Count - 1)]);
         else SaveTabs();
@@ -442,7 +500,7 @@ public sealed partial class MainWindow : Window
     {
         int n = _tabs.Tabs.Count;
         if (n < 2) return;
-        int i = (_tabs.Tabs.IndexOf(_tab) + delta + n) % n;
+        int i = (_tabs.Tabs.IndexOf(_tabL) + delta + n) % n;
         SwitchTo(_tabs.Tabs[i]);
     }
 

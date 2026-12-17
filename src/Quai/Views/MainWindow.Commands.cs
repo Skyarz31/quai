@@ -36,6 +36,10 @@ public sealed partial class MainWindow
         if (ctrl && !alt && key is Key.D1 or Key.D2 or Key.D3 && !shift) { SetView(key == Key.D1 ? "details" : key == Key.D2 ? "list" : "icons"); e.Handled = true; return; }
         if (ctrl && key == Key.H) { ToggleHidden(); e.Handled = true; return; }
         if (ctrl && key == Key.F) { _filter.Focus(); _filter.SelectAll(); e.Handled = true; return; }
+        if (key == Key.F3 && !ctrl && !alt) { ToggleDualPane(); e.Handled = true; return; }
+        if (alt && !ctrl && key == Key.P) { TogglePreview(); e.Handled = true; return; }
+        if (_dual && !ctrl && !alt && !shift && key is Key.F5 or Key.F6 && Keyboard.FocusedElement is not TextBox) { TransferToOtherPane(key == Key.F6); e.Handled = true; return; }
+        if (_dual && key == Key.Tab && !ctrl && !alt && Keyboard.FocusedElement is not TextBox) { SwitchPane(); e.Handled = true; return; }
         if (key == Key.F5 || (ctrl && key == Key.R)) { _view.Refresh(); e.Handled = true; return; }
         if (alt && key == Key.Left) { GoBack(); e.Handled = true; return; }
         if (alt && key == Key.Right) { GoForward(); e.Handled = true; return; }
@@ -51,6 +55,8 @@ public sealed partial class MainWindow
         if (ctrl && !shift && key == Key.C) { CopySelection(false); e.Handled = true; }
         else if (ctrl && !shift && key == Key.X) { CopySelection(true); e.Handled = true; }
         else if (ctrl && !shift && key == Key.V) { Paste(); e.Handled = true; }
+        else if (ctrl && !shift && key == Key.Z) { UndoLast(); e.Handled = true; }
+        else if (ctrl && (key == Key.Y || (shift && key == Key.Z))) { RedoLast(); e.Handled = true; }
         else if (ctrl && !shift && key == Key.A) { _view.SelectAll(); e.Handled = true; }
         else if (ctrl && shift && key == Key.N) { NewFolder(); e.Handled = true; }
         else if (ctrl && shift && key == Key.C) { CopyPath(); e.Handled = true; }
@@ -83,6 +89,14 @@ public sealed partial class MainWindow
 
     private void OnJobFinished(OperationJob job)
     {
+        if (job.State == JobState.Done || (job.State == JobState.Failed && job.Kind != OpKind.Recycle))
+        {
+            // Tout ce qui est réversible alimente « Annuler » (Ctrl+Z).
+            if (job.Kind == OpKind.Copy && job.CopiedTo.Count > 0)
+                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? $"Copier « {Path.GetFileName(job.CopiedTo[0])} »" : $"Copier {job.CopiedTo.Count} éléments", job.CopiedTo.ToList(), CopyOrigins(job)));
+            else if (job.Kind == OpKind.Move && job.Moved.Count > 0) _undo.Push(new MoveUndo(job.Moved.ToList()));
+            else if (job.Kind == OpKind.Recycle) { var gone = job.Sources.Where(s => !PathUtil.Exists(s)).ToList(); if (gone.Count > 0) _undo.Push(new RecycleUndo(gone)); }
+        }
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
         {
             var names = job.RecycleFailures.Select(Path.GetFileName).Cast<string>().ToList();
@@ -93,6 +107,19 @@ public sealed partial class MainWindow
         }
         else if (job.State == JobState.Failed && job.Errors.Count > 0)
             Toast.Show($"{job.Title} : {job.Errors[0]}" + (job.Errors.Count > 1 ? $" (+{job.Errors.Count - 1} autre(s))" : ""), true);
+    }
+
+    /// <summary>Associe chaque copie à sa source (même nom de fichier) pour pouvoir la refaire.</summary>
+    private static List<(string Source, string Dest)> CopyOrigins(OperationJob job)
+    {
+        var res = new List<(string, string)>();
+        foreach (var d in job.CopiedTo)
+        {
+            string name = Path.GetFileName(d.TrimEnd('\\'));
+            string? src = job.Sources.FirstOrDefault(s => string.Equals(Path.GetFileName(s.TrimEnd('\\')), name, StringComparison.OrdinalIgnoreCase));
+            res.Add((src ?? "", d));
+        }
+        return res;
     }
 
     public void CopySelection(bool cut)
@@ -139,7 +166,7 @@ public sealed partial class MainWindow
     {
         var sel = Targets();
         if (sel.Count == 0) return;
-        if (sel.Count > 1) { Toast.Show("Sélectionnez un seul élément pour le renommer (renommage en masse : phase 2)."); return; }
+        if (sel.Count > 1) { BulkRenameSelection(); return; }
         _view.BeginRename(sel[0]);
     }
 
@@ -147,6 +174,7 @@ public sealed partial class MainWindow
     {
         newName = newName.Trim();
         if (newName == item.Name) return;
+        string oldName = item.Name;
         string? err = FileOperations.Rename(item.FullPath, newName);
         if (err != null)
         {
@@ -155,6 +183,7 @@ public sealed partial class MainWindow
             return;
         }
         _view.ApplyRename(item, newName);
+        _undo.Push(new RenameUndo(new() { (Path.Combine(item.Dir, oldName), Path.Combine(item.Dir, newName)) }));
     }
 
     public void NewFolder() => Create(true);
@@ -169,6 +198,7 @@ public sealed partial class MainWindow
         if (err != null) { Toast.Show(err, true); return; }
         // re-lecture des noms : CreateFolder / CreateFile ont rempli `name`
         string created = folder ? name : name;
+        _undo.Push(new CreateUndo(folder ? $"Nouveau dossier « {created} »" : $"Nouveau fichier « {created} »", new() { Path.Combine(dir, created) }, null, folder));
         var it = _view.AddCreated(created, folder);
         if (it != null) _view.BeginRename(it);
     }
@@ -186,5 +216,42 @@ public sealed partial class MainWindow
         var t = _view.Selected;
         if (t.Count > 0) FileLauncher.Properties(t[0].FullPath);
         else if (_view.Path != FolderReader.ThisPc) FileLauncher.Properties(_view.Path);
+    }
+
+    // ============================================================================================
+    //  Renommage en masse et annuler / rétablir
+    // ============================================================================================
+
+    public void BulkRenameSelection()
+    {
+        var sel = Targets();
+        if (sel.Count < 2) { Toast.Show("Sélectionnez au moins deux éléments."); return; }
+        var entries = sel.Select(i => new RenameEntry(i.Dir, i.Name, i.IsDir, i.Modified)).ToList();
+        var plan = BulkRenameDialog.Show(this, entries);
+        if (plan == null) return;
+        var done = BulkRename.Apply(plan, out string? err);
+        if (err != null) Toast.Show("Renommage interrompu : " + err, true);
+        if (done.Count > 0)
+        {
+            _undo.Push(new RenameUndo(done));
+            Toast.Show(Format.Count(done.Count, "élément renommé", "éléments renommés") + " (Ctrl+Z pour annuler).");
+            _view.Refresh();
+        }
+    }
+
+    public void UndoLast()
+    {
+        string? err = _undo.Undo(out string? done);
+        if (err != null) { Toast.Show(err, true); return; }
+        Toast.Show("Annulé : " + done);
+        _viewL.Refresh(); if (_dual) _viewR.Refresh();
+    }
+
+    public void RedoLast()
+    {
+        string? err = _undo.Redo(out string? done);
+        if (err != null) { Toast.Show(err, true); return; }
+        Toast.Show("Rétabli : " + done);
+        _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 }

@@ -421,3 +421,170 @@ public class PaletteTests
     [Fact]
     public void Normalize_removes_accents_and_case() => Assert.Equal("elements caches", Quai.Views.CommandPalette.Normalize("Éléments Cachés"));
 }
+
+public class BulkRenameTests
+{
+    private static RenameEntry E(string name, bool dir = false) => new(@"C:\x", name, dir, new DateTime(2026, 3, 9));
+    private static List<string> Names(IEnumerable<RenamePlan> p) => p.Select(x => x.NewName).ToList();
+
+    [Fact]
+    public void Find_replace_keeps_extension()
+    {
+        var plan = BulkRename.Plan(new[] { E("IMG_001.JPG"), E("IMG_002.JPG") }, new BulkRenameOptions { Find = "IMG", Replace = "Photo", ExtMode = "lower" }, false);
+        Assert.Equal(new[] { "Photo_001.jpg", "Photo_002.jpg" }, Names(plan));
+    }
+
+    [Fact]
+    public void Counter_mask_pads_and_steps()
+    {
+        var plan = BulkRename.Plan(new[] { E("a.txt"), E("b.txt"), E("c.txt") }, new BulkRenameOptions { Mask = "Doc_{n:3}", Start = 5, Step = 5 }, false);
+        Assert.Equal(new[] { "Doc_005.txt", "Doc_010.txt", "Doc_015.txt" }, Names(plan));
+    }
+
+    [Fact]
+    public void Mask_tokens_name_date_parent()
+    {
+        var plan = BulkRename.Plan(new[] { E("rapport.pdf") }, new BulkRenameOptions { Mask = "{parent}_{date}_{name}" }, false);
+        Assert.Equal("x_2026-03-09_rapport.pdf", plan[0].NewName);
+    }
+
+    [Fact]
+    public void Regex_with_groups_and_case_modes()
+    {
+        var plan = BulkRename.Plan(new[] { E("2026-03-09 compte rendu.txt") }, new BulkRenameOptions { Find = @"^(\d+)-(\d+)-(\d+)", Replace = "$3.$2.$1", UseRegex = true, CaseMode = "upper" }, false);
+        Assert.Equal("09.03.2026 COMPTE RENDU.txt", plan[0].NewName);
+    }
+
+    [Fact]
+    public void Literal_find_does_not_interpret_dollar_signs()
+    {
+        var plan = BulkRename.Plan(new[] { E("a-b.txt") }, new BulkRenameOptions { Find = "-", Replace = "$1" }, false);
+        Assert.Equal("a$1b.txt", plan[0].NewName);
+    }
+
+    [Fact]
+    public void Dotfiles_have_no_extension() =>
+        Assert.Equal("Z.gitignore", BulkRename.Plan(new[] { E(".gitignore") }, new BulkRenameOptions { Prefix = "Z" }, false)[0].NewName);
+
+    [Fact]
+    public void Duplicates_and_invalid_names_are_reported()
+    {
+        var plan = BulkRename.Plan(new[] { E("a.txt"), E("b.txt") }, new BulkRenameOptions { Find = "[ab]", Replace = "x", UseRegex = true }, false);
+        Assert.All(plan, p => Assert.NotNull(p.Problem));
+        var bad = BulkRename.Plan(new[] { E("a.txt") }, new BulkRenameOptions { Replace = "", Find = "a", Suffix = "?" }, false);
+        Assert.NotNull(bad[0].Problem);
+        var rx = BulkRename.Plan(new[] { E("a.txt") }, new BulkRenameOptions { Find = "(", UseRegex = true }, false);
+        Assert.Contains("Expression", rx[0].Problem);
+    }
+
+    [Fact]
+    public void Apply_handles_swaps_and_chains_and_undo_restores()
+    {
+        using var t = new TempDir();
+        t.Write("a.txt", "A"); t.Write("b.txt", "B");
+        var plan = new List<RenamePlan>
+        {
+            new(new RenameEntry(t.Path, "a.txt", false, default), "b.txt", null),
+            new(new RenameEntry(t.Path, "b.txt", false, default), "a.txt", null),
+        };
+        var done = BulkRename.Apply(plan, out var err);
+        Assert.Null(err);
+        Assert.Equal(2, done.Count);
+        Assert.Equal("B", File.ReadAllText(t.Combine("a.txt")));
+        Assert.Equal("A", File.ReadAllText(t.Combine("b.txt")));
+        var undo = new RenameUndo(done);
+        Assert.Null(undo.Undo());
+        Assert.Equal("A", File.ReadAllText(t.Combine("a.txt")));
+        Assert.Null(undo.Redo());
+        Assert.Equal("B", File.ReadAllText(t.Combine("a.txt")));
+    }
+
+    [Fact]
+    public void Existing_file_blocks_rename_but_not_when_it_is_part_of_the_set()
+    {
+        using var t = new TempDir();
+        t.Write("a.txt"); t.Write("b.txt"); t.Write("keep.txt");
+        var e = new[] { new RenameEntry(t.Path, "a.txt", false, default) };
+        Assert.NotNull(BulkRename.Plan(e, new BulkRenameOptions { Mask = "keep" })[0].Problem);
+        Assert.Null(BulkRename.Plan(e, new BulkRenameOptions { Mask = "new" })[0].Problem);
+    }
+}
+
+public class UndoTests
+{
+    [Fact]
+    public void Move_undo_and_redo()
+    {
+        using var t = new TempDir();
+        string a = t.Write("a/f.txt", "x");
+        Directory.CreateDirectory(t.Combine("b"));
+        var job = new OperationJob(OpKind.Move, new[] { a }, t.Combine("b"));
+        FileOperations.Run(job);
+        var undo = new MoveUndo(job.Moved.ToList());
+        Assert.Null(undo.Undo());
+        Assert.True(File.Exists(a));
+        Assert.False(File.Exists(t.Combine("b", "f.txt")));
+        Assert.Null(undo.Redo());
+        Assert.True(File.Exists(t.Combine("b", "f.txt")));
+    }
+
+    [Fact]
+    public void Move_undo_refuses_to_overwrite()
+    {
+        using var t = new TempDir();
+        string a = t.Write("a/f.txt", "x");
+        Directory.CreateDirectory(t.Combine("b"));
+        var job = new OperationJob(OpKind.Move, new[] { a }, t.Combine("b"));
+        FileOperations.Run(job);
+        t.Write("a/f.txt", "other"); // l'emplacement d'origine a été reoccupé
+        Assert.NotNull(new MoveUndo(job.Moved.ToList()).Undo());
+        Assert.Equal("other", File.ReadAllText(a));
+    }
+
+    [Fact]
+    public void Stack_undo_redo_order_and_redo_cleared_by_new_action()
+    {
+        using var t = new TempDir();
+        string f = t.Write("a.txt");
+        var st = new UndoStack();
+        var pair = (t.Combine("a.txt"), t.Combine("b.txt"));
+        Assert.Null(FileOperations.Rename(f, "b.txt"));
+        st.Push(new RenameUndo(new() { pair }));
+        Assert.True(st.CanUndo); Assert.False(st.CanRedo);
+        Assert.Null(st.Undo(out _));
+        Assert.True(File.Exists(f)); Assert.True(st.CanRedo);
+        st.Push(new RenameUndo(new() { (t.Combine("zz.txt"), t.Combine("yy.txt")) }));
+        Assert.False(st.CanRedo);
+        Assert.Equal("Rien à rétablir.", st.Redo(out _));
+    }
+
+    [Fact]
+    public void Recycle_then_restore_from_the_real_recycle_bin()
+    {
+        using var t = new TempDir();
+        string f = t.Write("quai-undo-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".txt", "restore me");
+        var job = new OperationJob(OpKind.Recycle, new[] { f });
+        FileOperations.Run(job);
+        Assert.False(File.Exists(f));
+        var undo = new RecycleUndo(new() { f });
+        Assert.Null(undo.Undo());
+        Assert.True(File.Exists(f));
+        Assert.Equal("restore me", File.ReadAllText(f));
+        Assert.Null(undo.Redo());               // remet à la corbeille
+        Assert.False(File.Exists(f));
+        Assert.Null(undo.Undo());               // et la restaure : on ne laisse rien dans la corbeille de l'utilisateur
+        Assert.True(File.Exists(f));
+    }
+
+    [Fact]
+    public void Create_undo_recycles_the_created_folder()
+    {
+        using var t = new TempDir();
+        FileOperations.CreateFolder(t.Path, out var name);
+        var undo = new CreateUndo("x", new() { t.Combine(name) }, null, true);
+        Assert.Null(undo.Undo());
+        Assert.False(Directory.Exists(t.Combine(name)));
+        Assert.Null(undo.Redo());
+        Assert.True(Directory.Exists(t.Combine(name)));
+    }
+}
