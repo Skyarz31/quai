@@ -21,7 +21,7 @@ public static class SettingsDialog
 
         root.Children.Add(Section(Tr("Appearance")));
         root.Children.Add(Row(Tr("Theme"), Segmented(new[] { ("vice", "Vice City"), ("system", Tr("System")), ("light", Tr("Light")), ("dark", Tr("Dark")) }, s.Theme,
-            v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); }), Tr("Colors of the whole app. Vice City is the Miami sunset palette, System follows the Windows light/dark mode. Applies at once.")));
+            v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); }), Tr("Colors of the whole app. Vice City is the blue and pink of the GTA VI logo, System follows the Windows light/dark mode. Applies at once.")));
         root.Children.Add(Row(Tr("Density"), Segmented(new[] { ("comfortable", Tr("Comfortable")), ("compact", Tr("Compact")) }, s.Density,
             v => { s.Density = v; AppSettings.Notify(); }), Tr("Height of the rows in file lists. Compact fits more files on screen.")));
         root.Children.Add(Row(Tr("Interface size"), Segmented(new[] { ("100", "100 %"), ("115", "115 %"), ("130", "130 %"), ("150", "150 %") }, s.UiScale.ToString(),

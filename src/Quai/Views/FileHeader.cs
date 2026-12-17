@@ -62,6 +62,7 @@ public sealed class FileHeader : Border
             _cells[i] = cell;
             _grid.Children.Add(cell);
         }
+        _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         ContextMenu = BuildMenu();
         ContextMenuOpening += (_, _) => ContextMenu = BuildMenu();
         Loaded += (_, _) => { ColumnModel.Changed += Update; AppSettings.Changed += Update; Update(); };
@@ -100,8 +101,9 @@ public sealed class FileHeader : Border
     public void Update()
     {
         var s = AppSettings.Current;
-        _cols[0].Width = new GridLength(1, GridUnitType.Star);
+        _cols[0].Width = new GridLength(1000, GridUnitType.Star);
         _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
+        _cols[0].MaxWidth = ColumnModel.NameMaxWidth;
         for (int i = 0; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];

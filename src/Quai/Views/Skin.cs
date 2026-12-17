@@ -11,7 +11,8 @@ public sealed record Palette(
     string Name, bool Dark,
     Color Bg, Color Panel, Color Raised, Color Hover, Color Line, Color LineStrong,
     Color Text, Color Muted, Color Faint, Color Accent, Color OnAccent,
-    Color Danger, Color Warn, Color Ok, Color Thumb, Color Accent2);
+    Color Danger, Color Warn, Color Ok, Color Thumb, Color Accent2,
+    Color? Select = null);
 
 public static class Skin
 {
@@ -28,17 +29,15 @@ public static class Skin
         C("F5F5F7"), C("9A9AA1"), C("68686E"), C("0A84FF"), C("FFFFFF"),
         C("FF453A"), C("FFD60A"), C("30D158"), C("636366"), C("0A84FF"));
 
-    // Vice City = the two colors of the GTA VI logo, blue #395FCE and pink #FF8395, on a deep navy (night) or a pale blue-white (day).
-    // Flat and muted: no neon, no glow, no purple. The accent is the pink at night and the blue by day (the pink is too light for text on white).
+    // Vice City = the two colors of the GTA VI logo: blue #395FCE and pink #FF8395. Light and flat (no neon, no glow, no purple, no dark navy):
+    // a pale blue window, white cards, blue for everything that is "active" (links, sort arrow, buttons, focus), pink for selection and gradients.
     public static readonly Palette ViceDay = new("vice-day", false,
-        C("F6F8FF"), C("ECF0FC"), C("FFFFFF"), C("E3E9FA"), C("DDE3F5"), C("C3CCE8"),
-        C("14193A"), C("566090"), C("8791BA"), C("395FCE"), C("FFFFFF"),
-        C("C23A2E"), C("B26A00"), C("1E8A6E"), C("FFFFFF"), C("FF8395"));
+        C("E4EBFF"), C("D3DEFC"), C("FFFFFF"), C("D9E3FF"), C("C3D1F5"), C("97ACE6"),
+        C("101B45"), C("45558F"), C("7A89BA"), C("395FCE"), C("FFFFFF"),
+        C("C23A2E"), C("A86200"), C("1E8A6E"), C("FFFFFF"), C("FF8395"),
+        Select: Color.FromArgb(66, 0xFF, 0x83, 0x95));
 
-    public static readonly Palette ViceNight = new("vice-night", true,
-        C("0D1128"), C("141A3D"), C("1B2350"), C("28336B"), C("2A3466"), C("44509A"),
-        C("F6F7FF"), C("A9B2DC"), C("7882B5"), C("FF8395"), C("2A0A14"),
-        C("F0614F"), C("F2B35E"), C("5CC8A8"), C("5B67B0"), C("395FCE"));
+    public static readonly Palette ViceNight = ViceDay;
 
     public static Palette Current { get; private set; } = ViceNight;
     public static bool Dark => Current.Dark;
@@ -97,7 +96,7 @@ public static class Skin
 
     /// <summary>
     /// The 4 themes:
-    ///   vice   = Vice City, the Terminus identity (blue #395FCE and pink #FF8395 on navy);
+    ///   vice   = Vice City, the Terminus identity (light blue #395FCE and pink #FF8395);
     ///   system = follows Windows (neutral Dark or Light);
     ///   light  = neutral Light; dark = neutral Dark (gray/black, no Vice City tint).
     /// </summary>
@@ -128,14 +127,34 @@ public static class Skin
         var grad = new LinearGradientBrush(p.Accent, p.Accent2, 0);
         grad.Freeze();
         res["TAccentGradBrush"] = grad;
-        Set("TSelect", A(p.Accent, dark ? (byte)46 : (byte)26));
+        Set("TSelect", p.Select ?? A(p.Accent, dark ? (byte)46 : (byte)26));
         Set("TSection", A(p.Accent, dark ? (byte)26 : (byte)16));
         Set("TOverlay", A(p.Text, dark ? (byte)14 : (byte)9));
         Set("TWarnSoft", A(p.Warn, 46)); Set("TOkSoft", A(p.Ok, 40)); Set("TDangerSoft", A(p.Danger, 34));
         Set("TSmoke", A(Colors.Black, dark ? (byte)160 : (byte)90));
-        Set("TSelection", A(p.Accent, 120));
+        Set("TSelection", p.Select != null ? A(p.Accent2, 110) : A(p.Accent, 120));
         res["TFont"] = Font;
         res["TIcons"] = Icons;
+        Applied?.Invoke();
+    }
+
+    /// <summary>Raised after a palette is applied (the left rail re-skins itself for Vice City).</summary>
+    public static event Action? Applied;
+
+    /// <summary>Vice City puts the blue on the left rail itself (white text, pink selection): colors local to the rail, nothing global.</summary>
+    public static bool BlueRail => Current.Name.StartsWith("vice", StringComparison.Ordinal);
+
+    public static ResourceDictionary RailResources()
+    {
+        var p = Current;
+        var white = Colors.White;
+        var d = new ResourceDictionary();
+        void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
+        Set("TText", white); Set("TMuted", A(white, 225)); Set("TFaint", A(white, 170));
+        Set("TSelect", p.Accent2); Set("TOverlay", A(white, 40)); Set("TLine", A(white, 60)); Set("TLineStrong", A(white, 90));
+        Set("TAccent", p.Text); Set("TOnAccent", p.Accent);
+        var g = new LinearGradientBrush(white, p.Accent2, 45); g.Freeze(); d["TAccentGradBrush"] = g;
+        return d;
     }
 
     public static Brush Brush(string key) => (Brush)Application.Current.Resources[key + "Brush"];

@@ -98,6 +98,14 @@ public sealed partial class MainWindow : Window
         _rail = rail;
         rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush");
         rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
+        void SkinRail()
+        {
+            rail.Resources = Skin.BlueRail ? Skin.RailResources() : new ResourceDictionary();
+            if (Skin.BlueRail) { rail.Background = new SolidColorBrush(Skin.Current.Accent); rail.BorderBrush = Brushes.Transparent; }
+            else { rail.SetResourceReference(Border.BackgroundProperty, "TPanelBrush"); rail.SetResourceReference(Border.BorderBrushProperty, "TLineBrush"); }
+        }
+        Skin.Applied += SkinRail; Closed += (_, _) => Skin.Applied -= SkinRail;
+        SkinRail();
         var railGrid = new Grid();
         railGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(56) });
         railGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
