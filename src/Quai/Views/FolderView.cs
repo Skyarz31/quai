@@ -123,6 +123,7 @@ public sealed partial class FolderView : Grid
         _list.IsTextSearchEnabled = true; // type the first letters of a name to jump to it, like in Explorer
         _list.SizeChanged += (_, _) => UpdateRowWidth();
         _list.PreviewMouseWheel += OnBandWheel;
+        IconCache.ExtWarmed += OnExtWarmed;
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.ViewportWidthChange != 0) UpdateRowWidth(); }));
         _list.Loaded += (_, _) => { _scroll = null; UpdateRowWidth(); ColumnModel.Changed += UpdateRowWidth; };
         _list.Unloaded += (_, _) => ColumnModel.Changed -= UpdateRowWidth;
@@ -465,6 +466,14 @@ public sealed partial class FolderView : Grid
         _header.Update();
         ApplyGrouping();
         UpdateRowWidth();
+    }
+
+    private void OnExtWarmed(string key)
+    {
+        if (!_loaded && _items.Count == 0) return;
+        bool dir = key == "\\dir";
+        foreach (var it in _items)
+            if (it.Visual != null && (dir ? it.IsDir : !it.IsDir && string.Equals(it.Ext, key, StringComparison.OrdinalIgnoreCase))) it.NotifyRefresh();
     }
 
     private ScrollViewer? _scroll;

@@ -49,6 +49,9 @@ public sealed class FileItem : INotifyPropertyChanged
 
     public bool IsHidden => (Attributes & FileAttributes.Hidden) != 0;
 
+    /// <summary>Tells the row showing this item to redraw (its type name or generic icon has just been loaded).</summary>
+    public void NotifyRefresh() => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Refresh"));
+
     private ImageSource? _icon;
     public ImageSource? Icon
     {
