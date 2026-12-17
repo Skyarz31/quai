@@ -41,6 +41,9 @@ public static class ColumnModel
 
     public static int Count => All.Count;
 
+    /// <summary>The name column grows with the window up to here, then the other columns stay next to it (a 1,400 px gap between a name and its date is unreadable).</summary>
+    public const double NameMaxWidth = 560;
+
     public static event Action? Changed;
 
     /// <summary>True while a Recycle Bin is displayed: the bin columns replace the date columns.</summary>

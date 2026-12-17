@@ -8,26 +8,26 @@ Clean and muted, Apple-inspired. Solid backgrounds (no Mica, no acrylic), cards 
 
 ## Palettes
 
-Each palette has 18 roles. Default dark = **Vice night**, default light = **Vice day**.
+Each palette has 18 roles. Vice City is a single light palette (the dark Vice night was dropped). The left rail is painted with Accent and uses white text, Accent2 for its selection; file-row selection is Accent2 at 26% opacity.
 
-| Role | Vice night (dark) | Vice day (light) | Midnight (classic dark) | Snow (classic light) |
+| Role | Vice City | Vice City (same) | Midnight (classic dark) | Snow (classic light) |
 |---|---|---|---|---|
-| Bg (window background) | `#0D1128` | `#F6F8FF` | `#1C1C1E` | `#F6F6F9` |
-| Panel (rail, headers, bars) | `#141A3D` | `#ECF0FC` | `#252527` | `#ECECF1` |
-| Raised (cards, menus, fields) | `#1B2350` | `#FFFFFF` | `#2C2C2E` | `#FFFFFF` |
-| Hover (tracks, solid hover) | `#28336B` | `#E3E9FA` | `#3A3A3C` | `#E5E5EB` |
-| Line (rule) | `#2A3466` | `#DDE3F5` | `#38383B` | `#E0E0E7` |
-| LineStrong (window border, menus) | `#44509A` | `#C3CCE8` | `#545458` | `#C6C6CE` |
-| Text | `#F6F7FF` | `#14193A` | `#F5F5F7` | `#1D1D1F` |
-| Muted | `#A9B2DC` | `#566090` | `#9A9AA1` | `#6C6C72` |
-| Faint | `#7882B5` | `#8791BA` | `#68686E` | `#9B9BA3` |
-| Accent | `#FF8395` | `#395FCE` | `#0A84FF` | `#0071E3` |
-| OnAccent | `#2A0A14` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
-| Accent2 (gradient end) | `#395FCE` | `#FF8395` | `#0A84FF` | `#0071E3` |
-| Danger | `#F0614F` | `#C23A2E` | `#FF453A` | `#E5372E` |
-| Warn | `#F2B35E` | `#B26A00` | `#FFD60A` | `#B38600` |
-| Ok | `#5CC8A8` | `#1E8A6E` | `#30D158` | `#248A3D` |
-| Thumb (segment pill, switch button) | `#5B67B0` | `#FFFFFF` | `#636366` | `#FFFFFF` |
+| Bg (window background) | `#E4EBFF` | `#E4EBFF` | `#1C1C1E` | `#F6F6F9` |
+| Panel (rail, headers, bars) | `#D3DEFC` | `#D3DEFC` | `#252527` | `#ECECF1` |
+| Raised (cards, menus, fields) | `#FFFFFF` | `#FFFFFF` | `#2C2C2E` | `#FFFFFF` |
+| Hover (tracks, solid hover) | `#D9E3FF` | `#D9E3FF` | `#3A3A3C` | `#E5E5EB` |
+| Line (rule) | `#C3D1F5` | `#C3D1F5` | `#38383B` | `#E0E0E7` |
+| LineStrong (window border, menus) | `#97ACE6` | `#97ACE6` | `#545458` | `#C6C6CE` |
+| Text | `#101B45` | `#101B45` | `#F5F5F7` | `#1D1D1F` |
+| Muted | `#45558F` | `#45558F` | `#9A9AA1` | `#6C6C72` |
+| Faint | `#7A89BA` | `#7A89BA` | `#68686E` | `#9B9BA3` |
+| Accent | `#395FCE` | `#395FCE` | `#0A84FF` | `#0071E3` |
+| OnAccent | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
+| Accent2 (gradient end) | `#FF8395` | `#FF8395` | `#0A84FF` | `#0071E3` |
+| Danger | `#C23A2E` | `#C23A2E` | `#FF453A` | `#E5372E` |
+| Warn | `#A86200` | `#A86200` | `#FFD60A` | `#B38600` |
+| Ok | `#1E8A6E` | `#1E8A6E` | `#30D158` | `#248A3D` |
+| Thumb (segment pill, switch button) | `#FFFFFF` | `#FFFFFF` | `#636366` | `#FFFFFF` |
 
 ### Derived tints (computed from the palette)
 
@@ -185,7 +185,7 @@ Four choices, in Settings → Appearance:
 
 | Theme | Palette | Description |
 |---|---|---|
-| **Vice City** | Vice night (Terminus) | Deep navy night, pink accent `#FF8395` and blue `#395FCE` (the two colors of the GTA VI logo). Flat and muted, never neon or purple. This is the Terminus identity. |
+| **Vice City** | Vice night (Terminus) | Light theme built on the two colors of the GTA VI logo: blue `#395FCE` (the left rail itself, white text, plus every active element) and pink `#FF8395` (selection, gradients), on a pale blue window with white cards. Flat, never neon, never dark navy. |
 | **System** | Dark or Light | Follows the Windows application theme live. |
 | **Light** | Snow | A very light neutral gray, blue accent `#0071E3`. No Vice City tint. |
 | **Dark** | Midnight | A true dark mode: neutral gray/black (`#1C1C1E`), blue accent `#0A84FF`. **Not** a darkened Vice City. |

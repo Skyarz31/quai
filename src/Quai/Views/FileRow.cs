@@ -30,6 +30,7 @@ public sealed class FileRow : FileVisual
     public FileRow()
     {
         for (int i = 0; i < ColumnModel.Count; i++) { _cols[i] = new ColumnDefinition(); ColumnDefinitions.Add(_cols[i]); }
+        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // absorbs the room the name column does not take
 
         var nameGrid = new Grid { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
@@ -48,7 +49,7 @@ public sealed class FileRow : FileVisual
         }
         SetColumnSpan(nameGrid, 1);
         AddDropMarker();
-        SetColumnSpan(Children[Children.Count - 1], ColumnModel.Count);
+        SetColumnSpan(Children[Children.Count - 1], ColumnModel.Count + 1);
 
         ApplyColumns();
         Loaded += (_, _) => { ColumnModel.Changed += ApplyColumns; ApplyColumns(); };
@@ -58,8 +59,9 @@ public sealed class FileRow : FileVisual
     private void ApplyColumns()
     {
         Height = RowHeight;
-        _cols[0].Width = new GridLength(1, GridUnitType.Star);
+        _cols[0].Width = new GridLength(1000, GridUnitType.Star);
         _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
+        _cols[0].MaxWidth = ColumnModel.NameMaxWidth;
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
