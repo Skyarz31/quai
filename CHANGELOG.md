@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.2
+
+### Fixed
+- **The title-bar buttons work again**: minimize, maximize / restore and close did nothing because no command was attached to them. They now work in every window.
+
 ## 0.3.1
 
 ### New
