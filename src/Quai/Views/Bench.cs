@@ -103,6 +103,8 @@ internal static class Bench
             times.Add(sw.Elapsed.TotalMilliseconds);
         }
         _clickReport = "select_to_idle_ms=" + string.Join(" ", times.Select(t => t.ToString("F1")));
+        await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+        _clickReport += "\n" + view.BandSelfTest();
     }
 
     private static async System.Threading.Tasks.Task Task(string path, MainWindow window, string outFile)
