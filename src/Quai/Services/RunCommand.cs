@@ -7,7 +7,7 @@ using Quai.Core;
 
 namespace Quai.Services;
 
-public enum RunKind { None, Folder, File, Url, Shell, Program }
+public enum RunKind { None, Folder, File, Url, Shell, Program, Unsupported }
 
 /// <summary>What Quai will do with a line typed into "Run" (the equivalent of Win+R).</summary>
 public sealed record RunTarget(RunKind Kind, string Target, string Args = "");
@@ -30,7 +30,14 @@ public static class RunCommand
 
         if (UrlRx.IsMatch(text)) return new(RunKind.Url, text);
         if (text.StartsWith("www.", StringComparison.OrdinalIgnoreCase) && !text.Contains(' ')) return new(RunKind.Url, "https://" + text);
-        if (SchemeRx.IsMatch(text) && !text.Contains(' ') || text.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        if (text.StartsWith("shell:", StringComparison.OrdinalIgnoreCase))
+        {
+            // Windows places (startup, AppData, Recycle Bin…) open inside Quai, never in the Windows Explorer.
+            string? place = ShellFolders.Resolve(text);
+            if (place != null) return new(RunKind.Folder, place);
+            return text.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase) ? new(RunKind.Shell, text) : new(RunKind.Unsupported, text);
+        }
+        if (SchemeRx.IsMatch(text) && !text.Contains(' '))
             return new(RunKind.Shell, text);
 
         string whole = text.Trim('"');
@@ -78,6 +85,7 @@ public static class RunCommand
     public static string? Start(RunTarget t, string cwd, bool admin)
     {
         if (t.Kind is RunKind.None or RunKind.Folder) return null;
+        if (t.Kind == RunKind.Unsupported) return Tr("Quai cannot show this Windows place: {0}", t.Target);
         try
         {
             var psi = new ProcessStartInfo(t.Target) { UseShellExecute = true };
@@ -85,7 +93,7 @@ public static class RunCommand
             if (t.Kind is RunKind.Program or RunKind.File)
             {
                 string? wd = t.Kind == RunKind.File || t.Args.Length == 0 ? Path.GetDirectoryName(t.Target) : null;
-                psi.WorkingDirectory = Directory.Exists(cwd) && cwd != FolderReader.ThisPc ? cwd : (!string.IsNullOrEmpty(wd) && Directory.Exists(wd) ? wd : Known.Home);
+                psi.WorkingDirectory = Directory.Exists(cwd) && !FolderReader.IsVirtual(cwd) ? cwd : (!string.IsNullOrEmpty(wd) && Directory.Exists(wd) ? wd : Known.Home);
             }
             if (admin) psi.Verb = "runas";
             Process.Start(psi)?.Dispose();

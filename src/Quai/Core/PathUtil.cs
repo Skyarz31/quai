@@ -63,7 +63,10 @@ public static class PathUtil
 
     public static string DisplayTitle(string path)
     {
-        if (path == FolderReader.ThisPc) return "Ce PC";
+        if (path == FolderReader.ThisPc) return Tr("This PC");
+        if (path == FolderReader.RecycleBin) return Tr("Recycle Bin");
+        if (path == FolderReader.Network) return Tr("Network");
+        if (FolderReader.IsServer(path)) return path.TrimEnd('\\');
         string t = Path.GetFileName(Path.TrimEndingDirectorySeparator(path));
         return t.Length > 0 ? t : path;
     }

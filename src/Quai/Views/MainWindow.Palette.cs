@@ -57,7 +57,7 @@ public sealed partial class MainWindow
         var l = new List<PaletteItem>();
         void C(string title, string group, string keys, Action run, string glyph = "\uE768", bool enabled = true) => l.Add(new PaletteItem(Tr(title), Tr(group), keys, run, glyph, enabled, title));
         bool sel = _view.SelectedCount > 0;
-        bool real = _view.Path != FolderReader.ThisPc;
+        bool real = !_view.IsVirtual;
 
         C("Run…", "Win+R", "Ctrl+Shift+R", () => ShowRun(), "\uE7C1");
         C("Go to folder… (edit path)", "Navigation", "Ctrl+L", () => _crumb.BeginEdit(), "\uE8DA");
@@ -66,6 +66,14 @@ public sealed partial class MainWindow
         C("Parent folder", "Navigation", "Alt+↑", GoUp, "\uE74A");
         C("Refresh", "Navigation", "F5", () => _view.Refresh(), "\uE72C");
         C("This PC", "Navigation", "", () => Navigate(FolderReader.ThisPc), "\uE770");
+        C("Recycle Bin", "Navigation", "", () => Navigate(FolderReader.RecycleBin), "\uE74D");
+        C("Network", "Navigation", "", () => Navigate(FolderReader.Network), "\uE839");
+        if (_view.IsRecycleBin)
+        {
+            C("Restore selected items", "Files", "", RestoreSelected, "\uE777", sel);
+            C("Restore all items", "Files", "", RestoreAll, "\uE777");
+            C("Empty Recycle Bin", "Files", "", EmptyBin, "\uE74D");
+        }
         foreach (var (name, path) in new[] { (Tr("Desktop"), Known.Desktop), (Tr("Downloads"), Known.Downloads), (Tr("Documents"), Known.Documents), (Tr("Pictures"), Known.Pictures), (Tr("Music"), Known.Music), (Tr("Videos"), Known.Videos), (Tr("Home folder"), Known.Home) })
             if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) { string p = path; C(Tr("Go to: {0}", name), "Navigation", "", () => Navigate(p), "\uE8DA"); }
         foreach (var f in AppSettings.Current.Favorites.Where(Directory.Exists)) { string p = f; C(Tr("Go to favorite: {0}", PathUtil.DisplayTitle(f)), "Favorites", "", () => Navigate(p), "\uE734"); }

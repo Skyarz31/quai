@@ -133,8 +133,15 @@ public sealed class Breadcrumb : Border
     private void Rebuild()
     {
         _segments.Children.Clear();
-        _segments.Children.Add(MakeSegment("Ce PC", FolderReader.ThisPc, includeChevron: _path != FolderReader.ThisPc));
+        _segments.Children.Add(MakeSegment(Tr("This PC"), FolderReader.ThisPc, includeChevron: _path != FolderReader.ThisPc));
         if (_path == FolderReader.ThisPc || _path.Length == 0) return;
+        if (_path == FolderReader.RecycleBin) { _segments.Children.Add(MakeSegment(Tr("Recycle Bin"), _path, includeChevron: false)); return; }
+        if (_path == FolderReader.Network || FolderReader.IsServer(_path))
+        {
+            _segments.Children.Add(MakeSegment(Tr("Network"), FolderReader.Network, includeChevron: _path != FolderReader.Network));
+            if (_path != FolderReader.Network) _segments.Children.Add(MakeSegment(_path.TrimEnd('\\'), _path, includeChevron: false));
+            return;
+        }
         string root = System.IO.Path.GetPathRoot(_path) ?? "";
         var parts = new List<(string Label, string Full)>();
         if (root.Length > 0) parts.Add((root.TrimEnd('\\'), root));
@@ -183,6 +190,7 @@ public sealed class Breadcrumb : Border
     {
         List<string> dirs;
         if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
+        else if (full == FolderReader.Network) dirs = NetworkBrowser.MappedDrives().Select(d => d.FullPath).ToList();
         else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
         if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = Tr("(no subfolders)"), IsEnabled = false });
@@ -219,7 +227,7 @@ public sealed class Breadcrumb : Border
         _editing = true;
         _segments.Visibility = Visibility.Collapsed;
         _edit.Visibility = Visibility.Visible;
-        _edit.Text = _path == FolderReader.ThisPc ? "" : _path;
+        _edit.Text = _path == FolderReader.ThisPc ? "" : _path == FolderReader.RecycleBin || _path == FolderReader.Network ? PathUtil.DisplayTitle(_path) : _path;
         SetResourceReference(BorderBrushProperty, "TAccentBrush");
         _edit.Focus();
         Keyboard.Focus(_edit);
@@ -280,10 +288,26 @@ public sealed class Breadcrumb : Border
         _suggestTimer.Stop(); _suggestTimer.Start();
     }
 
+    /// <summary>Quai's own places by name ("recycle bin", "network", "\\\\computer", "shell:startup"), in English or in the app's language.</summary>
+    private static string? PlaceByName(string text)
+    {
+        if (text.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) return Quai.Services.ShellFolders.Resolve(text);
+        if (FolderReader.IsServer(text)) return text.TrimEnd('\\');
+        foreach (var (path, names) in new[]
+        {
+            (FolderReader.ThisPc, new[] { "this pc", Tr("This PC") }),
+            (FolderReader.RecycleBin, new[] { "recycle bin", Tr("Recycle Bin") }),
+            (FolderReader.Network, new[] { "network", Tr("Network") }),
+        })
+            if (names.Any(n => string.Equals(n, text, StringComparison.CurrentCultureIgnoreCase))) return path;
+        return null;
+    }
+
     private void Submit()
     {
         string text = Environment.ExpandEnvironmentVariables(_edit.Text.Trim().Trim('"'));
-        if (text.Length == 0 || text.Equals("ce pc", StringComparison.CurrentCultureIgnoreCase)) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
+        if (text.Length == 0) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
+        if (PlaceByName(text) is { } place) { EndEdit(); PathSubmitted?.Invoke(place); return; }
         if (text.Length == 2 && text[1] == ':') text += "\\";
         try { text = System.IO.Path.GetFullPath(text); } catch { }
         if (Directory.Exists(text)) { EndEdit(); PathSubmitted?.Invoke(text); return; }

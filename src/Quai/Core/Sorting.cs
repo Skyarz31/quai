@@ -52,6 +52,8 @@ public static class Sorting
         {
             "date" => (x, y) => Folders(x, y) ?? dir * Chain(x.Modified.CompareTo(y.Modified), x, y),
             "created" => (x, y) => Folders(x, y) ?? dir * Chain(x.Created.CompareTo(y.Created), x, y),
+            "deleted" => (x, y) => dir * Chain((x.Bin?.Deleted ?? default).CompareTo(y.Bin?.Deleted ?? default), x, y),
+            "orig" => (x, y) => dir * Chain(string.Compare(x.Dir, y.Dir, StringComparison.OrdinalIgnoreCase), x, y),
             "size" => (x, y) => Folders(x, y) ?? (x.IsDir ? NaturalCompare(x.Name, y.Name) * dir : dir * Chain(x.Size.CompareTo(y.Size), x, y)),
             "type" => (x, y) => Folders(x, y) ?? dir * Chain(string.Compare(TypeKey(x), TypeKey(y), StringComparison.OrdinalIgnoreCase), x, y),
             _ => (x, y) => Folders(x, y) ?? dir * NaturalCompare(x.Name, y.Name),

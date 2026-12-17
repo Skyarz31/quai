@@ -4,6 +4,11 @@
 
     <!-- The T… keys (TBgBrush, TPanelBrush, TAccentBrush…) are defined by Skin.Apply. Values: docs/DESIGN.md -->
 
+    <!-- No animation anywhere: menus, tooltips and drop-downs appear instantly (WPF reads these keys instead of the Windows setting). -->
+    <PopupAnimation x:Key="{x:Static SystemParameters.MenuPopupAnimationKey}">None</PopupAnimation>
+    <PopupAnimation x:Key="{x:Static SystemParameters.ToolTipPopupAnimationKey}">None</PopupAnimation>
+    <PopupAnimation x:Key="{x:Static SystemParameters.ComboBoxPopupAnimationKey}">None</PopupAnimation>
+
     <DropShadowEffect x:Key="SoftShadow" BlurRadius="20" ShadowDepth="2" Direction="270" Opacity="0.10" Color="#000000" />
 
     <!-- ===== Textes ===== -->

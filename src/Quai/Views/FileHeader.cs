@@ -73,7 +73,7 @@ public sealed class FileHeader : Border
         var m = new ContextMenu();
         foreach (var c in ColumnModel.All)
         {
-            if (c.Id == "name") continue;
+            if (c.Id == "name" || c.BinOnly) continue;
             var item = new MenuItem { Header = c.Title, IsCheckable = true, IsChecked = c.Visible, StaysOpenOnClick = true };
             var cc = c;
             item.Click += (_, _) => { cc.Visible = item.IsChecked; ColumnModel.Commit(); };
@@ -105,8 +105,8 @@ public sealed class FileHeader : Border
         for (int i = 0; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            if (i > 0) _cols[i].Width = new GridLength(c.Visible ? c.Width : 0);
-            _cells[i].Visibility = c.Visible ? Visibility.Visible : Visibility.Collapsed;
+            if (i > 0) _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
+            _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
             bool sorted = s.SortColumn == c.Id;
             _titles[i].Text = c.Title + (sorted ? (s.SortDescending ? "  ▼" : "  ▲") : "");
             _titles[i].SetResourceReference(TextBlock.ForegroundProperty, sorted ? "TAccentBrush" : "TMutedBrush");

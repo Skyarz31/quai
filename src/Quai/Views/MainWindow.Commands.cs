@@ -102,7 +102,8 @@ public sealed partial class MainWindow
         }
     }
 
-    private List<FileItem> Targets() => _view.Selected.Where(i => !i.IsDrive).ToList();
+    /// <summary>Selected items that file commands (copy, delete, rename…) may act on. Computers and shares of the Network are never targets.</summary>
+    private List<FileItem> Targets() => _view.IsVirtual && !_view.IsRecycleBin && !_view.IsThisPc ? new() : _view.Selected.Where(i => !i.IsDrive).ToList();
 
     private void Enqueue(OperationJob job)
     {
@@ -114,6 +115,7 @@ public sealed partial class MainWindow
 
     private void OnJobFinished(OperationJob job)
     {
+        if (_view.IsRecycleBin && job.Kind is OpKind.Recycle or OpKind.Delete) _view.Refresh();
         if (job.State == JobState.Done || (job.State == JobState.Failed && job.Kind != OpKind.Recycle))
         {
             // Everything reversible feeds "Undo" (Ctrl+Z).
@@ -151,6 +153,7 @@ public sealed partial class MainWindow
     {
         var t = Targets();
         if (t.Count == 0) return;
+        if (cut && _view.IsRecycleBin) { Toast.Show(Tr("Use Restore to take items out of the Recycle Bin."), true); return; }
         if (!ClipboardFiles.Set(t.Select(i => i.FullPath).ToArray(), cut)) Toast.Show(Tr("The clipboard is busy, try again."), true);
         else Toast.Show(cut ? Tr("{0} cut", Format.Count(t.Count, "item", "items")) : Tr("{0} copied", Format.Count(t.Count, "item", "items")));
     }
@@ -158,7 +161,7 @@ public sealed partial class MainWindow
     public void Paste(string? into = null)
     {
         string dest = into ?? _view.Path;
-        if (dest == FolderReader.ThisPc || dest.Length == 0) return;
+        if (FolderReader.IsVirtual(dest) || dest.Length == 0) return;
         var files = ClipboardFiles.Get(out bool cut).Where(PathUtil.Exists).ToArray();
         if (files.Length == 0) { Toast.Show(Tr("Nothing to paste.")); return; }
         Enqueue(new OperationJob(cut ? OpKind.Move : OpKind.Copy, files, dest));
@@ -167,6 +170,7 @@ public sealed partial class MainWindow
 
     private void OnDropped(string[] paths, string dest, DragDropEffects fx)
     {
+        if (dest == FolderReader.RecycleBin) { Enqueue(new OperationJob(OpKind.Recycle, paths)); return; }   // dropped on the Recycle Bin
         Enqueue(new OperationJob(fx.HasFlag(DragDropEffects.Move) ? OpKind.Move : OpKind.Copy, paths, dest));
     }
 
@@ -174,6 +178,7 @@ public sealed partial class MainWindow
     {
         var t = Targets();
         if (t.Count == 0) return;
+        if (_view.IsRecycleBin) { PurgeFromBin(t, false); return; }   // inside the Recycle Bin, delete means delete for good
         var paths = t.Select(i => i.FullPath).ToList();
         if (permanent)
         {
@@ -200,7 +205,7 @@ public sealed partial class MainWindow
     public void RenameSelection()
     {
         var sel = Targets();
-        if (sel.Count == 0) return;
+        if (sel.Count == 0 || _view.IsRecycleBin) return;
         if (sel.Count > 1) { BulkRenameSelection(); return; }
         _view.BeginRename(sel[0]);
     }
@@ -228,7 +233,7 @@ public sealed partial class MainWindow
     private void Create(bool folder)
     {
         string dir = _view.Path;
-        if (dir == FolderReader.ThisPc) return;
+        if (FolderReader.IsVirtual(dir)) return;
         string? err = folder ? FileOperations.CreateFolder(dir, out string name) : FileOperations.CreateFile(dir, out name);
         name = folder ? name : name;
         if (err != null) { Toast.Show(err, true); return; }
@@ -251,7 +256,7 @@ public sealed partial class MainWindow
     {
         var t = _view.Selected;
         if (t.Count > 0) FileLauncher.Properties(t[0].FullPath);
-        else if (_view.Path != FolderReader.ThisPc) FileLauncher.Properties(_view.Path);
+        else if (!_view.IsVirtual) FileLauncher.Properties(_view.Path);
     }
 
     // ============================================================================================

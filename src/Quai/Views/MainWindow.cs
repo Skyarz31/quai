@@ -62,6 +62,7 @@ public sealed partial class MainWindow : Window
     {
         App.Mark("win-ctor"); Style = (Style)Application.Current.Resources["QuaiWindow"];
         Title = "Quai";
+        Quai.Native.WindowFx.NoTransitions(this);
         if (App.Secondary) ShowActivated = false;
         MinWidth = 860; MinHeight = 520;
         RestoreBounds0();
@@ -251,6 +252,7 @@ public sealed partial class MainWindow : Window
         v.StateChanged += () => { if (_active == pane) { UpdateStatus(); UpdatePreview(); } };
         v.ContextMenuRequested += (item, _) => { SetActivePane(pane); ShowContextMenu(item); };
         v.DropRequested += OnDropped;
+        WireRecycleBin(v);
         v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
         v.SortChanged += _ => v.Resort();
         v.LoadCompleted += () => { if (AppSettings.Current.FolderSizes) StartFolderSizes(v); };
@@ -333,7 +335,7 @@ public sealed partial class MainWindow : Window
     private void RestoreSession()
     {
         var s = AppSettings.Current;
-        var paths = s.Tabs.Where(p => p == FolderReader.ThisPc || Directory.Exists(p)).ToList();
+        var paths = s.Tabs.Where(p => FolderReader.IsVirtual(p) || Directory.Exists(p)).ToList();
         if (paths.Count == 0) paths.Add(Known.Home);
         foreach (var p in paths) _tabs.Tabs.Add(new TabState { Path = p });
         _tabL = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
@@ -363,7 +365,8 @@ public sealed partial class MainWindow : Window
         if (App.StartPath is { } sp0)
         {
             string d0 = sp0.Contains('|') ? sp0.Substring(0, sp0.IndexOf('|')) : sp0;
-            if (Directory.Exists(d0))
+            if (d0.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) d0 = ShellFolders.Resolve(d0) ?? d0;   // "Quai.exe shell:RecycleBinFolder"
+            if (FolderReader.IsVirtual(d0) || Directory.Exists(d0))
             {
                 var nt = new TabState { Path = d0 };
                 _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1, nt);
@@ -427,7 +430,7 @@ public sealed partial class MainWindow : Window
         string path = spec;
         int bar = spec.IndexOf('|');
         if (bar > 0) { path = spec.Substring(0, bar); select = spec.Substring(bar + 1); }
-        if (path != FolderReader.ThisPc)
+        if (!FolderReader.IsVirtual(path))
         {
             if (path.Length == 2 && path[1] == ':') path += "\\";
             if (!Directory.Exists(path))
@@ -435,7 +438,7 @@ public sealed partial class MainWindow : Window
                 // Like the Explorer address bar: a command (notepad, shell:startup, https://…) is launched.
                 var rt = RunCommand.Resolve(spec, _view.Path);
                 if (rt.Kind == RunKind.Folder) return Navigate(rt.Target, record);
-                if (rt.Kind is RunKind.Url or RunKind.Shell or RunKind.Program or RunKind.File && !LooksLikePath(spec))
+                if (rt.Kind is RunKind.Url or RunKind.Shell or RunKind.Program or RunKind.File or RunKind.Unsupported && !LooksLikePath(spec))
                 {
                     RunText(spec);
                     return false;
@@ -500,7 +503,15 @@ public sealed partial class MainWindow : Window
     {
         string cur = _tab.Path;
         if (cur == FolderReader.ThisPc) return;
-        string? parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(cur))?.FullName;
+        string? parent;
+        if (cur == FolderReader.RecycleBin || cur == FolderReader.Network) parent = null;          // up = This PC
+        else if (FolderReader.IsServer(cur)) parent = FolderReader.Network;
+        else
+        {
+            parent = Directory.GetParent(Path.TrimEndingDirectorySeparator(cur))?.FullName;
+            if (parent == null && cur.StartsWith(@"\\", StringComparison.Ordinal) && Path.GetPathRoot(cur) is { } unc && unc.IndexOf('\\', 2) > 0)
+                parent = unc.Substring(0, unc.IndexOf('\\', 2));                                    // a share goes up to its computer
+        }
         string target = parent ?? FolderReader.ThisPc;
         _tab.Navigate(target);
         LoadTab(_tab, parent == null ? cur : Path.GetFileName(Path.TrimEndingDirectorySeparator(cur)));
@@ -529,7 +540,7 @@ public sealed partial class MainWindow : Window
 
     public void OpenInNewTab(string path)
     {
-        if (path != FolderReader.ThisPc && !Directory.Exists(path)) return;
+        if (!FolderReader.IsVirtual(path) && !Directory.Exists(path)) return;
         var t = new TabState { Path = path };
         int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);

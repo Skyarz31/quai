@@ -54,6 +54,9 @@ public sealed class FolderView : Grid
     public string Path => _path;
     public string Filter => _filter;
     public bool IsThisPc => _path == FolderReader.ThisPc;
+    public bool IsRecycleBin => _path == FolderReader.RecycleBin;
+    /// <summary>Not a real folder (This PC, Recycle Bin, Network, a computer): nothing can be created or pasted here.</summary>
+    public bool IsVirtual => FolderReader.IsVirtual(_path);
     public int TotalCount => _all.Count;
     public int ShownCount => _items.Count;
     public bool ListLoaded => _loaded;
@@ -72,12 +75,43 @@ public sealed class FolderView : Grid
     public event Action<string>? SortChanged;
     public event Action<FileItem, string>? RenameRequested;
     public event Action? LoadCompleted;
+    public event Action? RestoreSelectedRequested;
+    public event Action? RestoreAllRequested;
+    public event Action? EmptyBinRequested;
+
+    private readonly Border _binBar = new() { Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0, 0, 0, 1), Padding = new Thickness(10, 6, 10, 6) };
+    private readonly Button _restoreBtn = new();
+
+    /// <summary>The strip shown above the Recycle Bin: restore and empty, one click away.</summary>
+    private void BuildBinBar()
+    {
+        _binBar.SetResourceReference(Border.BackgroundProperty, "TPanelBrush");
+        _binBar.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
+        var row = new StackPanel { Orientation = Orientation.Horizontal };
+        Button Make(Button b, string text, string tip, Action go)
+        {
+            b.Style = (Style)Application.Current.Resources["QuaiButton"];
+            b.Content = text; b.ToolTip = tip; b.Margin = new Thickness(0, 0, 8, 0);
+            b.Click += (_, _) => go();
+            row.Children.Add(b);
+            return b;
+        }
+        Make(_restoreBtn, Tr("Restore selected"), Tr("Puts the selected items back where they were deleted from."), () => RestoreSelectedRequested?.Invoke());
+        _restoreBtn.IsEnabled = false;
+        Make(new Button(), Tr("Restore all"), Tr("Puts every item of the Recycle Bin back where it was deleted from."), () => RestoreAllRequested?.Invoke());
+        Make(new Button(), Tr("Empty Recycle Bin"), Tr("Permanently deletes everything in the Recycle Bin. This cannot be undone."), () => EmptyBinRequested?.Invoke());
+        _binBar.Child = row;
+        SetRow(_binBar, 0);
+        Children.Add(_binBar);
+    }
 
     public FolderView()
     {
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        SetRow(_header, 0);
+        BuildBinBar();
+        SetRow(_header, 1);
         Children.Add(_header);
         _header.SortRequested += OnSortRequested;
 
@@ -87,7 +121,7 @@ public sealed class FolderView : Grid
         _list.SelectionMode = SelectionMode.Extended;
         _list.SetValue(TextSearch.TextPathProperty, "Name");
         _list.IsTextSearchEnabled = true; // type the first letters of a name to jump to it, like in Explorer
-        _list.SelectionChanged += (_, _) => StateChanged?.Invoke();
+        _list.SelectionChanged += (_, _) => { _restoreBtn.IsEnabled = _list.SelectedItems.Count > 0; StateChanged?.Invoke(); };
         _list.PreviewMouseLeftButtonDown += OnPreviewMouseDown;
         _list.PreviewMouseMove += OnPreviewMouseMove;
         _list.PreviewMouseLeftButtonUp += OnPreviewMouseUp;
@@ -111,7 +145,7 @@ public sealed class FolderView : Grid
         _message.FontSize = 14;
         host.Children.Add(_message);
         host.Children.Add(_skeleton);
-        SetRow(host, 1);
+        SetRow(host, 2);
         Children.Add(host);
 
         _watchTimer.Tick += (_, _) => { _watchTimer.Stop(); ApplyPendingChanges(); };
@@ -138,6 +172,8 @@ public sealed class FolderView : Grid
         _selectName = selectName;
         _loaded = false;
         LastError = null;
+        ColumnModel.SetBinMode(path == FolderReader.RecycleBin);
+        _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
         ConfigureWatcher(path);
         _loadClock.Restart();
         LastFirstPaintMs = 0;
@@ -204,6 +240,7 @@ public sealed class FolderView : Grid
         _loaded = true;
         LastError = ex switch
         {
+            UnauthorizedAccessException when FolderReader.IsServer(_path) => ex.Message,
             UnauthorizedAccessException => Tr("Access to this folder is denied."),
             DirectoryNotFoundException => Tr("This folder cannot be found."),
             FileNotFoundException => Tr("This folder cannot be found."),
@@ -230,7 +267,11 @@ public sealed class FolderView : Grid
     private void UpdateMessage()
     {
         if (_items.Count > 0) { _message.Visibility = Visibility.Collapsed; return; }
-        ShowMessage(_filter.Length > 0 ? Tr("No item matches the filter.") : Tr("This folder is empty."));
+        ShowMessage(_filter.Length > 0 ? Tr("No item matches the filter.")
+            : IsRecycleBin ? Tr("The Recycle Bin is empty.")
+            : _path == FolderReader.Network ? Tr("No computer found. Type a computer name in the address bar to open one.")
+            : FolderReader.IsServer(_path) ? Tr("No shared folder found on this computer.")
+            : Tr("This folder is empty."));
     }
 
     private void ShowMessage(string text)
@@ -481,6 +522,8 @@ public sealed class FolderView : Grid
     public void OpenItem(FileItem it)
     {
         if (it.IsDir) NavigateRequested?.Invoke(it.FullPath);
+        else if (it.Ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && FileLauncher.ShortcutTarget(it.FullPath) is { } folder && Directory.Exists(folder))
+            NavigateRequested?.Invoke(folder);   // a shortcut to a folder opens in Quai, not in the Windows Explorer
         else
         {
             string? err = FileLauncher.Open(it.FullPath);
@@ -669,7 +712,7 @@ public sealed class FolderView : Grid
         var it = ItemAt(e.OriginalSource as DependencyObject);
         if (it != null && it.IsDir && !it.IsDrive) { folder = it; return it.FullPath; }
         if (it != null && it.IsDrive) { folder = it; return it.FullPath; }
-        return IsThisPc ? "" : _path;
+        return IsVirtual ? "" : _path;
     }
 
     private void OnDragOver(object sender, DragEventArgs e)
@@ -872,7 +915,7 @@ public sealed class FolderView : Grid
             _watcher = null;
         }
         lock (_pendingLock) _pending.Clear();
-        if (path == FolderReader.ThisPc || !Directory.Exists(path)) return;
+        if (FolderReader.IsVirtual(path) || !Directory.Exists(path)) return;
         try
         {
             var w = new FileSystemWatcher(path)

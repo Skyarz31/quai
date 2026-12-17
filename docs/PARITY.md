@@ -1,6 +1,6 @@
 # Parity with Windows File Explorer
 
-State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕ on top of Explorer.
+State as of v0.3.1. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕ on top of Explorer.
 
 ## Navigation
 
@@ -17,8 +17,8 @@ State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 | This PC with free space of drives | ✅ | "X free of Y" |
 | User folders, OneDrive | ✅ | OneDrive if present |
 | Tree with expandable folders | ✅ | |
-| Recycle Bin | ⚠️ | Opens in the Windows window; restoring from Quai is done with `Ctrl+Z` |
-| Network, UNC paths `\\server\share` | ⚠️ | UNC paths can be typed and browsed; "Network" opens the Windows view |
+| Recycle Bin | ✅ | Shown inside Quai (original location, deletion date): restore, restore all, delete for good, empty. Drop files on it to delete them |
+| Network, UNC paths `\\server\share` | ✅ | "Network" lists mapped drives and the computers Windows finds; `\\computer` lists its shared folders. Computers Windows cannot discover are typed in the address bar |
 | Libraries, Linux/WSL in the pane | ❌ | `\\wsl$\` can be typed in the address bar |
 
 ## Display
