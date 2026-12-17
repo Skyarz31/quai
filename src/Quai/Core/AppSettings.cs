@@ -49,6 +49,8 @@ public sealed class AppSettings
     public string RightPath { get; set; } = "";
     public bool ShowPreview { get; set; }
     public bool FolderSizes { get; set; }
+    public bool SingleClick { get; set; }                   // open items with one click instead of two
+    public bool ConfirmRecycle { get; set; }                // ask before moving items to the Recycle Bin
     public bool DefaultHandler { get; set; }
     public bool VerifyCopies { get; set; }
     public List<Workspace> Workspaces { get; set; } = new();

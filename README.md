@@ -2,7 +2,7 @@
 
 A fast, minimal file explorer for Windows 10/11, designed to replace Windows Explorer: keyboard first, calm, with the same visual identity as Terminus. Free, no telemetry, no account, no ads.
 
-> **Version 0.3.0.** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). English and French are built in (Settings → Language).
+> **Version 0.3.0.** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
 
 ## Features
 
@@ -99,7 +99,7 @@ Measurements: `Quai.exe --bench <folder>` (see [PERF](docs/PERF.md)).
 
 ### Translations
 
-The source text is English and is its own key: `Tr("Open")`. French lives in `src/Quai/Locales/fr.json`; a unit test fails when a string has no French entry. To add a language, add `Locales/xx.json`, one line in `Loc.Languages`, and a `release-notes/<version>/xx.md` file per release.
+The source text is English and is its own key: `Tr("Open")`. Translations live in `src/Quai/Locales/<lang>.json` (12 languages); a unit test fails when a string has no French entry, and checks the placeholders of every language. A language may be partial: missing texts show in English. To add a language, add `Locales/xx.json`, one line in `Loc.Languages`, and a `release-notes/<version>/xx.md` file per release.
 
 ### Releasing
 

@@ -184,7 +184,17 @@ public sealed partial class MainWindow
             if (!ok) return;
             Enqueue(new OperationJob(OpKind.Delete, paths));
         }
-        else Enqueue(new OperationJob(OpKind.Recycle, paths));
+        else
+        {
+            if (AppSettings.Current.ConfirmRecycle)
+            {
+                bool ok = Dialogs.Confirm(this, Tr("Move to Recycle Bin"),
+                    t.Count == 1 ? Tr("Move this item to the Recycle Bin?") : Tr("Move these {0} items to the Recycle Bin?", t.Count),
+                    t.Select(i => i.Name), Tr("Move to Recycle Bin"), false);
+                if (!ok) return;
+            }
+            Enqueue(new OperationJob(OpKind.Recycle, paths));
+        }
     }
 
     public void RenameSelection()

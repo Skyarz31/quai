@@ -34,6 +34,8 @@ State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 | Several icon sizes | ✅ | `Ctrl` + wheel in the Icons view (tiles and content layouts: ❌) |
 | Group by | ✅ | Type, date, size (right-click the header) |
 | Selection check boxes | ❌ | |
+| Open items with a single click | ✅ | Settings → Files |
+| Extra large / large / medium / small icons | ✅ | View menu (right-click the background) |
 | Compact density | ✅ | Settings |
 | Type the first letters of a name to jump to it | ✅ | |
 
@@ -54,6 +56,7 @@ State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 | Copy path | ✅ | `Ctrl+Shift+C`, and "Copy as…" (quoted, forward slashes, file:// link) |
 | Open in Terminal | ✅ | Windows Terminal, otherwise PowerShell |
 | Image rotation, burn, print, format, eject | ⚠️ | Only through the native menu (Windows verbs) |
+| Map / disconnect network drive, uninstall a program, disk cleanup, optimize drives, Windows settings | ✅ | Command palette (`Ctrl+K`), "Windows" group |
 | OneDrive sync status (badges) | ❌ | |
 | Verify copies with a checksum | ➕ | Optional, Settings |
 | Checksum, links and junctions, open in VS Code | ➕ | Context menu → Tools |
@@ -70,7 +73,7 @@ State as of v0.3.0. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 
 ## On top
 
-Dual pane (`F3`) and pane comparison, command palette (`Ctrl+K`), Quick Look (`Space`), disk usage analysis with duplicates, select by pattern, color labels, folder sizes, workspaces, custom shortcuts, portable mode, 4 themes (Vice City, System, Light, Dark), reversible default folder handler, single instance, English and French, versions and updates with rollback.
+Dual pane (`F3`) and pane comparison, command palette (`Ctrl+K`), Quick Look (`Space`), disk usage analysis with duplicates, select by pattern, color labels, folder sizes, workspaces, custom shortcuts, portable mode, 4 themes (Vice City, System, Light, Dark), reversible default folder handler, single instance, 12 languages, versions and updates with rollback.
 
 ## What Quai will not do
 Replace `explorer.exe` as the Windows shell (desktop, taskbar, `Win+E`): explicitly excluded by the requirements.

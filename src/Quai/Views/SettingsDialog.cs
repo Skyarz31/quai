@@ -21,30 +21,30 @@ public static class SettingsDialog
 
         root.Children.Add(Section(Tr("Appearance")));
         root.Children.Add(Row(Tr("Theme"), Segmented(new[] { ("vice", "Vice City"), ("system", Tr("System")), ("light", Tr("Light")), ("dark", Tr("Dark")) }, s.Theme,
-            v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); })));
+            v => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); }), Tr("Colors of the whole app. Vice City is the Miami sunset palette, System follows the Windows light/dark mode. Applies at once.")));
         root.Children.Add(Row(Tr("Density"), Segmented(new[] { ("comfortable", Tr("Comfortable")), ("compact", Tr("Compact")) }, s.Density,
-            v => { s.Density = v; AppSettings.Notify(); })));
+            v => { s.Density = v; AppSettings.Notify(); }), Tr("Height of the rows in file lists. Compact fits more files on screen.")));
         root.Children.Add(Row(Tr("Interface size"), Segmented(new[] { ("100", "100 %"), ("115", "115 %"), ("130", "130 %"), ("150", "150 %") }, s.UiScale.ToString(),
-            v => { s.UiScale = int.Parse(v); AppSettings.Notify(); })));
-        var langs = new List<(string, string)> { ("auto", Tr("Auto")) };
+            v => { s.UiScale = int.Parse(v); AppSettings.Notify(); }), Tr("Scales every text and control of Quai (100 to 150 %). Applies at once.")));
+        var langs = new List<(string, string)> { ("auto", Tr("System")) };
         langs.AddRange(Loc.Languages.Select(l => (l.Code, l.Name)));
-        root.Children.Add(Row(Tr("Language"), Segmented(langs.ToArray(), s.Language,
-            v => { s.Language = v; AppSettings.Notify(raise: false); Toast.Show(Tr("Restart Quai to apply the language.")); })));
+        root.Children.Add(Row(Tr("Language"), Choice(langs.ToArray(), s.Language,
+            v => { s.Language = v; AppSettings.Notify(raise: false); Toast.Show(Tr("Restart Quai to apply the language.")); }), Tr("Language of menus and messages. System follows the Windows display language. Applies after restarting Quai.")));
 
         root.Children.Add(Section(Tr("Files")));
-        root.Children.Add(Row(Tr("Show hidden files"), Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); })));
-        root.Children.Add(Row(Tr("Show file extensions"), Switch(s.ShowExtensions, on => { s.ShowExtensions = on; AppSettings.Notify(); })));
-        root.Children.Add(Row(Tr("Calculate folder sizes"), Switch(s.FolderSizes, on => { s.FolderSizes = on; AppSettings.Notify(); })));
-        root.Children.Add(Row(Tr("Verify copies with a checksum"), Switch(s.VerifyCopies, on => { s.VerifyCopies = on; AppSettings.Notify(raise: false); })));
-        root.Children.Add(Note(Tr("Slower, but a copy that differs from the original is never accepted. Moves between drives are verified before the original is deleted.")));
+        root.Children.Add(Row(Tr("Show hidden files"), Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); }), Tr("Shows files and folders marked as hidden. Same as Ctrl+H in any folder.")));
+        root.Children.Add(Row(Tr("Show file extensions"), Switch(s.ShowExtensions, on => { s.ShowExtensions = on; AppSettings.Notify(); }), Tr("Shows .txt, .jpg… at the end of file names. Same as the View menu.")));
+        root.Children.Add(Row(Tr("Open items with a single click"), Switch(s.SingleClick, on => { s.SingleClick = on; AppSettings.Notify(raise: false); }), Tr("One click opens a file or folder instead of two. To select without opening, use the arrow keys or Ctrl+click.")));
+        root.Children.Add(Row(Tr("Ask before moving to the Recycle Bin"), Switch(s.ConfirmRecycle, on => { s.ConfirmRecycle = on; AppSettings.Notify(raise: false); }), Tr("Shows a confirmation each time you delete to the Recycle Bin. Off by default because the Recycle Bin can be undone with Ctrl+Z.")));
+        root.Children.Add(Row(Tr("Calculate folder sizes"), Switch(s.FolderSizes, on => { s.FolderSizes = on; AppSettings.Notify(); }), Tr("Fills the Size column of folders with their total size. It is computed in the background when you open a folder, reads the folder's content from disk (slower on huge folders) and is cached until the folder changes.")));
+        root.Children.Add(Row(Tr("Verify copies with a checksum"), Switch(s.VerifyCopies, on => { s.VerifyCopies = on; AppSettings.Notify(raise: false); }), Tr("Slower, but a copy that differs from the original is never accepted. Moves between drives are verified before the original is deleted.")));
 
         root.Children.Add(Section("Windows"));
         var startup = Switch(StartupRegistration.IsEnabled(), on =>
         {
             if (!StartupRegistration.Set(on)) Toast.Show(Tr("Could not change the startup setting."), true);
         });
-        root.Children.Add(Row(Tr("Start Quai with Windows"), startup));
-        root.Children.Add(Note(Tr("Off by default. When on, Quai adds a single entry to your session (HKCU\\…\\Run), without administrator rights; turn it off here to remove it.")));
+        root.Children.Add(Row(Tr("Start Quai with Windows"), startup, Tr("Off by default. When on, Quai adds a single entry to your session (HKCU\\…\\Run), without administrator rights; turn it off here to remove it.")));
 
         var dh = new Quai.Services.DefaultHandler();
         var defaultFolders = Switch(dh.IsEnabled(), on =>
@@ -54,12 +54,10 @@ public static class SettingsDialog
             if (!ok) Toast.Show(Tr("Could not change the folder association."), true);
             else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
         });
-        root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders));
-        root.Children.Add(Note(Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
+        root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders, Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
 
         root.Children.Add(Section(Tr("Updates")));
-        root.Children.Add(Row(Tr("Check for new versions automatically"), Switch(s.CheckUpdates, on => { s.CheckUpdates = on; AppSettings.Notify(raise: false); })));
-        root.Children.Add(Note(Tr("One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.")));
+        root.Children.Add(Row(Tr("Check for new versions automatically"), Switch(s.CheckUpdates, on => { s.CheckUpdates = on; AppSettings.Notify(raise: false); }), Tr("One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.")));
         var versions = Dialogs.MakeButton(Tr("Versions and updates…"), (Style)Application.Current.Resources["QuaiButton"]);
         versions.Margin = new Thickness(0, 4, 0, 0); versions.HorizontalAlignment = HorizontalAlignment.Left;
         versions.Click += (_, _) => { w.Close(); (owner as MainWindow)?.ShowVersionsFromSettings(); };
@@ -91,7 +89,7 @@ public static class SettingsDialog
         return t;
     }
 
-    private static UIElement Row(string label, UIElement control)
+    private static UIElement Row(string label, UIElement control, string? help = null)
     {
         var g = new Grid { MinHeight = 36, Margin = new Thickness(0, 2, 0, 2) };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -100,6 +98,13 @@ public static class SettingsDialog
         Grid.SetColumn((FrameworkElement)control, 1);
         ((FrameworkElement)control).VerticalAlignment = VerticalAlignment.Center;
         g.Children.Add(t); g.Children.Add(control);
+        if (help != null)
+        {
+            g.Background = Brushes.Transparent;   // so the whole row, not only its text, shows the tip
+            g.ToolTip = new ToolTip { Content = new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap, MaxWidth = 340 } };
+            ToolTipService.SetInitialShowDelay(g, 250);
+            ToolTipService.SetShowDuration(g, 30000);
+        }
         return g;
     }
 
@@ -121,6 +126,27 @@ public static class SettingsDialog
         }
         track.Child = sp;
         return track;
+    }
+
+    /// <summary>A button showing the current choice and opening a menu with all of them (for long lists).</summary>
+    private static UIElement Choice((string Value, string Label)[] options, string current, Action<string> onChange)
+    {
+        string Label(string v) => options.FirstOrDefault(o => o.Value == v).Label ?? options[0].Label;
+        var button = Dialogs.MakeButton(Label(current) + "  ▾", (Style)Application.Current.Resources["QuaiButton"]);
+        button.MinWidth = 150;
+        button.Click += (_, _) =>
+        {
+            var menu = new ContextMenu { PlacementTarget = button, Placement = PlacementMode.Bottom };
+            foreach (var (value, label) in options)
+            {
+                string v = value, l = label;
+                var item = new MenuItem { Header = label, IsCheckable = false, FontWeight = value == current ? FontWeights.SemiBold : FontWeights.Normal };
+                item.Click += (_, _) => { current = v; button.Content = l + "  ▾"; onChange(v); };
+                menu.Items.Add(item);
+            }
+            menu.IsOpen = true;
+        };
+        return button;
     }
 
     /// <summary>Switch: 32 × 18 track, 12 × 12 thumb (like Terminus).</summary>
