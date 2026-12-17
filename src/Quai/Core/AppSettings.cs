@@ -2,8 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Quai.Core;
+
+/// <summary>Sérialisation générée à la compilation : évite la réflexion (≈ 30 ms de démarrage).</summary>
+[JsonSourceGenerationOptions(WriteIndented = true)]
+[JsonSerializable(typeof(AppSettings))]
+internal sealed partial class SettingsJson : JsonSerializerContext { }
 
 public sealed class ColumnSetting
 {
@@ -39,7 +45,6 @@ public sealed class AppSettings
     public static string Dir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Quai");
     public static string FilePath => Path.Combine(Dir, "settings.json");
 
-    private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
     private static System.Windows.Threading.DispatcherTimer? _saveTimer;
 
     public static void Load()
@@ -47,7 +52,7 @@ public sealed class AppSettings
         try
         {
             if (File.Exists(FilePath))
-                Current = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath)) ?? new AppSettings();
+                Current = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJson.Default.AppSettings) ?? new AppSettings();
         }
         catch { Current = new AppSettings(); }
         if (Current.Favorites.Count == 0 && !File.Exists(FilePath))
@@ -57,12 +62,16 @@ public sealed class AppSettings
         }
     }
 
+    /// <summary>Vrai en mode test (--secondary / --bench) : rien n'est écrit dans les réglages de l'utilisateur.</summary>
+    public static bool ReadOnly;
+
     public static void Save()
     {
+        if (ReadOnly) return;
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, Json));
+            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
         }
         catch { /* un réglage perdu ne doit jamais faire planter l'application */ }
     }

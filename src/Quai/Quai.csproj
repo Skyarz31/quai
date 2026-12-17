@@ -18,6 +18,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <TieredPGO>false</TieredPGO>
+    <StartupObject>Quai.Program</StartupObject>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>
 
   <ItemGroup>

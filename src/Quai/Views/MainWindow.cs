@@ -40,13 +40,15 @@ public sealed partial class MainWindow : Window
 
     public MainWindow()
     {
-        Style = (Style)Application.Current.Resources["QuaiWindow"];
+        App.Mark("win-ctor"); Style = (Style)Application.Current.Resources["QuaiWindow"];
         Title = "Quai";
+        if (App.Secondary) ShowActivated = false;
         MinWidth = 860; MinHeight = 520;
         RestoreBounds0();
-        Content = BuildLayout();
+        App.Mark("bounds"); Content = BuildLayout(); App.Mark("layout");
         WireEvents();
-        RestoreSession();
+        App.Mark("wired"); RestoreSession(); App.Mark("session");
+        SourceInitialized += (_, _) => { if (App.Secondary) MoveToSecondaryMonitor(); };
         Loaded += OnLoaded;
         Closing += OnClosing;
     }
@@ -266,7 +268,7 @@ public sealed partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
-        OnSettingsChanged();
+        App.Mark("loaded"); OnSettingsChanged();
         _view.ApplyView(AppSettings.Current.View);
         LoadTab(_tab, null);
         Bench.Run(this, _view);
@@ -281,6 +283,27 @@ public sealed partial class MainWindow : Window
         SaveTabs();
         _view.Detach();
         AppSettings.Save();
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorProc cb, IntPtr data);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetMonitorInfo(IntPtr mon, ref MONITORINFO mi);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    private delegate bool MonitorProc(IntPtr mon, IntPtr hdc, IntPtr rect, IntPtr data);
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MONITORINFO { public int cbSize, L, T, R, B, wL, wT, wR, wB; public uint flags; }
+
+    /// <summary>Mode test : place la fenêtre sur le premier écran qui n'est pas l'écran principal (jamais sur l'écran principal si un autre existe).</summary>
+    private void MoveToSecondaryMonitor()
+    {
+        MONITORINFO? found = null;
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (m, _, _, _) =>
+        {
+            var mi = new MONITORINFO { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MONITORINFO>() };
+            if (GetMonitorInfo(m, ref mi) && (mi.flags & 1) == 0 && found == null) found = mi;
+            return true;
+        }, IntPtr.Zero);
+        if (found is { } f) SetWindowPos(Handle, IntPtr.Zero, f.L + 80, f.T + 80, 0, 0, 0x0001 | 0x0004 | 0x0010); // NOSIZE | NOZORDER | NOACTIVATE
+        else { Left = -10000; Top = -10000; } // pas de 2e écran : hors écran plutôt que sur l'écran principal
     }
 
     public IntPtr Handle => new WindowInteropHelper(this).Handle;
