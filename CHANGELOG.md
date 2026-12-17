@@ -2,15 +2,15 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
-## 0.3.5
+## 0.3.6
+
+### New
+- **Quai now tells you why**: when an item cannot be deleted, moved or copied, a window lists each item with the reason, why Windows does that, and what to do. It names the program that has the file open ("Open in Word"), says when the item is protected by Windows itself, or when you do not have the permission (with the owner), and covers full disks, unreachable drives or network shares, names Windows rejects, paths that are too long, OneDrive that is offline and damaged disks.
+- **Try again as administrator**: when a missing permission is the cause, the window offers "Try again as administrator…". Windows asks you to confirm (its own prompt), the items are deleted permanently, and Quai refuses to touch the Windows folder, drive roots and profile folders. Nothing is ever elevated without that click.
+- Deleting a folder no longer stops at the first item it cannot remove: everything else is deleted and each blocked item is listed.
 
 ### Changed
-- **One file to run**: the release's `Quai.exe` is now a tiny launcher (15 KB). Double-click it: the first time it downloads Quai with a progress bar and starts it, then it starts Quai instantly. No installer, nothing written in Windows (no registry, no shortcut, no administrator rights); Quai lives in `%LOCALAPPDATA%\Quai\app`. If the .NET 8 Desktop Runtime is missing, it downloads the edition that carries its own .NET.
-- The app itself is published as `Quai-app.exe` (needs the .NET 8 Desktop Runtime) and `Quai-app-autonome.exe` (no prerequisite), for anyone who prefers to run it from a folder of their choice.
-- `Install-Quai.ps1` is gone.
-
-### Note
-- Versions up to 0.3.4 cannot update to this release from inside Quai (its `Quai.exe` is now the launcher). Download `Quai.exe` from the release page once; later updates work as before.
+- `Quai.exe` is the application itself again (no launcher, no installer script): download it and run it. `Quai-autonome.exe` carries its own .NET for PCs without the .NET 8 Desktop Runtime.
 
 ## 0.3.4
 

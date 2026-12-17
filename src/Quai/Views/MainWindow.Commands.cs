@@ -1,3 +1,4 @@
+using System.Threading.Tasks;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -126,14 +127,54 @@ public sealed partial class MainWindow
         }
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
         {
-            var names = job.RecycleFailures.Select(Path.GetFileName).Cast<string>().ToList();
-            bool ok = Dialogs.Confirm(this, Tr("Permanent deletion"),
-                Tr("Windows could not move these items to the Recycle Bin (too large, network drive or Recycle Bin disabled). Delete them permanently? This cannot be undone."),
-                names, Tr("Delete permanently"), true);
-            if (ok) Enqueue(new OperationJob(OpKind.Delete, job.RecycleFailures.ToList()));
+            // Items Windows refuses to delete at all (in use, no permission…) are explained; the others only lack a Recycle Bin (too large, network).
+            var blocked = job.RecycleFailures.Where(p => FileProblem.ProbeDelete(p) != 0).Select(p => FileProblem.Diagnose(p, null)).ToList();
+            var noBin = job.RecycleFailures.Where(p => !blocked.Any(b => b.Path == p)).ToList();
+            if (blocked.Count > 0) ShowProblems(job, blocked);
+            if (noBin.Count > 0)
+            {
+                bool ok = Dialogs.Confirm(this, Tr("Permanent deletion"),
+                    Tr("Windows could not move these items to the Recycle Bin (too large, network drive or Recycle Bin disabled). Delete them permanently? This cannot be undone."),
+                    noBin.Select(Path.GetFileName).Cast<string>().ToList(), Tr("Delete permanently"), true);
+                if (ok) Enqueue(new OperationJob(OpKind.Delete, noBin));
+            }
         }
+        else if (job.State == JobState.Failed && job.Problems.Count > 0)
+            ShowProblems(job, job.Problems.ToList());
         else if (job.State == JobState.Failed && job.Errors.Count > 0)
             Toast.Show($"{job.Title}: {job.Errors[0]}" + (job.Errors.Count > 1 ? " " + Tr("(+{0} more)", job.Errors.Count - 1) : ""), true);
+    }
+
+    /// <summary>Explains why items failed, and offers to try again (as administrator when a missing permission is the cause).</summary>
+    private void ShowProblems(OperationJob job, List<Problem> problems)
+    {
+        bool deleting = job.Kind is OpKind.Delete or OpKind.Recycle;
+        bool admin = deleting && problems.Any(p => p.AdminMayHelp);
+        var answer = ProblemDialog.Show(this, job.Title, problems, canRetry: true, canAdmin: admin);
+        if (answer == ProblemAnswer.Retry)
+        {
+            if (deleting) Enqueue(new OperationJob(job.Kind, problems.Select(p => p.Path).ToList()));
+            else Enqueue(new OperationJob(job.Kind, job.Sources.ToList(), job.DestDir) { ResumeMode = true });
+        }
+        else if (answer == ProblemAnswer.RetryAsAdmin)
+        {
+            var paths = problems.Where(p => p.AdminMayHelp).Select(p => p.Path).ToList();
+            bool ok = Dialogs.Confirm(this, Tr("Delete as administrator"),
+                Tr("Windows will ask you to confirm. These items will be deleted permanently (not to the Recycle Bin) and this cannot be undone. Quai refuses to touch the Windows folder, drive roots and profile folders."),
+                paths.Select(Path.GetFileName).Cast<string>(), Tr("Delete permanently"), true);
+            if (!ok) return;
+            _ = AdminDeleteAsync(paths);
+        }
+    }
+
+    private async Task AdminDeleteAsync(List<string> paths)
+    {
+        int rc = await AdminOps.RunElevatedDelete(paths);
+        _view.Refresh();
+        if (rc == 0) Toast.Show(Tr("Deleted as administrator."), false);
+        else if (rc == -1) Toast.Show(Tr("Cancelled: Windows did not get your confirmation."), true);
+        else if (rc == 2) Toast.Show(Tr("Quai refused: this is a protected system location."), true);
+        else Toast.Show(Tr("Some items are still there. Another program may be using them."), true);
     }
 
     /// <summary>Associates each copy with its source (same file name) so it can be redone.</summary>

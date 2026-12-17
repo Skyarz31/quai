@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -12,6 +13,9 @@ public static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // "Quai.exe --admin-delete "path"…": the elevated helper of "Try again as administrator" (see AdminOps). No window.
+        int ad = Array.IndexOf(args, AdminOps.Flag);
+        if (ad >= 0) return AdminOps.Delete(args.Skip(ad + 1));
         // "Quai.exe --cleanup": removes every registry entry Quai may have created (Windows startup, default folder handler). Used by uninstall.
         if (Array.IndexOf(args, "--cleanup") >= 0)
         {
