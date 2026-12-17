@@ -21,7 +21,7 @@ src/Quai/
 tests/Quai.Tests/
 release-notes/ <version>/en.md, fr.md — notes shipped with each release
 docs/
-installer/
+launcher/
 ```
 
 ## Principles

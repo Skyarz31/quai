@@ -313,7 +313,7 @@
   "Puts every item of the Recycle Bin back where it was deleted from.": "Remet tous les éléments de la corbeille là où ils ont été supprimés.",
   "Puts the selected items back where they were deleted from.": "Remet les éléments sélectionnés là où ils ont été supprimés.",
   "Quai cannot show this Windows place: {0}": "Quai ne sait pas afficher cet emplacement Windows : {0}",
-  "Quai cannot write to its own folder ({0}). Move Quai.exe to a folder you own (for example with installer\\Install-Quai.ps1), then try again. Quai never asks for administrator rights on its own.": "Quai ne peut pas écrire dans son propre dossier ({0}). Déplacez Quai.exe dans un dossier qui vous appartient (par exemple avec installer\\Install-Quai.ps1), puis réessayez. Quai ne demande jamais de droits administrateur de lui-même.",
+  "Quai cannot write to its own folder ({0}). Move Quai.exe to a folder you own, then try again. Quai never asks for administrator rights on its own.": "Quai ne peut pas écrire dans son propre dossier ({0}). Déplacez Quai.exe dans un dossier qui vous appartient, puis réessayez. Quai ne demande jamais de droits administrateur de lui-même.",
   "Quai was closed while these operations were running. Resume them? Files already copied are skipped.": "Quai a été fermé pendant ces opérations. Les reprendre ? Les fichiers déjà copiés sont ignorés.",
   "Quai {0} · no telemetry, no account.": "Quai {0} · aucune télémétrie, aucun compte.",
   "Recent": "Récents",

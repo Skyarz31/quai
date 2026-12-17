@@ -440,6 +440,20 @@ public class UpdaterTests
     }
 
     [Fact]
+    public void FindsTheEditionByItsCurrentNameOrThePre035One()
+    {
+        // 0.3.5+: Quai-app.exe / Quai-app-autonome.exe ("Quai.exe" is the launcher and must not be taken for the app)
+        string json = "[" + Release("v0.3.5", assets: Asset("Quai.exe", 15000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai.exe") + "," +
+            Asset("Quai-app.exe", 26000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai-app.exe") + "," +
+            Asset("Quai-app-autonome.exe", 228000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.5/Quai-app-autonome.exe")) + "," +
+            Release("v0.3.4", assets: Asset("Quai.exe", 26000000, "https://github.com/Skyarz31/quai/releases/download/v0.3.4/Quai.exe")) + "]";
+        var small = Updater.ParseReleases(json, "Quai-app.exe");
+        Assert.EndsWith("/v0.3.5/Quai-app.exe", small[0].AssetUrl);
+        Assert.EndsWith("/v0.3.4/Quai.exe", small[1].AssetUrl);   // older releases keep their old name
+        Assert.EndsWith("/v0.3.5/Quai-app-autonome.exe", Updater.ParseReleases(json, "Quai-app-autonome.exe")[0].AssetUrl);
+    }
+
+    [Fact]
     public void Assets_on_unknown_hosts_are_ignored_and_digest_is_read()
     {
         string json = "[" + Release("v1.0.0", assets: Asset("Quai.exe", 10, "https://evil.example.com/Quai.exe") + "," + Asset("Quai-autonome.exe", 10, "https://github.com/x/Quai-autonome.exe", "ABCD")) + "]";

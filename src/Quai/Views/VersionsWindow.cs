@@ -124,7 +124,7 @@ public sealed class VersionsWindow
         string? exe = Environment.ProcessPath;
         if (exe == null) return;
         if (_busy()) { Toast.Show(Tr("Wait for the running file operations to finish before changing version."), true); return; }
-        if (!Updater.CanWriteNextTo(exe)) { Dialogs.Info(_w, Tr("Cannot install here"), Tr("Quai cannot write to its own folder ({0}). Move Quai.exe to a folder you own (for example with installer\\Install-Quai.ps1), then try again. Quai never asks for administrator rights on its own.", Path.GetDirectoryName(exe) ?? "")); return; }
+        if (!Updater.CanWriteNextTo(exe)) { Dialogs.Info(_w, Tr("Cannot install here"), Tr("Quai cannot write to its own folder ({0}). Move Quai.exe to a folder you own, then try again. Quai never asks for administrator rights on its own.", Path.GetDirectoryName(exe) ?? "")); return; }
         bool newer = r.Version > Updater.Current;
         string message = r.Version == Updater.Current
             ? Tr("Reinstall version {0}? Quai restarts. Your settings are kept.", r.Version)
