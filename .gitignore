@@ -22,3 +22,10 @@ desktop.ini
 .env
 *.log
 .claude/settings.local.json
+
+# .NET
+bin/
+obj/
+*.user
+TestResults/
+publish/

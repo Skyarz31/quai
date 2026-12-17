@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{A49C41E5-7DDE-45B3-A615-32E88CFB051E}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Quai", "src\Quai\Quai.csproj", "{DC306EB4-F91A-4AA5-AD93-118345BAF39A}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{312ACEC6-2FC0-4B79-B403-72CDCEE215BC}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Quai.Tests", "tests\Quai.Tests\Quai.Tests.csproj", "{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{DC306EB4-F91A-4AA5-AD93-118345BAF39A}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{DC306EB4-F91A-4AA5-AD93-118345BAF39A}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{DC306EB4-F91A-4AA5-AD93-118345BAF39A}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{DC306EB4-F91A-4AA5-AD93-118345BAF39A}.Release|Any CPU.Build.0 = Release|Any CPU
+		{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{DC306EB4-F91A-4AA5-AD93-118345BAF39A} = {A49C41E5-7DDE-45B3-A615-32E88CFB051E}
+		{52E5572F-9E5C-4CFE-85B8-12FA5CE81EA8} = {312ACEC6-2FC0-4B79-B403-72CDCEE215BC}
+	EndGlobalSection
+EndGlobal
