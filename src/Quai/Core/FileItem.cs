@@ -25,6 +25,16 @@ public sealed class FileItem : INotifyPropertyChanged
     /// <summary>Forced type text (drives).</summary>
     public string? TypeOverride { get; init; }
     public string? Path2 { get; init; }
+    /// <summary>OneDrive status (None outside a OneDrive folder). Filled in after the list is shown.</summary>
+    public CloudState Cloud { get; private set; }
+
+    public void SetCloud(CloudState state)
+    {
+        if (Cloud == state) return;
+        Cloud = state;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Cloud)));
+    }
+
     /// <summary>Set for items shown inside the Recycle Bin: where they came from and when they were deleted.</summary>
     public BinInfo? Bin { get; init; }
 

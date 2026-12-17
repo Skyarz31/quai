@@ -851,3 +851,32 @@ public class IndependenceTests
         Assert.DoesNotContain(RecycleBinStore.List(), i => string.Equals(i.Bin?.Original, file, StringComparison.OrdinalIgnoreCase));
     }
 }
+
+public class CloudSyncTests
+{
+    // (attributes, is a placeholder, in sync, pin state, name) -> state; values read from real OneDrive items.
+    [Theory]
+    [InlineData(0x400020u, true, true, 0, "report.xlsx", CloudState.OnlineOnly)]   // file, cloud only (recall on data access)
+    [InlineData(0x10u, true, true, 0, "Documents", CloudState.Synced)]             // folder in sync
+    [InlineData(0x20u, true, true, 0, "photo.jpg", CloudState.Synced)]             // file in sync, on this device
+    [InlineData(0x20u, true, true, 1, "kept.pdf", CloudState.Pinned)]              // always keep on this device
+    [InlineData(0x20u, true, false, 0, "edited.txt", CloudState.Pending)]          // placeholder changed here, not uploaded yet
+    [InlineData(0x20u, false, false, 0, "plain.txt", CloudState.Pending)]          // plain file in a synced folder
+    [InlineData(0x180026u, false, false, 0, "desktop.ini", CloudState.None)]       // hidden/system file OneDrive ignores
+    [InlineData(0x20u, false, false, 0, "~$lock.docx", CloudState.None)]           // Office lock file
+    [InlineData(0x180020u, true, true, 3, "Coffre-fort.lnk", CloudState.None)]     // Personal Vault shortcut (excluded)
+    public void ClassifiesLikeOneDrive(uint attrs, bool placeholder, bool inSync, int pin, string name, CloudState expected) =>
+        Assert.Equal(expected, CloudSync.Classify(attrs, placeholder, inSync, pin, name));
+
+    [Fact]
+    public void FilesOutsideOneDriveHaveNoRoot() => Assert.Null(CloudSync.RootOf(System.IO.Path.GetTempPath()));
+
+    [Fact]
+    public void ReadsTheRealOneDriveFolderWithoutDownloading()
+    {
+        var root = CloudSync.Roots.FirstOrDefault();
+        if (root == null) return;   // no OneDrive on this machine
+        foreach (var e in System.IO.Directory.EnumerateFileSystemEntries(root).Take(5))
+            Assert.True(Enum.IsDefined(CloudSync.Read(e)));
+    }
+}

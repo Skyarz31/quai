@@ -42,6 +42,10 @@ public sealed partial class MainWindow : Window
     private readonly OperationQueue _queue = new();
     private readonly TextBox _filter = new() { Width = 190, Height = 34, MinHeight = 34 };
     private readonly TextBlock _status = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _cloudGlyph = new() { FontFamily = Skin.Icons, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) };
+    private readonly TextBlock _cloudText = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ProgressBar _cloudGauge = new() { Style = (Style)Application.Current.Resources["Gauge"], IsIndeterminate = true, Width = 64, Height = 3, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+    private readonly StackPanel _cloudBar = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Visibility = Visibility.Collapsed, IsHitTestVisible = false };
     private readonly TextBlock _statusRight = new() { FontSize = 12, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
     private readonly Button _versionBtn = new();
     private readonly Button _back = IconBtn("", Tr("Back (Alt+←) · right-click: history"));
@@ -236,7 +240,9 @@ public sealed partial class MainWindow : Window
         var statusBar = new Grid { Margin = new Thickness(26, 0, 26, 0) };
         _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         _statusRight.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
-        statusBar.Children.Add(_status); statusBar.Children.Add(_statusRight);
+        _cloudText.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        _cloudBar.Children.Add(_cloudGlyph); _cloudBar.Children.Add(_cloudText); _cloudBar.Children.Add(_cloudGauge);
+        statusBar.Children.Add(_status); statusBar.Children.Add(_cloudBar); statusBar.Children.Add(_statusRight);
         Grid.SetRow(statusBar, 3);
         content.Children.Add(statusBar);
 
@@ -250,6 +256,7 @@ public sealed partial class MainWindow : Window
         v.NavigateRequested += p => { SetActivePane(pane); Navigate(p); };
         v.OpenInNewTabRequested += p => OpenInNewTab(p);
         v.StateChanged += () => { if (_active == pane) { UpdateStatus(); UpdatePreview(); } };
+        v.CloudStateChanged += () => { if (_active == pane) UpdateCloudBar(); };
         v.ContextMenuRequested += (item, _) => { SetActivePane(pane); ShowContextMenu(item); };
         v.DropRequested += OnDropped;
         WireRecycleBin(v);
@@ -587,5 +594,21 @@ public sealed partial class MainWindow : Window
         }
         _status.Text = text;
         _statusRight.Text = ViewName(AppSettings.Current.View);
+        UpdateCloudBar();
+    }
+
+    /// <summary>OneDrive: whether the open folder is up to date, and a thin non-blocking gauge while it syncs.</summary>
+    private void UpdateCloudBar()
+    {
+        var v = _view;
+        if (v.CloudRoot == null || !v.ListLoaded && !v.CloudBusy) { _cloudBar.Visibility = Visibility.Collapsed; return; }
+        bool syncing = v.CloudPending > 0;
+        _cloudGlyph.Text = syncing || v.CloudBusy ? "\uE895" : "\uE73E";
+        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, syncing || v.CloudBusy ? "TAccentBrush" : "TOkBrush");
+        _cloudText.Text = syncing ? Tr("OneDrive: syncing {0}", Format.Count(v.CloudPending, "item", "items"))
+            : v.CloudBusy ? Tr("OneDrive: checking…")
+            : Tr("OneDrive: everything is up to date");
+        _cloudGauge.Visibility = syncing || v.CloudBusy ? Visibility.Visible : Visibility.Collapsed;
+        _cloudBar.Visibility = Visibility.Visible;
     }
 }

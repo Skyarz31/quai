@@ -122,7 +122,9 @@ public static class IconCache
                 }
                 else
                 {
-                    var icon = Load(f.FullPath, NativeMethods.SHGFI_ICON, 0, false);
+                    // Folders of OneDrive: the shell's own icon carries a sync overlay that is wrong outside Explorer (a red "problem" mark
+                    // even when everything is up to date). Quai draws the real status itself, so those folders get the plain folder icon.
+                    var icon = f.IsDir && !f.IsDrive && Quai.Core.CloudSync.RootOf(f.Dir) != null ? FolderIcon() : Load(f.FullPath, NativeMethods.SHGFI_ICON, 0, false);
                     if (icon != null) Application.Current?.Dispatcher.BeginInvoke(() => f.Icon = icon);
                 }
             }

@@ -48,7 +48,7 @@
                                             <GradientStop Color="#66FFFFFF" Offset="0.5" />
                                             <GradientStop Color="#00FFFFFF" Offset="0.65" />
                                             <LinearGradientBrush.RelativeTransform>
-                                                <TranslateTransform x:Name="SheenMove" X="-1" />
+                                                <TranslateTransform X="-1" />
                                             </LinearGradientBrush.RelativeTransform>
                                         </LinearGradientBrush>
                                     </Border.Background>
@@ -63,27 +63,13 @@
                                     <GradientStop Color="{DynamicResource TAccent2Color}" Offset="0.6" />
                                     <GradientStop Color="#00000000" Offset="0.8" />
                                     <LinearGradientBrush.RelativeTransform>
-                                        <TranslateTransform x:Name="GlideMove" X="-1" />
+                                        <TranslateTransform X="-1" />
                                     </LinearGradientBrush.RelativeTransform>
                                 </LinearGradientBrush>
                             </Border.Background>
                         </Border>
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
-                            <BeginStoryboard>
-                                <Storyboard RepeatBehavior="Forever">
-                                    <DoubleAnimation Storyboard.TargetName="SheenMove" Storyboard.TargetProperty="X" From="-1" To="1" Duration="0:0:1.8" />
-                                </Storyboard>
-                            </BeginStoryboard>
-                            <BeginStoryboard>
-                                <Storyboard RepeatBehavior="Forever">
-                                    <DoubleAnimation Storyboard.TargetName="GlideMove" Storyboard.TargetProperty="X" From="-1" To="1" Duration="0:0:1.3">
-                                        <DoubleAnimation.EasingFunction><SineEase EasingMode="EaseInOut" /></DoubleAnimation.EasingFunction>
-                                    </DoubleAnimation>
-                                </Storyboard>
-                            </BeginStoryboard>
-                        </EventTrigger>
                         <Trigger Property="IsIndeterminate" Value="True">
                             <Setter TargetName="Glide" Property="Visibility" Value="Visible" />
                             <Setter TargetName="PART_Track" Property="Visibility" Value="Collapsed" />

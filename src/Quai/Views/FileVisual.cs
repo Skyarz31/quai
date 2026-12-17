@@ -24,6 +24,8 @@ public abstract class FileVisual : Grid, IRenameTarget
         BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed,
     };
     private readonly Border _label = new() { Width = 4, CornerRadius = new CornerRadius(2), Margin = new Thickness(2, 4, 0, 4), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false, Visibility = Visibility.Collapsed };
+    private readonly TextBlock _cloudGlyph = new() { FontFamily = Skin.Icons, FontSize = 8, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _cloud = new() { Width = 12, Height = 12, CornerRadius = new CornerRadius(6), IsHitTestVisible = false, Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
     private Action<string>? _commit;
     private Action? _cancel;
     private bool _finishing;
@@ -49,7 +51,43 @@ public abstract class FileVisual : Grid, IRenameTarget
         Children.Add(_drop);
         SetColumnSpan(_label, 8); SetRowSpan(_label, 8);
         Children.Add(_label);
+        _cloud.Child = _cloudGlyph;
+        _cloud.SetResourceReference(Border.BackgroundProperty, "TBgBrush");
+        _cloud.Margin = CloudMargin;
+        if (CloudRow > 0) SetRow(_cloud, CloudRow);
+        SetColumn(_cloud, 0);
+        Children.Add(_cloud);
     }
+
+    /// <summary>Where the OneDrive badge sits (over the bottom right corner of the icon).</summary>
+    protected virtual Thickness CloudMargin => new(22, 13, 0, 0);
+    protected virtual int CloudRow => 0;
+
+    private void ApplyCloud()
+    {
+        var s = Item?.Cloud ?? CloudState.None;
+        if (s == CloudState.None) { _cloud.Visibility = Visibility.Collapsed; return; }
+        (string glyph, string brush) = s switch
+        {
+            CloudState.OnlineOnly => ("\uE753", "TMutedBrush"),
+            CloudState.Pending => ("\uE895", "TAccentBrush"),
+            CloudState.Pinned => ("\uE930", "TOkBrush"),
+            _ => ("\uE73E", "TOkBrush"),
+        };
+        _cloudGlyph.Text = glyph;
+        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        _cloud.ToolTip = CloudText(s);
+        _cloud.Visibility = Visibility.Visible;
+    }
+
+    public static string CloudText(CloudState s) => s switch
+    {
+        CloudState.OnlineOnly => Tr("OneDrive: online only"),
+        CloudState.Pending => Tr("OneDrive: syncing"),
+        CloudState.Pinned => Tr("OneDrive: always kept on this device"),
+        CloudState.Synced => Tr("OneDrive: up to date"),
+        _ => "",
+    };
 
     private void ApplyLabel()
     {
@@ -103,6 +141,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         NameText.Text = it.DisplayName(AppSettings.Current.ShowExtensions);
         Opacity = it.IsHidden ? 0.55 : 1.0;
         ApplyLabel();
+        ApplyCloud();
         ApplyIcon();
         if (it.Icon == null || (WantThumb && it.Thumb == null)) IconCache.Request(it, IconRequestSize, WantThumb);
     }

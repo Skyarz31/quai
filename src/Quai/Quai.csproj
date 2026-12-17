@@ -12,7 +12,7 @@
     <PlatformTarget>x64</PlatformTarget>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.3.2</Version>
+    <Version>0.3.3</Version>
     <Product>Quai</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
