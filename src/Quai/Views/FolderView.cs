@@ -122,6 +122,7 @@ public sealed partial class FolderView : Grid
         _list.SetValue(TextSearch.TextPathProperty, "Name");
         _list.IsTextSearchEnabled = true; // type the first letters of a name to jump to it, like in Explorer
         _list.SizeChanged += (_, _) => UpdateRowWidth();
+        _list.PreviewMouseWheel += OnBandWheel;
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.ViewportWidthChange != 0) UpdateRowWidth(); }));
         _list.Loaded += (_, _) => { _scroll = null; UpdateRowWidth(); ColumnModel.Changed += UpdateRowWidth; };
         _list.Unloaded += (_, _) => ColumnModel.Changed -= UpdateRowWidth;
@@ -302,7 +303,8 @@ public sealed partial class FolderView : Grid
 
     public void ScrollTo(FileItem item)
     {
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () => { try { _list.ScrollIntoView(item); } catch { } });
+        // Synchronously, before the next frame: scrolling later (at Loaded priority) drew the new folder at the top for one frame, then jumped.
+        try { _list.UpdateLayout(); _list.ScrollIntoView(item); _list.UpdateLayout(); } catch { }
     }
 
     // =====================================================================================================
@@ -696,6 +698,25 @@ public sealed partial class FolderView : Grid
     // --- selection rectangle ---
     private bool _bandActive;
     private Point _bandStart;
+    private double _bandScrollX0, _bandScrollY0;
+    private DispatcherTimer? _bandTimer;
+    private Point _bandPointer;
+
+    /// <summary>Bench hook: drags a rectangle, scrolls ten rows under it and reports how many items it selected before and after.</summary>
+    internal string BandSelfTest()
+    {
+        _scroll ??= FindScrollViewer(_list);
+        _bandActive = true; _bandStart = new Point(300, 20); _bandScrollX0 = 0; _bandScrollY0 = _scroll?.VerticalOffset ?? 0; _bandBase = new();
+        UpdateBand(_bandPointer = new Point(300, 200));
+        int before = SelectedCount;
+        ScrollBand(1, 10);
+        int after = SelectedCount;
+        double offset = _scroll?.VerticalOffset ?? -1;
+        ScrollBand(-1, 10);
+        int back = SelectedCount;
+        _bandActive = false; _band.Visibility = Visibility.Collapsed; _list.UnselectAll();
+        return $"band_selected_before_after_back={before} {after} {back} (offset {offset})";
+    }
     private HashSet<FileItem> _bandBase = new();
 
     private void StartBand(MouseButtonEventArgs e)
@@ -703,6 +724,10 @@ public sealed partial class FolderView : Grid
         if (_items.Count == 0) return;
         _bandActive = true;
         _bandStart = e.GetPosition(_list);
+        _scroll ??= FindScrollViewer(_list);
+        _bandScrollX0 = _scroll?.HorizontalOffset ?? 0; _bandScrollY0 = _scroll?.VerticalOffset ?? 0;
+        _bandTimer ??= new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
+        _bandTimer.Tick -= OnBandTick; _bandTimer.Tick += OnBandTick; _bandTimer.Start();
         _bandBase = Keyboard.Modifiers.HasFlag(ModifierKeys.Control) ? new HashSet<FileItem>(Selected) : new HashSet<FileItem>();
         _list.CaptureMouse();
     }
@@ -710,20 +735,81 @@ public sealed partial class FolderView : Grid
     private void EndBand()
     {
         _bandActive = false;
+        _bandTimer?.Stop();
         _band.Visibility = Visibility.Collapsed;
         if (_list.IsMouseCaptured) _list.ReleaseMouseCapture();
     }
 
+    /// <summary>Scrolls the list one notch (the wheel, or the pointer outside the list while dragging), in the direction the list scrolls.</summary>
+    private void ScrollBand(int direction, int lines)
+    {
+        if (_scroll == null) return;
+        bool horizontal = _scroll.ComputedVerticalScrollBarVisibility != Visibility.Visible && _scroll.ComputedHorizontalScrollBarVisibility == Visibility.Visible;
+        for (int i = 0; i < lines; i++)
+        {
+            if (horizontal) { if (direction < 0) _scroll.LineLeft(); else _scroll.LineRight(); }
+            else if (direction < 0) _scroll.LineUp(); else _scroll.LineDown();
+        }
+        _list.UpdateLayout();
+        UpdateBand(_bandPointer);
+    }
+
+    /// <summary>Pixels per scroll unit: the Details list scrolls by whole rows, the other views by pixels.</summary>
+    private double VerticalUnit() => _view == "details" && _scroll is { CanContentScroll: true } ? RowUnit() : 1;
+
+    /// <summary>Height of one Details row including its rule (rows are all the same).</summary>
+    private double RowUnit()
+    {
+        foreach (var it in _items)
+        {
+            if (_list.ItemContainerGenerator.ContainerFromItem(it) is ListBoxItem c && c.ActualHeight > 0) return c.ActualHeight;
+            break;
+        }
+        for (int i = 0; i < _list.Items.Count && i < 200; i++)
+            if (_list.ItemContainerGenerator.ContainerFromIndex(i) is ListBoxItem c2 && c2.ActualHeight > 0) return c2.ActualHeight;
+        return FileRow.RowHeight + 1;
+    }
+
+    private void OnBandTick(object? s, EventArgs e)
+    {
+        if (!_bandActive) { _bandTimer?.Stop(); return; }
+        var p = _bandPointer = Mouse.GetPosition(_list);
+        if (p.Y < 0) ScrollBand(-1, 1); else if (p.Y > _list.ActualHeight) ScrollBand(1, 1);
+        else if (p.X < 0) ScrollBand(-1, 1); else if (p.X > _list.ActualWidth) ScrollBand(1, 1);
+    }
+
+    private void OnBandWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_bandActive) return;
+        ScrollBand(e.Delta > 0 ? -1 : 1, 3);
+        e.Handled = true;
+    }
+
     private void UpdateBand(Point p)
     {
-        double x = Math.Min(_bandStart.X, p.X), y = Math.Min(_bandStart.Y, p.Y);
-        double w = Math.Abs(p.X - _bandStart.X), h = Math.Abs(p.Y - _bandStart.Y);
+        // the start point belongs to the content: it moves with it when the list scrolls under the held button
+        double sx = _bandStart.X - ((_scroll?.HorizontalOffset ?? 0) - _bandScrollX0);
+        double sy = _bandStart.Y - ((_scroll?.VerticalOffset ?? 0) - _bandScrollY0) * VerticalUnit();
+        double x = Math.Min(sx, p.X), y = Math.Min(sy, p.Y);
+        double w = Math.Abs(p.X - sx), h = Math.Abs(p.Y - sy);
         if (w < 3 && h < 3 && _band.Visibility != Visibility.Visible) return;
         Canvas.SetLeft(_band, x); Canvas.SetTop(_band, y);
         _band.Width = w; _band.Height = h;
         _band.Visibility = Visibility.Visible;
         var rect = new Rect(x, y, w, h);
         var hit = new HashSet<FileItem>(_bandBase);
+        if (_view == "details" && _scroll is { CanContentScroll: true } && !Grouping.IsActive(Group))
+        {
+            // Uniform rows: work out which ones the rectangle covers from their index, so rows scrolled out of view (not realized) stay right.
+            double unit = RowUnit(), off = _scroll.VerticalOffset * unit;
+            double rowWidth = _list.Tag is double tw ? tw : _list.ActualWidth;
+            if (x < rowWidth && x + w > 0)
+            {
+                int i1 = (int)Math.Max(0, Math.Floor((y + off) / unit)), i2 = (int)Math.Min(_items.Count - 1, Math.Floor((y + h + off) / unit));
+                for (int i = i1; i <= i2; i++) hit.Add(_items[i]);
+            }
+        }
+        else
         foreach (var it in _items)
         {
             if (_list.ItemContainerGenerator.ContainerFromItem(it) is not ListBoxItem c) continue;
@@ -739,7 +825,7 @@ public sealed partial class FolderView : Grid
 
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
-        if (_bandActive && e.LeftButton == MouseButtonState.Pressed) { UpdateBand(e.GetPosition(_list)); return; }
+        if (_bandActive && e.LeftButton == MouseButtonState.Pressed) { UpdateBand(_bandPointer = e.GetPosition(_list)); return; }
         if (_dragArmed && e.LeftButton == MouseButtonState.Pressed && _dragItem != null)
         {
             var p = e.GetPosition(_list);

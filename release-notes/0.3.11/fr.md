@@ -1,0 +1,3 @@
+### Corrigé
+- **Molette pendant le rectangle de sélection** : bouton gauche enfoncé, tu peux maintenant faire défiler la liste avec la molette, et le rectangle continue de grandir avec le contenu (il défile aussi tout seul quand tu glisses au-delà du bord haut ou bas). Les lignes qui sortent de la vue restent correctement sélectionnées ou désélectionnées.
+- **Remonter au dossier parent** : le dossier d'où tu viens est maintenant sélectionné et amené à l'écran avant que la première image soit dessinée. Avant, le parent s'affichait en haut un instant puis sautait, ce qui ressemblait à un bug avec un petit délai.
