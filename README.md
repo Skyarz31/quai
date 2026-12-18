@@ -2,7 +2,7 @@
 
 A fast, minimal file explorer for Windows 10/11, designed to replace Windows Explorer: keyboard first, calm, with the same visual identity as Terminus. Free, no telemetry, no account, no ads.
 
-> **Version 0.3.0.** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
+> **Latest release: [see the Releases page](https://github.com/Skyarz31/quai/releases/latest).** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
 
 ## Features
 
@@ -59,12 +59,41 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 
 ## Install
 
-Nothing to install: download **`Quai.exe`** from the [Releases](https://github.com/Skyarz31/quai/releases) page and run it from anywhere. It is the app itself.
+Quai is a single `.exe` file: there is no installer and nothing to set up. Windows 10 (version 1809 or later) or Windows 11, 64-bit.
 
-- **`Quai.exe`** (about 26 MB, recommended): needs the *.NET 8 Desktop Runtime*, already present on many PCs. If it is missing, Windows tells you and offers the download. Fastest startup.
+### Step by step
+
+1. **Download.** Open the [latest release](https://github.com/Skyarz31/quai/releases/latest) and, under **Assets**, download **`Quai.exe`**.
+2. **Put it somewhere permanent.** Move `Quai.exe` to a folder you own and can write to, for example `C:\Tools\Quai` or a folder in your user profile. Avoid `C:\Program Files`: Quai updates itself by replacing its own file and never asks for administrator rights.
+3. **(Optional) Verify the download.** Download `SHA256SUMS.txt` from the same release, then in PowerShell:
+
+   ```powershell
+   Get-FileHash .\Quai.exe -Algorithm SHA256
+   ```
+
+   The hash must match the line for `Quai.exe` in `SHA256SUMS.txt`.
+4. **Run it.** Double-click `Quai.exe`.
+   - If **Windows protected your PC** (SmartScreen) appears, click **More info**, then **Run anyway**. This is expected: the executable is not code-signed.
+   - If Windows says the **.NET Desktop Runtime** is missing, click the download link it offers (or get the **.NET 8 Desktop Runtime, x64** from <https://dotnet.microsoft.com/download/dotnet/8.0>), install it, and run Quai again. Or use the standalone file below, which needs nothing.
+5. **Pin it** (optional). While Quai is running, right-click its icon in the taskbar and choose **Pin to taskbar**. You can also create a shortcut on your desktop or in the Start menu.
+6. **Choose your options** (optional). Open **Settings** (bottom of the sidebar) to pick the theme and language, to **start Quai with Windows**, or to **open folders with Quai**. Both Windows options are off by default and reversible, see below.
+
+Quai checks for new versions at most every 12 hours (you can turn it off) and shows a small badge next to **Settings** when one is out. Nothing is installed without your click, see [Updates](#updates).
+
+### Which file?
+
+- **`Quai.exe`** (about 26 MB, recommended): needs the *.NET 8 Desktop Runtime*, already present on many PCs. Fastest startup.
 - **`Quai-autonome.exe`** (about 228 MB): carries its own .NET, so nothing is needed on the PC, but it starts slower (about +600 ms). ("autonome" is French for "standalone".)
 
-Windows SmartScreen may warn: the executable is not signed. Each release publishes `SHA256SUMS.txt` so you can verify your download.
+Each release also publishes `SHA256SUMS.txt` to verify your download.
+
+### Uninstall
+
+1. Run `Quai.exe --cleanup` (it removes the two optional Windows settings below, if you turned them on).
+2. Delete `Quai.exe`.
+3. Delete `%APPDATA%\Quai` if you also want to remove your settings.
+
+Quai writes nothing else outside those places. In [portable mode](#features) (an empty `portable.txt` next to `Quai.exe`) everything lives in a `data` folder beside the exe, and deleting that folder is enough.
 
 ### Options that change the registry (all off by default, reversible, no administrator rights)
 
@@ -86,6 +115,8 @@ Quai can tell you when a new version is out, and lets you install any published 
 - **Scripting**: `Quai.exe --install-version 0.2.0 [--no-restart] [--out result.txt]` installs a published version without opening a window.
 
 ## Build
+
+You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows.
 
 ```powershell
 dotnet build src/Quai/Quai.csproj -c Release
