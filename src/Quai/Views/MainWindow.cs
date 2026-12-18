@@ -66,8 +66,6 @@ public sealed partial class MainWindow : Window
     {
         App.Mark("win-ctor"); Style = (Style)Application.Current.Resources["QuaiWindow"];
         Title = "Quai";
-        Quai.Native.WindowFx.NoTransitions(this);
-        Quai.Native.WindowFx.AppearWhenReady(this);
         if (App.Secondary) ShowActivated = false;
         MinWidth = 860; MinHeight = 520;
         RestoreBounds0();
@@ -418,7 +416,6 @@ public sealed partial class MainWindow : Window
         _viewL.Detach(); _viewR.Detach();
         s.DualPane = _dual; s.RightPath = _tabR.Path;
         AppSettings.Save();
-        if (!e.Cancel) Quai.Native.WindowFx.VanishNow(this);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr clip, MonitorProc cb, IntPtr data);

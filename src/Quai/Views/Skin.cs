@@ -63,12 +63,12 @@ public static class Skin
         catch { return true; }
     }
 
-    /// <summary>Quai has no animation at all (the owner's rule): the loading skeleton and the gauges are static, whatever Windows says.</summary>
-    public static bool AnimationsOn => false;
+    /// <summary>Animations (loading indicators, popups) follow the Windows "animation effects" switch.</summary>
+    public static bool AnimationsOn => SystemParameters.ClientAreaAnimation;
 
     /// <summary>
     /// The gauge's sheen (determinate) and glide (indeterminate) are started here rather than by a template trigger: they are loading
-    /// indicators, the only animations the app keeps, and they follow the system's "animation effects" switch.
+    /// indicators, and they follow the system's "animation effects" switch.
     /// </summary>
     public static void RegisterGauge() =>
         EventManager.RegisterClassHandler(typeof(System.Windows.Controls.ProgressBar), FrameworkElement.LoadedEvent, new RoutedEventHandler((s, _) =>
