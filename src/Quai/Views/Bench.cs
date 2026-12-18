@@ -197,6 +197,11 @@ internal static class Bench
             var args = new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent, Source = close };
             close.RaiseEvent(args);
             _clickReport += $"\ntab_close_press: requested={closed} close_size={close.Width}x{close.Height}";
+            // a click on the strip above the tabs must act on the tab / the "+" below it
+            int picked = 0, added = 0; bar.TabSelected += _ => picked++; bar.NewTabRequested += () => added++;
+            double second = bar.Tabs.Count > 1 ? 220 + 40 : 0;
+            bar.ForwardTopClick(second); bar.ForwardTopClick(2 * 220 + 10);
+            _clickReport += $"\ntab_top_strip: selected={picked} new_tab={added}";
         }
         _clickReport += "\nnav:\n  " + string.Join("\n  ", nav);
     }

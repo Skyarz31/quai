@@ -104,7 +104,7 @@ public sealed class TabBar : Grid
 
     public TabBar()
     {
-        Height = 40;
+        Height = 52;   // the whole row, so the strip above the tabs reaches the top edge of the window
         ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         WindowChrome.SetIsHitTestVisibleInChrome(_panel, true);
@@ -116,11 +116,45 @@ public sealed class TabBar : Grid
         _add.Click += (_, _) => NewTabRequested?.Invoke();
         // the tab panel takes the available space, the "+" button follows the last tab
         var lay = new TabLayout(_panel, _add);
-        lay.Margin = new Thickness(10, 0, 140, 5);
+        lay.Margin = new Thickness(10, 0, 140, 11);
         lay.VerticalAlignment = VerticalAlignment.Bottom;
         SetColumnSpan(lay, 2);
+        // The top of the bar (above the tabs) belongs to the window's title bar and would not react to clicks: a transparent strip as wide
+        // as the tabs + "+" catches those clicks and forwards them to the tab (or the "+") under the mouse.
+        _topStrip = new Border { Background = Brushes.Transparent, Height = 14, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(10, 0, 0, 0), Cursor = Cursors.Arrow };
+        WindowChrome.SetIsHitTestVisibleInChrome(_topStrip, true);
+        SetColumnSpan(_topStrip, 2);
+        _topStrip.MouseLeftButtonDown += OnTopStripDown;
+        _panel.SizeChanged += (_, _) => _topStrip.Width = Math.Max(0, _panel.ActualWidth + 34);
+        Children.Add(_topStrip);
         Children.Add(lay);
         Tabs.CollectionChanged += (_, _) => Rebuild();
+    }
+
+    private Border _topStrip = null!;
+
+    private void OnTopStripDown(object sender, MouseButtonEventArgs e) { if (ForwardTopClick(e.GetPosition(_panel).X, e)) e.Handled = true; }
+
+    /// <summary>A click on the strip above the tabs, at x (in the tab panel's coordinates): acts as a click on the tab or on the "+" below it.</summary>
+    internal bool ForwardTopClick(double x, MouseButtonEventArgs? e = null)
+    {
+        if (x >= 0 && x < _panel.ActualWidth)
+        {
+            foreach (UIElement c in _panel.Children)
+            {
+                var r = c.TransformToAncestor(_panel).TransformBounds(new Rect(c.RenderSize));
+                if (x < r.Left || x >= r.Right) continue;
+                if (c is Border header && header.Tag is TabState)
+                {
+                    header.RaiseEvent(new MouseButtonEventArgs(e?.MouseDevice ?? Mouse.PrimaryDevice, e?.Timestamp ?? Environment.TickCount, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent, Source = header });
+                    return true;
+                }
+                return false;
+            }
+            return false;
+        }
+        NewTabRequested?.Invoke();
+        return true;
     }
 
     private sealed class TabLayout : Panel

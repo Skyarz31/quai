@@ -122,17 +122,19 @@ public sealed partial class MainWindow : Window
 
         var settings = new Button { Style = (Style)Application.Current.Resources["QuaiButton"], Margin = new Thickness(12, 6, 12, 14), HorizontalContentAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, BorderBrush = Brushes.Transparent };
         var srow = new StackPanel { Orientation = Orientation.Horizontal };
-        srow.Children.Add(new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 15, Margin = new Thickness(0, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center });
-        srow.Children.Add(new TextBlock { Text = Tr("Settings"), VerticalAlignment = VerticalAlignment.Center });
+        srow.Children.Add(new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 15, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
+        srow.Children.Add(new TextBlock { Text = Tr("Settings"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.None });
         settings.Content = srow;
         settings.Click += (_, _) => SettingsDialog.Show(this);
         var footer = new Grid();
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        settings.Margin = new Thickness(12, 6, 4, 14);
+        settings.Margin = new Thickness(10, 6, 2, 14);
+        settings.Padding = new Thickness(10, 6, 6, 6);
         footer.Children.Add(settings);
         _versionBtn.Style = (Style)Application.Current.Resources["QuaiButton"];
-        _versionBtn.Margin = new Thickness(0, 6, 12, 14);
+        _versionBtn.Margin = new Thickness(0, 6, 10, 14);
+        _versionBtn.Padding = new Thickness(6, 6, 6, 6);
         _versionBtn.Background = Brushes.Transparent; _versionBtn.BorderBrush = Brushes.Transparent;
         _versionBtn.Click += (_, _) => ShowVersions();
         VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(UpdateVersionBadge);
