@@ -4,10 +4,10 @@
 
     <!-- The T… keys (TBgBrush, TPanelBrush, TAccentBrush…) are defined by Skin.Apply. Values: docs/DESIGN.md -->
 
-    <!-- No animation anywhere: menus, tooltips and drop-downs appear instantly (WPF reads these keys instead of the Windows setting). -->
-    <PopupAnimation x:Key="{x:Static SystemParameters.MenuPopupAnimationKey}">None</PopupAnimation>
-    <PopupAnimation x:Key="{x:Static SystemParameters.ToolTipPopupAnimationKey}">None</PopupAnimation>
-    <PopupAnimation x:Key="{x:Static SystemParameters.ComboBoxPopupAnimationKey}">None</PopupAnimation>
+    <!-- Menus, tooltips and drop-downs fade in (a short, discreet fade; it follows the Windows "animation effects" switch). -->
+    <PopupAnimation x:Key="{x:Static SystemParameters.MenuPopupAnimationKey}">Fade</PopupAnimation>
+    <PopupAnimation x:Key="{x:Static SystemParameters.ToolTipPopupAnimationKey}">Fade</PopupAnimation>
+    <PopupAnimation x:Key="{x:Static SystemParameters.ComboBoxPopupAnimationKey}">Fade</PopupAnimation>
 
     <DropShadowEffect x:Key="SoftShadow" BlurRadius="20" ShadowDepth="2" Direction="270" Opacity="0.10" Color="#000000" />
 
@@ -159,7 +159,7 @@
 
     <!-- ===== Main window: the content fills the whole height, the buttons float at the top right ===== -->
     <Style x:Key="QuaiWindow" TargetType="Window">
-        <Setter Property="WindowStyle" Value="None" />
+        <Setter Property="WindowStyle" Value="SingleBorderWindow" />
         <Setter Property="Background" Value="{DynamicResource TBgBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="FontFamily" Value="{DynamicResource TFont}" />
@@ -204,7 +204,7 @@
 
     <!-- ===== Dialog window: discreet title bar, centered title ===== -->
     <Style x:Key="QuaiDialog" TargetType="Window">
-        <Setter Property="WindowStyle" Value="None" />
+        <Setter Property="WindowStyle" Value="SingleBorderWindow" />
         <Setter Property="Background" Value="{DynamicResource TBgBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="FontFamily" Value="{DynamicResource TFont}" />
@@ -557,7 +557,7 @@
                             </Grid>
                         </Border>
                         <Popup x:Name="PART_Popup" Placement="Right" HorizontalOffset="-1" VerticalOffset="-6"
-                               IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
+                               IsOpen="{TemplateBinding IsSubmenuOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
                             <Border Background="{DynamicResource TRaisedBrush}" BorderBrush="{DynamicResource TLineStrongBrush}"
                                     BorderThickness="1" CornerRadius="10" Padding="0,6" MinWidth="170" Margin="0,0,6,6">
                                 <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />

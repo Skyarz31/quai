@@ -23,7 +23,6 @@ public static class Dialogs
             Owner = owner,
         };
         w.Style = (Style)Application.Current.Resources["QuaiDialog"];
-        Quai.Native.WindowFx.NoTransitions(w);
         w.KeyDown += (_, e) => { if (e.Key == Key.Escape) { w.DialogResult = false; } };
         return w;
     }

@@ -51,7 +51,7 @@ The simplest and fastest choice was kept; it is noted here.
 |---|---|---|
 | Project name | **Quai** | Short, in the spirit of "Terminus" (a station platform). |
 | Stack | .NET 8 + WPF | See above. |
-| Animations | None on windows, menus, tooltips or clicks. Only loading indicators move | Opening, closing, minimizing and restoring are instant (`DWMWA_TRANSITIONS_FORCEDISABLED` on Quai's own windows), and the popup animation keys are overridden. |
+| Animations | Windows opens, closes, minimizes and restores with the standard Windows animation; menus, tooltips and drop-downs fade in; loading indicators move. All follow the Windows "animation effects" switch | Quai's windows keep the standard caption / frame styles (`WindowStyle=SingleBorderWindow`; `WindowChrome` hides the caption), which is what makes Windows animate them. With `WindowStyle=None` Windows plays nothing. |
 | Repository visibility | Private by default | Can be changed at any time. Note: the update check reads the public release list, so it needs a public repository. |
 | Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Quai`, runs `Quai.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
 | Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Quai menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Quai already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |

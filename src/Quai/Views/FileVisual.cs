@@ -37,7 +37,7 @@ public abstract class FileVisual : Grid, IRenameTarget
     /// <summary>Puts the rename box in the layout (its position depends on the view).</summary>
     protected abstract void HostEdit(TextBox edit);
 
-    private Border Drop
+    private Border DropMark
     {
         get
         {
@@ -132,7 +132,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         bar.Visibility = Visibility.Visible;
     }
 
-    public void SetDropHighlight(bool on) { if (on || _dropB != null) Drop.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
+    public void SetDropHighlight(bool on) { if (on || _dropB != null) DropMark.Visibility = on ? Visibility.Visible : Visibility.Collapsed; }
 
     private void OnSettingsChanged() { if (Item != null) Refresh(); }
 

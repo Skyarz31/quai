@@ -2,6 +2,12 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.17
+
+### Changed
+- **Animations are back.** I had misread your request and turned them off: the window now **opens, closes, minimizes and restores with the Windows animation** (it did not before because the window had no standard frame, which makes Windows skip it), menus, tooltips and drop-downs fade in, and the loading indicators move again. All of it follows the Windows "animation effects" switch.
+- When maximized, the window now stops at the taskbar instead of covering it.
+
 ## 0.3.16
 
 ### Changed

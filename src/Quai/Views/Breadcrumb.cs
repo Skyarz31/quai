@@ -47,7 +47,7 @@ public sealed class Breadcrumb : Border
 {
     private readonly TailPanel _segments = new() { ClipToBounds = true };
     private readonly TextBox _edit = new() { Visibility = Visibility.Collapsed, BorderThickness = new Thickness(0), Background = Brushes.Transparent, MinHeight = 0, Padding = new Thickness(10, 0, 10, 0), VerticalContentAlignment = VerticalAlignment.Center };
-    private readonly Popup _popup = new() { AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.None };
+    private readonly Popup _popup = new() { AllowsTransparency = true, StaysOpen = false, Placement = PlacementMode.Bottom, PopupAnimation = PopupAnimation.Fade };
     private readonly ListBox _suggest = new() { MaxHeight = 280, BorderThickness = new Thickness(0), Background = Brushes.Transparent };
     private readonly DispatcherTimer _suggestTimer = new() { Interval = TimeSpan.FromMilliseconds(70) };
     private string _path = "";
