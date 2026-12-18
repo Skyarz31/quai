@@ -49,6 +49,41 @@ public static class WindowFx
         catch { /* DWM unavailable: the animations simply stay */ }
     }
 
+    private const int DWMWA_CLOAK = 13;
+
+    /// <summary>Hides or shows a window to the compositor without any transition (a cloaked window is still alive and still rendered by the app).</summary>
+    public static void Cloak(IntPtr hwnd, bool on)
+    {
+        if (hwnd == IntPtr.Zero) return;
+        try { int v = on ? 1 : 0; DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref v, sizeof(int)); } catch { }
+    }
+
+    /// <summary>
+    /// The window stays invisible until its first frame is drawn, then appears at once: no opening animation, and no half-drawn frame
+    /// (a window that is shown before it is painted looks like it "builds up"). A timer shows it anyway if no frame ever comes.
+    /// </summary>
+    public static void AppearWhenReady(Window w)
+    {
+        bool shown = false;
+        void Show()
+        {
+            if (shown) return;
+            shown = true;
+            Cloak(new WindowInteropHelper(w).Handle, false);
+        }
+        w.SourceInitialized += (_, _) =>
+        {
+            Cloak(new WindowInteropHelper(w).Handle, true);
+            var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            t.Tick += (_, _) => { t.Stop(); Show(); };
+            t.Start();
+        };
+        w.ContentRendered += (_, _) => w.Dispatcher.BeginInvoke(new Action(Show), System.Windows.Threading.DispatcherPriority.Render);
+    }
+
+    /// <summary>Call when the window is really closing (not cancelled): it disappears at once instead of playing the closing animation.</summary>
+    public static void VanishNow(Window w) => Cloak(new WindowInteropHelper(w).Handle, true);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
 }
