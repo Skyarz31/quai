@@ -47,6 +47,8 @@ public sealed class AppSettings
     public List<string> SidebarHidden { get; set; } = new();
     /// <summary>Order of the sidebar places chosen by the user (ids); empty = default order.</summary>
     public List<string> SidebarOrder { get; set; } = new();
+    /// <summary>Order of the sidebar sections chosen by the user ("fav", "pc", "drives"); empty = Favorites, Places, Drives.</summary>
+    public List<string> SidebarSectionOrder { get; set; } = new();
     public List<string> RunHistory { get; set; } = new();
     public bool ShowSidebar { get; set; } = true;
     public bool DualPane { get; set; }

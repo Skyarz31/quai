@@ -697,6 +697,10 @@
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" />
                             <Setter Property="Foreground" Value="{DynamicResource TAccentBrush}" />
                         </Trigger>
+                        <!-- section titles (Favorites, Places, Drives) are not buttons: no hover, no selection -->
+                        <DataTrigger Binding="{Binding Kind}" Value="Header">
+                            <Setter TargetName="Bd" Property="Background" Value="Transparent" />
+                        </DataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

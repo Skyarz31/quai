@@ -86,16 +86,46 @@ public sealed class Sidebar : Grid
     private void Build()
     {
         _nodes.Clear();
-        _nodes.Add(Header(Tr("Favorites"), "fav"));
-        var favs = AppSettings.Current.Favorites;
-        if (favs.Count == 0) _nodes.Add(new NavNode { Kind = NavKind.Header, Name = Tr("Drag a folder here"), Section = "hint" });
-        foreach (var f in favs.Where(Directory.Exists))
-            _nodes.Add(Folder(f, 0, "fav", true));
-        _nodes.Add(Header(Tr("Places"), "pc"));
         var hidden = AppSettings.Current.SidebarHidden;
-        foreach (var n in OrderedPlaces().Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
-        if (!hidden.Contains("drives")) _nodes.Add(Header(Tr("Drives"), "drives"));
+        foreach (var section in SectionOrder())
+        {
+            if (section == "fav")
+            {
+                _nodes.Add(Header(Tr("Favorites"), "fav"));
+                var favs = AppSettings.Current.Favorites;
+                if (favs.Count == 0) _nodes.Add(new NavNode { Kind = NavKind.Header, Name = Tr("Drag a folder here"), Section = "hint" });
+                foreach (var f in favs.Where(Directory.Exists))
+                    _nodes.Add(Folder(f, 0, "fav", true));
+            }
+            else if (section == "pc")
+            {
+                _nodes.Add(Header(Tr("Places"), "pc"));
+                foreach (var n in OrderedPlaces().Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
+            }
+            else if (!hidden.Contains("drives")) _nodes.Add(Header(Tr("Drives"), "drives"));
+        }
         Reselect();
+    }
+
+    private static readonly string[] DefaultSections = { "fav", "pc", "drives" };
+
+    /// <summary>The sections (Favorites, Places, Drives) in the user's order.</summary>
+    private static List<string> SectionOrder()
+    {
+        var o = AppSettings.Current.SidebarSectionOrder.Where(DefaultSections.Contains).Distinct().ToList();
+        foreach (var d in DefaultSections) if (!o.Contains(d)) o.Add(d);
+        return o;
+    }
+
+    /// <summary>The section a row belongs to ("fav", "pc" or "drives"): the hint belongs to Favorites, the user folders to Places.</summary>
+    private static string SectionOf(NavNode n) => n.Section switch { "fav" or "hint" => "fav", "drives" => "drives", _ => "pc" };
+
+    /// <summary>The drive rows go right under the "Drives" header, wherever that section is.</summary>
+    private void InsertDrives(IEnumerable<NavNode> drives)
+    {
+        int i = _nodes.ToList().FindIndex(n => n.Section == "drives" && n.Kind == NavKind.Header);
+        if (i < 0) return;
+        foreach (var d in drives) _nodes.Insert(++i, d);
     }
 
     /// <summary>The built-in places in the user's order (default order for the ones never moved).</summary>
@@ -164,10 +194,7 @@ public sealed class Sidebar : Grid
             }
             return list;
         });
-        int idx = _nodes.ToList().FindIndex(n => n.Section == "drives" && n.Kind == NavKind.Header);
-        if (idx < 0) return;
-        foreach (var d in drives)
-            _nodes.Add(new NavNode { Kind = NavKind.Folder, Name = d.Label, Path = d.Path, Section = "drives", Expandable = true });
+        InsertDrives(drives.Select(d => new NavNode { Kind = NavKind.Folder, Name = d.Label, Path = d.Path, Section = "drives", Expandable = true }).ToList());
         Reselect();
     }
 
@@ -176,6 +203,7 @@ public sealed class Sidebar : Grid
     internal void HidePlaceForTest(string id) => SetPlaceShown(id, false);
     internal void ShowPlaceForTest(string id) => SetPlaceShown(id, true);
     internal void MovePlaceForTest(string id, string beforeId) => MovePlaceTo(id, beforeId, false);
+    internal void MoveSectionForTest(string section, string beforeSection) => MoveSectionTo(section, beforeSection, false);
 
     public void ReloadFavorites()
     {
@@ -184,7 +212,7 @@ public sealed class Sidebar : Grid
         Build();
         if (AppSettings.Current.SidebarHidden.Contains("drives")) { Reselect(); return; }
         if (drives.Count == 0) { _ = LoadDrivesAsync(); return; }
-        foreach (var d in drives) _nodes.Add(d);
+        InsertDrives(drives);
         Reselect();
     }
 
@@ -332,25 +360,32 @@ public sealed class Sidebar : Grid
     // ---------- Reordering by drag and drop (hold a place or a favorite and drop it where you want) ----------
     private const string DragFormat = "Quai.SidebarItem";
     private NavNode? _dragNode;
+    private string? _dragSection;
     private Point _dragFrom;
     private readonly Border _dropLine = new() { Height = 2, CornerRadius = new CornerRadius(1), IsHitTestVisible = false, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 0, 14, 0) };
 
     private static bool Reorderable(NavNode? n) => n is { Kind: NavKind.Folder } && (n.IsFavorite || n.Id.Length > 0);
 
+    /// <summary>The section a header stands for ("fav", "pc", "drives"), or null for a row or the empty-favorites hint.</summary>
+    private static string? DraggableSection(NavNode? n) => n is { Kind: NavKind.Header } && n.Section is "fav" or "pc" or "drives" ? n.Section : null;
+
     private void OnDragPress(object sender, MouseButtonEventArgs e)
     {
-        _dragNode = e.OriginalSource is FrameworkElement { Tag: "chev" } ? null : NodeAt(e);
-        if (!Reorderable(_dragNode)) _dragNode = null;
+        var node = e.OriginalSource is FrameworkElement { Tag: "chev" } ? null : NodeAt(e);
+        _dragSection = DraggableSection(node);
+        _dragNode = Reorderable(node) ? node : null;
         _dragFrom = e.GetPosition(_list);
+        // A header is not something to click: no selection, no highlight; it can only be held and moved.
+        if (node is { Kind: NavKind.Header }) { e.Handled = true; Keyboard.Focus(_list); }
     }
 
     private void OnDragMove(object sender, MouseEventArgs e)
     {
-        if (_dragNode == null || e.LeftButton != MouseButtonState.Pressed) { _dragNode = null; return; }
+        if ((_dragNode == null && _dragSection == null) || e.LeftButton != MouseButtonState.Pressed) { _dragNode = null; _dragSection = null; return; }
         var p = e.GetPosition(_list);
         if (Math.Abs(p.X - _dragFrom.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - _dragFrom.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        var n = _dragNode; _dragNode = null;
-        var data = new DataObject(DragFormat, n.IsFavorite ? "fav:" + n.Path : "place:" + n.Id);
+        var n = _dragNode; var sec = _dragSection; _dragNode = null; _dragSection = null;
+        var data = new DataObject(DragFormat, sec != null ? "section:" + sec : n!.IsFavorite ? "fav:" + n.Path : "place:" + n.Id);
         try { DragDrop.DoDragDrop(_list, data, DragDropEffects.Move); }
         finally { _dropLine.Visibility = Visibility.Collapsed; }
     }
@@ -373,6 +408,7 @@ public sealed class Sidebar : Grid
         e.Effects = DragDropEffects.None;
         _dropLine.Visibility = Visibility.Collapsed;
         string src = (string)e.Data.GetData(DragFormat);
+        if (src.StartsWith("section:", StringComparison.Ordinal)) return TryReorderSection(e, src.Substring(8), drop);
         var (target, after, y) = DropSpot(e);
         if (!Reorderable(target)) return true;
         bool srcFav = src.StartsWith("fav:", StringComparison.Ordinal);
@@ -389,6 +425,41 @@ public sealed class Sidebar : Grid
         }
         if (srcFav) MoveFavoriteTo(key, targetKey, after); else MovePlaceTo(key, targetKey, after);
         return true;
+    }
+
+    /// <summary>Dragging a section header: the drop goes before or after the section under the pointer (nearest edge).</summary>
+    private bool TryReorderSection(DragEventArgs e, string src, bool drop)
+    {
+        var c = ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) as ListBoxItem;
+        if (c?.DataContext is not NavNode over) return true;
+        string target = SectionOf(over);
+        if (target == src) return true;
+        int first = _nodes.ToList().FindIndex(n => SectionOf(n) == target), last = _nodes.ToList().FindLastIndex(n => SectionOf(n) == target);
+        var top = _list.ItemContainerGenerator.ContainerFromIndex(first) as FrameworkElement ?? c;
+        var bottom = _list.ItemContainerGenerator.ContainerFromIndex(last) as FrameworkElement ?? c;
+        double yTop = top.TranslatePoint(new Point(0, 0), this).Y, yBottom = bottom.TranslatePoint(new Point(0, bottom.ActualHeight), this).Y;
+        bool after = e.GetPosition(this).Y > (yTop + yBottom) / 2;
+        e.Effects = DragDropEffects.Move;
+        if (!drop)
+        {
+            _dropLine.Margin = new Thickness(14, Math.Max(0, (after ? yBottom : yTop) - 1), 14, 0);
+            _dropLine.Visibility = Visibility.Visible;
+            return true;
+        }
+        MoveSectionTo(src, target, after);
+        return true;
+    }
+
+    private void MoveSectionTo(string section, string targetSection, bool after)
+    {
+        var o = SectionOrder();
+        if (!o.Remove(section)) return;
+        int t = o.IndexOf(targetSection);
+        if (t < 0) return;
+        o.Insert(after ? t + 1 : t, section);
+        AppSettings.Current.SidebarSectionOrder = o;
+        AppSettings.Notify(raise: false);
+        ReloadFavorites();
     }
 
     private void MovePlaceTo(string id, string targetId, bool after)

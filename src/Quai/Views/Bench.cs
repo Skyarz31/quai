@@ -182,8 +182,15 @@ internal static class Bench
             sb.MovePlaceForTest("music", "documents");
             string moved = Dump();
             sb.ShowPlaceForTest("videos");
+            sb.MoveSectionForTest("drives", "fav");
+            string sectionMoved = Dump();
+            _clickReport += "\nsidebar_drives_first: " + sectionMoved;
+            // a section title selected by force must still show no highlight; a folder row must
+            System.Windows.Controls.ListBoxItem Item(NavNode nn) { var it = new System.Windows.Controls.ListBoxItem { Style = (Style)Application.Current.Resources["NavItem"], Content = nn, DataContext = nn, IsSelected = true }; it.Measure(new Size(200, 40)); it.Arrange(new Rect(0, 0, 200, 40)); it.UpdateLayout(); return it; }
+            string Bg(NavNode nn) => ((System.Windows.Media.SolidColorBrush)FindAll<System.Windows.Controls.Border>(Item(nn)).First(x => x.Name == "Bd").Background).Color.ToString();
+            try { _clickReport += $"\nsidebar_header_selected_bg: header={Bg(new NavNode { Kind = NavKind.Header, Name = "H", Section = "fav" })} folder={Bg(new NavNode { Kind = NavKind.Folder, Name = "F", Path = "C:\\" })}"; } catch (Exception ex) { _clickReport += "\nsidebar_header_selected_bg: ERR " + ex.Message; }
             _clickReport += "\nsidebar_default: " + first + "\nsidebar_hidden_videos_pictures: " + hidden + "\nsidebar_music_up: " + moved + "\nsidebar_videos_back: " + Dump();
-            var cs = Quai.Core.AppSettings.Current; cs.SidebarHidden.Clear(); cs.SidebarOrder.Clear(); cs.Favorites.Clear();
+            var cs = Quai.Core.AppSettings.Current; cs.SidebarHidden.Clear(); cs.SidebarOrder.Clear(); cs.SidebarSectionOrder.Clear(); cs.Favorites.Clear();
         }
         {
             // press on the "x" of a tab must ask to close that tab
