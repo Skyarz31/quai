@@ -25,7 +25,7 @@ def rr(d, box, r, fill):
 def build():
     img = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     # tile: squircle-ish rounded square with a blue gradient
-    tile = gradient(W // 4, (88, 128, 240, 255), (36, 66, 178, 255)).resize((W, W), Image.BILINEAR)
+    tile = gradient(W // 4, (255, 160, 176, 255), (226, 84, 112, 255)).resize((W, W), Image.BILINEAR)
     mask = Image.new("L", (W, W), 0)
     ImageDraw.Draw(mask).rounded_rectangle([40 * SS, 40 * SS, (S - 40) * SS, (S - 40) * SS], radius=232 * SS, fill=255)
     img.paste(tile, (0, 0), mask)
@@ -40,7 +40,7 @@ def build():
     # shadow under the folder
     sh = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     ds = ImageDraw.Draw(sh)
-    rr(ds, (238, 420, 786, 790), 76, (10, 20, 80, 120))
+    rr(ds, (238, 420, 786, 790), 76, (110, 20, 50, 110))
     sh = sh.filter(ImageFilter.GaussianBlur(26 * SS)).transform(sh.size, Image.AFFINE, (1, 0, 0, 0, 1, -22 * SS))
     img = Image.alpha_composite(img, sh)
 
@@ -52,13 +52,13 @@ def build():
     front = Image.new("RGBA", (W, W), (0, 0, 0, 0))
     fm = Image.new("L", (W, W), 0)
     ImageDraw.Draw(fm).rounded_rectangle([232 * SS, (430 + DY) * SS, 792 * SS, (770 + DY) * SS], radius=74 * SS, fill=255)
-    fg = gradient(W // 4, (255, 255, 255, 255), (214, 226, 255, 255), angle_diag=False).resize((W, W), Image.BILINEAR)
+    fg = gradient(W // 4, (255, 255, 255, 255), (255, 232, 236, 255), angle_diag=False).resize((W, W), Image.BILINEAR)
     front.paste(fg, (0, 0), fm)
     img = Image.alpha_composite(img, front)
 
     # the quay: a pink pill under the folder, with a small pink dot (a mooring post)
     d = ImageDraw.Draw(img)
-    rr(d, (232, 822, 792, 884), 31, (255, 131, 149, 255))
+    rr(d, (232, 822, 792, 884), 31, (57, 95, 206, 255))
     return img.resize((S, S), Image.LANCZOS)
 
 if __name__ == "__main__":
