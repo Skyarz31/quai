@@ -202,6 +202,13 @@ internal static class Bench
             double second = bar.Tabs.Count > 1 ? 220 + 40 : 0;
             bar.ForwardTopClick(second); bar.ForwardTopClick(2 * 220 + 10);
             _clickReport += $"\ntab_top_strip: selected={picked} new_tab={added}";
+            var other = FindAll<System.Windows.Controls.Border>(bar).Where(b => b.Tag is TabState).ElementAt(1);
+            var before = ((System.Windows.Media.SolidColorBrush)other.Background).Color.A;
+            bar.HoverTop(260);
+            var during = (other.Background as System.Windows.Media.SolidColorBrush)?.Color.A ?? 0;
+            bar.HoverTop(-1);
+            var after = (other.Background as System.Windows.Media.SolidColorBrush)?.Color.A ?? 0;
+            _clickReport += $"\ntab_top_hover: alpha_before={before} during={during} after={after}";
         }
         _clickReport += "\nnav:\n  " + string.Join("\n  ", nav);
     }

@@ -125,6 +125,8 @@ public sealed class TabBar : Grid
         WindowChrome.SetIsHitTestVisibleInChrome(_topStrip, true);
         SetColumnSpan(_topStrip, 2);
         _topStrip.MouseLeftButtonDown += OnTopStripDown;
+        _topStrip.MouseMove += (_, e) => HoverTop(e.GetPosition(_panel).X);
+        _topStrip.MouseLeave += (_, _) => HoverTop(-1);
         _panel.SizeChanged += (_, _) => _topStrip.Width = Math.Max(0, _panel.ActualWidth + 34);
         Children.Add(_topStrip);
         Children.Add(lay);
@@ -134,6 +136,27 @@ public sealed class TabBar : Grid
     private Border _topStrip = null!;
 
     private void OnTopStripDown(object sender, MouseButtonEventArgs e) { if (ForwardTopClick(e.GetPosition(_panel).X, e)) e.Handled = true; }
+
+    private UIElement? _hoverTop;
+
+    /// <summary>The strip above the tabs hides the tab below from the mouse: it passes the hover on (x in the tab panel's coordinates, -1 = nothing).</summary>
+    internal void HoverTop(double x)
+    {
+        UIElement? target = null;
+        if (x >= _panel.ActualWidth && x >= 0 && x < _panel.ActualWidth + 34) target = _add;
+        else if (x >= 0 && x < _panel.ActualWidth)
+            foreach (UIElement c in _panel.Children)
+            {
+                var r = c.TransformToAncestor(_panel).TransformBounds(new Rect(c.RenderSize));
+                if (x >= r.Left && x < r.Right) { target = c; break; }
+            }
+        if (ReferenceEquals(target, _hoverTop)) return;
+        void Raise(UIElement el, RoutedEvent ev) => el.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = ev, Source = el });
+        if (_hoverTop is Border old) Raise(old, Mouse.MouseLeaveEvent); else _add.ClearValue(Control.BackgroundProperty);
+        _hoverTop = target;
+        if (target is Border b) Raise(b, Mouse.MouseEnterEvent);
+        else if (target == _add) _add.SetResourceReference(Control.BackgroundProperty, "TOverlayBrush");
+    }
 
     /// <summary>A click on the strip above the tabs, at x (in the tab panel's coordinates): acts as a click on the tab or on the "+" below it.</summary>
     internal bool ForwardTopClick(double x, MouseButtonEventArgs? e = null)
