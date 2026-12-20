@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.27
+
+### Changed
+- **Click the "OneDrive" title in the sidebar to hide all your OneDrive accounts at once**, and click it again to bring them back. The title stays, with an arrow showing whether the section is open. Holding the title and moving it still reorders the section.
+
 ## 0.3.26
 
 ### Fixed

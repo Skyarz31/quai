@@ -83,6 +83,16 @@ public sealed class Sidebar : Grid
         return c?.DataContext as NavNode;
     }
 
+    /// <summary>Kept in SidebarHidden when the OneDrive section is folded (not an account id: those are "onedrive" and "onedrive:…").</summary>
+    private const string OneDriveFolded = "section:onedrive";
+
+    /// <summary>Folds or unfolds a foldable section title (OneDrive): its rows hide or come back, the title stays.</summary>
+    private void ToggleSection(NavNode header)
+    {
+        if (header is not { Kind: NavKind.Header, Section: "onedrive" }) return;
+        SetPlaceShown(OneDriveFolded, AppSettings.Current.SidebarHidden.Contains(OneDriveFolded));
+    }
+
     private static NavNode Header(string name, string section) => new() { Kind = NavKind.Header, Name = name, Section = section };
 
     private void Build()
@@ -109,8 +119,10 @@ public sealed class Sidebar : Grid
                 // the title stays even when every account is hidden (like Favorites); no OneDrive on this PC = no section
                 var clouds = OrderedClouds();
                 if (clouds.Count == 0) continue;
-                _nodes.Add(Header("OneDrive", "onedrive"));
-                foreach (var n in clouds.Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
+                // a click on the title folds the section: every account is hidden, the title stays (with its arrow)
+                bool folded = hidden.Contains(OneDriveFolded);
+                _nodes.Add(new NavNode { Kind = NavKind.Header, Name = "OneDrive", Section = "onedrive", Expandable = true, Expanded = !folded });
+                if (!folded) foreach (var n in clouds.Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
             }
             else if (!hidden.Contains("drives")) _nodes.Add(Header(Tr("Drives"), "drives"));
         }
@@ -227,6 +239,31 @@ public sealed class Sidebar : Grid
     internal void HidePlaceForTest(string id) => SetPlaceShown(id, false);
     internal void ShowPlaceForTest(string id) => SetPlaceShown(id, true);
     internal void MovePlaceForTest(string id, string beforeId) => MovePlaceTo(id, beforeId, false);
+    /// <summary>Bench: presses and releases the left button on a section title, through the list's real handlers.</summary>
+    internal bool ClickHeaderForTest(string section)
+    {
+        _list.UpdateLayout();
+        var node = _nodes.FirstOrDefault(n => n.Kind == NavKind.Header && n.Section == section);
+        if (node == null || _list.ItemContainerGenerator.ContainerFromItem(node) is not ListBoxItem item) return false;
+        var row = FindChild<NavRow>(item);
+        if (row == null) return false;
+        var target = row.Children.OfType<TextBlock>().First();
+        foreach (var ev in new[] { UIElement.PreviewMouseDownEvent, UIElement.PreviewMouseUpEvent })   // tunneling: each element on the way raises its own *LeftButton* event, like a real click
+            target.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = ev, Source = target });
+        return true;
+    }
+
+    private static T? FindChild<T>(DependencyObject d) where T : DependencyObject
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(d); i++)
+        {
+            var c = VisualTreeHelper.GetChild(d, i);
+            if (c is T t) return t;
+            if (FindChild<T>(c) is { } r) return r;
+        }
+        return null;
+    }
+
     internal void MoveSectionForTest(string section, string beforeSection) => MoveSectionTo(section, beforeSection, false);
 
     public void ReloadFavorites()
@@ -259,6 +296,8 @@ public sealed class Sidebar : Grid
     {
         if (e.ChangedButton != MouseButton.Left) return;
         var n = NodeAt(e);
+        var pressed = _pressHeader; _pressHeader = null;
+        if (n is { Kind: NavKind.Header, Expandable: true } && ReferenceEquals(n, pressed)) { ToggleSection(n); e.Handled = true; return; }
         if (n == null || n.Kind != NavKind.Folder) return;
         if (e.OriginalSource is FrameworkElement { Tag: "chev" }) return;
         NavigateRequested?.Invoke(n.Path);
@@ -385,6 +424,7 @@ public sealed class Sidebar : Grid
     private const string DragFormat = "Quai.SidebarItem";
     private NavNode? _dragNode;
     private string? _dragSection;
+    private NavNode? _pressHeader;   // the foldable title pressed (a click folds it, unless the press turns into a drag)
     private Point _dragFrom;
     private readonly Border _dropLine = new() { Height = 2, CornerRadius = new CornerRadius(1), IsHitTestVisible = false, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 0, 14, 0) };
 
@@ -401,6 +441,7 @@ public sealed class Sidebar : Grid
         _dragFrom = e.GetPosition(_list);
         // A header is not something to click: no selection, no highlight; it can only be held and moved.
         if (node is { Kind: NavKind.Header }) { e.Handled = true; Keyboard.Focus(_list); }
+        _pressHeader = node is { Kind: NavKind.Header, Expandable: true } ? node : null;
     }
 
     private void OnDragMove(object sender, MouseEventArgs e)
@@ -408,7 +449,7 @@ public sealed class Sidebar : Grid
         if ((_dragNode == null && _dragSection == null) || e.LeftButton != MouseButtonState.Pressed) { _dragNode = null; _dragSection = null; return; }
         var p = e.GetPosition(_list);
         if (Math.Abs(p.X - _dragFrom.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - _dragFrom.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        var n = _dragNode; var sec = _dragSection; _dragNode = null; _dragSection = null;
+        var n = _dragNode; var sec = _dragSection; _dragNode = null; _dragSection = null; _pressHeader = null;
         var data = new DataObject(DragFormat, sec != null ? "section:" + sec : n!.IsFavorite ? "fav:" + n.Path : "place:" + n.Id);
         try { DragDrop.DoDragDrop(_list, data, DragDropEffects.Move); }
         finally { _dropLine.Visibility = Visibility.Collapsed; }
@@ -630,8 +671,18 @@ public sealed class NavRow : Grid
             _text.Margin = new Thickness(14, hint ? 0 : 10, 0, hint ? 0 : 2);
             _text.SetResourceReference(TextBlock.ForegroundProperty, hint ? "TFaintBrush" : "TMutedBrush");
             Height = double.NaN;
+            Cursor = n.Expandable ? Cursors.Hand : null;
+            if (n.Expandable)
+            {
+                // foldable title (OneDrive): an arrow at the right, pointing down when open; the whole title is the click target
+                SetColumn(_chev, 3); _chev.HorizontalAlignment = HorizontalAlignment.Right; _chev.IsHitTestVisible = false;
+                _chev.Margin = new Thickness(0, 10, 2, 2); _chev.Visibility = Visibility.Visible;
+                _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
+            }
             return;
         }
+        Cursor = null;
+        SetColumn(_chev, 1); _chev.HorizontalAlignment = HorizontalAlignment.Stretch; _chev.IsHitTestVisible = true; _chev.Margin = new Thickness(0);
         SetColumn(_text, 3); SetColumnSpan(_text, 1);
         _text.Margin = new Thickness(0);
         _text.FontSize = 13.5; _text.FontWeight = FontWeights.Normal;

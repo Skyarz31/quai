@@ -185,6 +185,19 @@ internal static class Bench
             sb.MoveSectionForTest("drives", "fav");
             string sectionMoved = Dump();
             _clickReport += "\nsidebar_drives_first: " + sectionMoved;
+            {
+                // the real sidebar of the window: a click on the "OneDrive" title folds the section, a second click unfolds it
+                var live = FindAll<Sidebar>(window).FirstOrDefault();
+                if (live != null)
+                {
+                    string L() => string.Join(" | ", live.NodeNames());
+                    string before = L();
+                    bool ok1 = live.ClickHeaderForTest("onedrive"); await System.Threading.Tasks.Task.Delay(300);
+                    string folded = L();
+                    bool ok2 = live.ClickHeaderForTest("onedrive"); await System.Threading.Tasks.Task.Delay(300);
+                    _clickReport += $"\nonedrive_fold: clicks={ok1}/{ok2}\n  before: {before}\n  folded: {folded}\n  again:  {L()}";
+                }
+            }
             _clickReport += "\nonedrive_roots: " + string.Join(" ; ", new Quai.Services.DefaultHandler().OneDriveRoots().Select(r => r.Clsid + " -> " + System.IO.Path.GetFileName(r.Path)));
             // a section title selected by force must still show no highlight; a folder row must
             System.Windows.Controls.ListBoxItem Item(NavNode nn) { var it = new System.Windows.Controls.ListBoxItem { Style = (Style)Application.Current.Resources["NavItem"], Content = nn, DataContext = nn, IsSelected = true }; it.Measure(new Size(200, 40)); it.Arrange(new Rect(0, 0, 200, 40)); it.UpdateLayout(); return it; }
