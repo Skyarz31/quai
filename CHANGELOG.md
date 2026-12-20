@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.25
+
+### Fixed
+- Republished 0.3.24: its release was published without its files.
+
 ## 0.3.24
 
 ### Changed
