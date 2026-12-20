@@ -23,6 +23,14 @@ public static class Program
             StartupRegistration.Set(false);
             return 0;
         }
+        // "Quai.exe --repair-folder-handler": if "Open folders with Quai" is on, points its keys at this exe and adds what older versions lacked (no window).
+        if (Array.IndexOf(args, "--repair-folder-handler") >= 0)
+        {
+            var h = new DefaultHandler();
+            h.RemoveOneDriveRootVerbs();
+            string? exe = Environment.ProcessPath;
+            return exe != null && h.IsEnabled() && h.Enable(exe) ? 0 : 1;
+        }
         // "Quai.exe --install-version 0.2.0 [--out file]": installs a published version without opening a window (scripting, tests).
         int iv = Array.IndexOf(args, "--install-version");
         if (iv >= 0 && iv + 1 < args.Length) return UpdaterCli.Run(args[iv + 1], args);

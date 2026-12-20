@@ -12,6 +12,10 @@ namespace Quai.Services;
 ///   HKCU\Software\Classes\Directory\shell\Quai\command   = "Quai.exe" "%1"
 ///   HKCU\Software\Classes\Drive\shell\Quai\command       = "Quai.exe" "%1"
 ///   HKCU\Software\Classes\Directory\shell  (default)  = Quai          <- the previous value is backed up
+///   HKCU\Software\Classes\Directory\shell\open\command    = "Quai.exe" "%1"   (and explore, and the same for Drive)
+///     Programs that ask explicitly for the "open" or "explore" action of a folder (OneDrive's "Open folder", for example) get
+///     Windows' generic Folder action otherwise, which is Explorer. Only Directory and Drive (real folders and drives) are covered:
+///     virtual places (Control Panel, This PC…) keep Explorer. Keys we create are removed on disable, existing values restored.
 ///   HKCU\Software\Quai\DefaultHandlerBackup              <- backup, removed on disable
 /// Quai never touches explorer.exe or the Windows shell (taskbar, desktop, Win+E: unchanged).
 /// </summary>
@@ -20,6 +24,8 @@ public sealed class DefaultHandler
     public const string Verb = "Quai";
     private readonly string _classes, _backup;
     private static readonly string[] Targets = { "Directory", "Drive" };
+    /// <summary>Explicit actions that programs ask for by name: they would otherwise go to Folder\shell\open|explore (Explorer).</summary>
+    private static readonly string[] NamedVerbs = { "open", "explore" };
 
     public DefaultHandler(string classesSubKey = @"Software\Classes", string backupSubKey = @"Software\Quai\DefaultHandlerBackup")
     {
@@ -86,6 +92,22 @@ public sealed class DefaultHandler
         catch { return null; }
     }
 
+    /// <summary>True when the "open" / "explore" actions are not (or no longer) sent to this exe (older versions did not set them).</summary>
+    public bool NamedVerbsNeedRepair(string exe)
+    {
+        try
+        {
+            foreach (var t in Targets)
+                foreach (var v in NamedVerbs)
+                {
+                    using var c = Registry.CurrentUser.OpenSubKey($@"{_classes}\{t}\shell\{v}\command");
+                    if (c?.GetValue(null) as string != CommandFor(exe)) return true;
+                }
+            return false;
+        }
+        catch { return true; }
+    }
+
     public bool Enable(string exe)
     {
         try
@@ -104,6 +126,20 @@ public sealed class DefaultHandler
                 using (var cmd = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell\{Verb}\command")) cmd.SetValue(null, CommandFor(exe));
                 using (var verb = Registry.CurrentUser.CreateSubKey($@"{_classes}\{t}\shell\{Verb}")) verb.SetValue(null, Tr("Open with Quai"));
                 shell.SetValue(null, Verb);
+                foreach (var v in NamedVerbs)
+                {
+                    string key = $@"{_classes}\{t}\shell\{v}", tag = $"{t}.{v}";
+                    if (bk.GetValue(tag + ".saved") == null)
+                    {
+                        using var existing = Registry.CurrentUser.OpenSubKey(key + @"\command");
+                        using var existingVerb = Registry.CurrentUser.OpenSubKey(key);
+                        // 1 = the verb key is ours (delete it on disable); 2 = it existed (restore its command)
+                        bk.SetValue(tag + ".saved", existingVerb == null ? 1 : 2, RegistryValueKind.DWord);
+                        if (existing?.GetValue(null) is string prevCmd) bk.SetValue(tag + ".previous", prevCmd, RegistryValueKind.String);
+                    }
+                    using var c = Registry.CurrentUser.CreateSubKey(key + @"\command");
+                    c.SetValue(null, CommandFor(exe));
+                }
             }
             return true;
         }
@@ -163,6 +199,21 @@ public sealed class DefaultHandler
                             else shell.DeleteValue("", false);
                         }
                         shell.DeleteSubKeyTree(Verb, false);
+                        foreach (var v in NamedVerbs)
+                        {
+                            string tag = $"{t}.{v}";
+                            object? mode = bk?.GetValue(tag + ".saved");
+                            if (mode is int m && m == 1) shell.DeleteSubKeyTree(v, false);
+                            else if (mode is int)
+                            {
+                                using var c = shell.OpenSubKey(v + @"\command", true);
+                                if (c != null)
+                                {
+                                    if (bk!.GetValue(tag + ".previous") is string prev) c.SetValue(null, prev, RegistryValueKind.String);
+                                    else c.DeleteValue("", false);
+                                }
+                            }
+                        }
                     }
                 }
                 // if we created the whole "shell" key, it is empty: remove it

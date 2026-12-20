@@ -759,6 +759,27 @@ public class DefaultHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Enable_sends_the_open_and_explore_actions_to_Quai_and_disable_restores_them()
+    {
+        var reg = Microsoft.Win32.Registry.CurrentUser;
+        // an "explore" command that was there before Quai must come back; "open" did not exist and must disappear
+        using (var k = reg.CreateSubKey(_root + @"\Classes\Directory\shell\explore\command")) k.SetValue(null, "other.exe \"%1\"");
+        var h = H();
+        Assert.True(h.NamedVerbsNeedRepair(@"C:\Quai\Quai.exe"));
+        Assert.True(h.Enable(@"C:\Quai\Quai.exe"));
+        Assert.False(h.NamedVerbsNeedRepair(@"C:\Quai\Quai.exe"));
+        foreach (var t in new[] { "Directory", "Drive" })
+            foreach (var v in new[] { "open", "explore" })
+                using (var c = reg.OpenSubKey($@"{_root}\Classes\{t}\shell\{v}\command"))
+                    Assert.Equal(DefaultHandler.CommandFor(@"C:\Quai\Quai.exe"), c!.GetValue(null));
+        Assert.True(h.Enable(@"C:\Quai\Quai.exe"));   // a second enable must not lose the backup
+        Assert.True(h.Disable());
+        using (var c = reg.OpenSubKey(_root + @"\Classes\Directory\shell\explore\command")) Assert.Equal("other.exe \"%1\"", c!.GetValue(null));
+        using (var k = reg.OpenSubKey(_root + @"\Classes\Directory\shell\open")) Assert.Null(k);
+        using (var k = reg.OpenSubKey(_root + @"\Classes\Drive\shell")) Assert.Null(k);
+    }
+
+    [Fact]
     public void Enable_then_disable_restores_the_previous_default_verb()
     {
         foreach (var t in new[] { "Directory", "Drive" })

@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.26
+
+### Fixed
+- **OneDrive's "Open folder" (notification area icon) now opens Quai** when "Open folders with Quai" is on. OneDrive, like other programs, asks Windows for the "open" action of the folder by name, which went to Explorer. Quai now also sets the "open" and "explore" actions of HKCU\Software\Classes\Directory and Drive (real folders and drives only; Control Panel, This PC… keep Explorer). Turning the option off restores them exactly as before. Applied at the next start of Quai.
+
 ## 0.3.25
 
 ### Fixed
