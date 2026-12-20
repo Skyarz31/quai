@@ -10,13 +10,18 @@ using Quai.Services;
 
 namespace Quai.Views;
 
-/// <summary>Settings: deliberately short. Everything applies immediately, except the language (next start).</summary>
+/// <summary>Settings: deliberately short. Everything applies immediately, except the language (next start); after any change a "Restart Quai" button appears.</summary>
 public static class SettingsDialog
 {
+    /// <summary>Called after any change made in the dialog (shows the "Restart Quai" bar).</summary>
+    private static Action? _changed;
+    private static bool _needsRestart;
+
     public static void Show(Window owner)
     {
         var s = AppSettings.Current;
         var w = Dialogs.Create(owner, Tr("Settings"), 560);
+        _needsRestart = false;
         var root = new StackPanel { Margin = new Thickness(24, 18, 24, 22) };
 
         root.Children.Add(Section(Tr("Appearance")));
@@ -29,7 +34,7 @@ public static class SettingsDialog
         var langs = new List<(string, string)> { ("auto", Tr("System")) };
         langs.AddRange(Loc.Languages.Select(l => (l.Code, l.Name)));
         root.Children.Add(Row(Tr("Language"), Choice(langs.ToArray(), s.Language,
-            v => { s.Language = v; AppSettings.Notify(raise: false); Toast.Show(Tr("Restart Quai to apply the language.")); }), Tr("Language of menus and messages. System follows the Windows display language. Applies after restarting Quai.")));
+            v => { s.Language = v; AppSettings.Notify(raise: false); _needsRestart = true; }), Tr("Language of menus and messages. System follows the Windows display language. Applies after restarting Quai.")));
 
         root.Children.Add(Section(Tr("Files")));
         root.Children.Add(Row(Tr("Show hidden files"), Switch(s.ShowHidden, on => { s.ShowHidden = on; AppSettings.Notify(); }), Tr("Shows files and folders marked as hidden. Same as Ctrl+H in any folder.")));
@@ -66,11 +71,41 @@ public static class SettingsDialog
         root.Children.Add(Section(Tr("About")));
         root.Children.Add(Note(Tr("Quai {0} · no telemetry, no account.", Updater.Current) + "\n" + Tr("Settings: {0}", AppSettings.FilePath)));
 
+        // Footer, always visible: the "Restart Quai" offer (after a change) and Close.
         var close = Dialogs.MakeButton(Tr("Close"), (Style)Application.Current.Resources["AccentButton"], true, true);
-        close.HorizontalAlignment = HorizontalAlignment.Right; close.Margin = new Thickness(0, 18, 0, 0);
         close.Click += (_, _) => w.Close();
-        root.Children.Add(close);
-        w.Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root, MaxHeight = Math.Max(420, owner.ActualHeight - 60) };
+        var restartText = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Margin = new Thickness(0, 0, 12, 0) };
+        var restart = Dialogs.MakeButton(Tr("Restart Quai"), (Style)Application.Current.Resources["QuaiButton"]);
+        restart.Click += (_, _) =>
+        {
+            w.Close();
+            owner.Dispatcher.BeginInvoke(new Action(() => { if (!AppRestart.Now()) Toast.Show(Tr("Could not restart Quai."), true); }));
+        };
+        var bar = new Grid { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 0, 12, 0) };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(restart, 1);
+        bar.Children.Add(restartText); bar.Children.Add(restart);
+        _changed = () =>
+        {
+            restartText.Text = _needsRestart ? Tr("Restart Quai to apply the language.") : Tr("Changes are saved and applied. Restart Quai to start fresh with them.");
+            bar.Visibility = Visibility.Visible;
+        };
+        var footer = new Grid { Margin = new Thickness(24, 10, 24, 18) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(close, 1);
+        footer.Children.Add(bar); footer.Children.Add(close);
+        root.Margin = new Thickness(24, 18, 24, 4);
+        var footerBox = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = footer };
+        footerBox.SetResourceReference(Border.BorderBrushProperty, "TLineBrush");
+        var layout = new DockPanel();
+        DockPanel.SetDock(footerBox, Dock.Bottom);
+        layout.Children.Add(footerBox);
+        layout.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = root, MaxHeight = Math.Max(360, owner.ActualHeight - 130) });
+        w.Content = layout;
+        w.Closed += (_, _) => _changed = null;
+        if (Environment.GetCommandLineArgs().Contains("--show-restart")) w.Loaded += (_, _) => _changed?.Invoke();
         w.ShowDialog();
     }
 
@@ -121,7 +156,7 @@ public static class SettingsDialog
                 FontFamily = Skin.Font, Width = double.NaN, MinWidth = 70, Padding = new Thickness(12, 0, 12, 0), FontSize = 13,
             };
             string v = value;
-            b.Click += (_, _) => { foreach (var o in buttons) o.IsChecked = ReferenceEquals(o, b); onChange(v); };
+            b.Click += (_, _) => { foreach (var o in buttons) o.IsChecked = ReferenceEquals(o, b); onChange(v); _changed?.Invoke(); };
             buttons.Add(b); sp.Children.Add(b);
         }
         track.Child = sp;
@@ -141,7 +176,7 @@ public static class SettingsDialog
             {
                 string v = value, l = label;
                 var item = new MenuItem { Header = label, IsCheckable = false, FontWeight = value == current ? FontWeights.SemiBold : FontWeights.Normal };
-                item.Click += (_, _) => { current = v; button.Content = l + "  ▾"; onChange(v); };
+                item.Click += (_, _) => { current = v; button.Content = l + "  ▾"; onChange(v); _changed?.Invoke(); };
                 menu.Items.Add(item);
             }
             menu.IsOpen = true;
@@ -171,7 +206,7 @@ public static class SettingsDialog
         chk.Setters.Add(new Setter(System.Windows.Shapes.Shape.FillProperty, new DynamicResourceExtension("TOnAccentBrush"), "Knob"));
         tpl.Triggers.Add(chk);
         t.Template = tpl;
-        t.Click += (_, _) => onChange(t.IsChecked == true);
+        t.Click += (_, _) => { onChange(t.IsChecked == true); _changed?.Invoke(); };
         return t;
     }
 }
