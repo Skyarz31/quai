@@ -34,6 +34,51 @@ public static class CloudSync
     /// <summary>The folders synced by OneDrive (personal and work or school accounts).</summary>
     public static IReadOnlyList<string> Roots => _roots ??= FindRoots();
 
+    /// <summary>
+    /// Every OneDrive account signed in on this PC (personal first, then work / school), read from
+    /// HKCU\Software\Microsoft\OneDrive\Accounts (read only), with the environment variables as a fallback.
+    /// Id: "onedrive" for the folder of %OneDrive% (the id older settings know), "onedrive:&lt;account&gt;" for the others.
+    /// </summary>
+    public static List<(string Id, string Label, string Path)> Accounts()
+    {
+        var found = new List<(string Key, bool Business, string Path)>();
+        void Add(string key, bool business, string? p)
+        {
+            if (string.IsNullOrWhiteSpace(p)) return;
+            try
+            {
+                p = Path.TrimEndingDirectorySeparator(Path.GetFullPath(p));
+                if (Directory.Exists(p) && !found.Any(f => string.Equals(f.Path, p, StringComparison.OrdinalIgnoreCase))) found.Add((key, business, p));
+            }
+            catch { }
+        }
+        try
+        {
+            using var accounts = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\OneDrive\Accounts", false);
+            if (accounts != null)
+                foreach (var name in accounts.GetSubKeyNames())
+                {
+                    using var k = accounts.OpenSubKey(name, false);
+                    Add(name, name.StartsWith("Business", StringComparison.OrdinalIgnoreCase), k?.GetValue("UserFolder") as string);
+                }
+        }
+        catch { }
+        Add("Personal", false, Environment.GetEnvironmentVariable("OneDriveConsumer"));
+        Add("Business", true, Environment.GetEnvironmentVariable("OneDriveCommercial"));
+        Add("Default", false, Environment.GetEnvironmentVariable("OneDrive"));
+        string main = Environment.GetEnvironmentVariable("OneDrive") ?? "";
+        try { main = Path.TrimEndingDirectorySeparator(Path.GetFullPath(main)); } catch { }
+        bool several = found.Count > 1;
+        return found.OrderBy(f => f.Business).ThenBy(f => f.Key, StringComparer.OrdinalIgnoreCase).Select(f =>
+        {
+            string id = string.Equals(f.Path, main, StringComparison.OrdinalIgnoreCase) ? "onedrive" : "onedrive:" + f.Key.ToLowerInvariant();
+            string folder = Path.GetFileName(f.Path);
+            // the work / school folder is named "OneDrive - <organization>"; the personal one is just "OneDrive"
+            string label = !several ? "OneDrive" : f.Business ? folder : Tr("OneDrive - Personal");
+            return (id, label, f.Path);
+        }).ToList();
+    }
+
     private static string[] FindRoots()
     {
         var list = new List<string>();

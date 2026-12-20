@@ -286,6 +286,7 @@
   "One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.": "Une seule requête anonyme vers api.github.com au plus toutes les 12 heures, pour savoir si une version plus récente existe. Rien n'est installé sans votre clic.",
   "One click opens a file or folder instead of two. To select without opening, use the arrow keys or Ctrl+click.": "Un seul clic ouvre un fichier ou un dossier au lieu de deux. Pour sélectionner sans ouvrir, utilisez les flèches du clavier ou Ctrl+clic.",
   "One item could not be processed.": "Un élément n'a pas pu être traité.",
+  "OneDrive - Personal": "OneDrive - Personnel",
   "OneDrive cannot answer": "OneDrive ne répond pas",
   "OneDrive: always kept on this device": "OneDrive : toujours conservé sur cet appareil",
   "OneDrive: checking…": "OneDrive : vérification…",

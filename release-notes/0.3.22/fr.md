@@ -1,0 +1,2 @@
+### Corrigé
+- **Chaque compte OneDrive apparaît dans la barre latérale.** Avec un compte personnel et un compte professionnel ou scolaire connectés, Quai n'en affichait qu'un ; il liste maintenant chaque compte (« OneDrive - Personnel », « OneDrive - <organisation> »), lus dans les réglages OneDrive de ta session (en lecture seule). Les noms longs s'affichent en entier au survol. Chaque compte peut être masqué ou déplacé comme les autres emplacements.

@@ -139,8 +139,8 @@ public sealed class Sidebar : Grid
         if (Directory.Exists(recent)) places.Add(new NavNode { Kind = NavKind.Folder, Id = "recent", Name = Tr("Recent"), Path = recent, Section = "pc", Glyph = "\uE81C" });
         foreach (var (id, name, path) in UserFolders())
             places.Add(new NavNode { Kind = NavKind.Folder, Id = id, Name = name, Path = path, Section = "user", Expandable = true });
-        string? onedrive = Environment.GetEnvironmentVariable("OneDrive");
-        if (!string.IsNullOrEmpty(onedrive) && Directory.Exists(onedrive)) places.Add(new NavNode { Kind = NavKind.Folder, Id = "onedrive", Name = "OneDrive", Path = onedrive, Section = "user", Expandable = true });
+        foreach (var (id, label, path) in CloudSync.Accounts())
+            places.Add(new NavNode { Kind = NavKind.Folder, Id = id, Name = label, Path = path, Section = "user", Expandable = true });
         places.Add(new NavNode { Kind = NavKind.Folder, Id = "bin", Name = Tr("Recycle Bin"), Path = FolderReader.RecycleBin, Section = "pc", Glyph = "\uE74D" });
         places.Add(new NavNode { Kind = NavKind.Folder, Id = "network", Name = Tr("Network"), Path = FolderReader.Network, Section = "pc", Glyph = "\uE839" });
         var order = AppSettings.Current.SidebarOrder;
@@ -597,6 +597,7 @@ public sealed class NavRow : Grid
             _chev.Visibility = Visibility.Collapsed; _icon.Visibility = Visibility.Collapsed; _glyph.Visibility = Visibility.Collapsed;
             SetColumn(_text, 0); SetColumnSpan(_text, 4);
             _text.Text = n.Name;
+            _text.ToolTip = null;
             _text.FontSize = hint ? 12 : 12;
             _text.FontWeight = hint ? FontWeights.Normal : FontWeights.SemiBold;
             _text.Margin = new Thickness(14, hint ? 0 : 10, 0, hint ? 0 : 2);
@@ -609,6 +610,7 @@ public sealed class NavRow : Grid
         _text.FontSize = 13.5; _text.FontWeight = FontWeights.Normal;
         _text.ClearValue(TextBlock.ForegroundProperty);
         _text.Text = n.Name;
+        _text.ToolTip = n.Depth == 0 && n.Name.Length > 18 ? n.Name : null;   // long names (OneDrive - <organization>) are cut: show them whole on hover
         _indent.Width = n.Depth * 14;
         _chev.Visibility = n.Expandable ? Visibility.Visible : Visibility.Hidden;
         _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
