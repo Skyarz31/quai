@@ -1,0 +1,2 @@
+### Fixed
+- **OneDrive folders opened from the OneDrive icon now open in Quai** (when "Open folders with Quai" is on). OneDrive opens an account folder through its navigation-pane id instead of its path, which the folder association did not cover, so one of your accounts still opened Windows Explorer. Quai now also adds its "Open with Quai" verb to each OneDrive root of the navigation pane (HKCU, no administrator rights), and removes it exactly when you turn the option off. It is set up again at startup if OneDrive rewrites its keys.

@@ -59,7 +59,7 @@ public static class SettingsDialog
             if (!ok) Toast.Show(Tr("Could not change the folder association."), true);
             else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
         });
-        root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders, Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
+        root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders, Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them, and for your OneDrive folders opened from the OneDrive icon (keys HKCU\\Software\\Classes\\Directory, Drive and the CLSID of each OneDrive folder, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
 
         root.Children.Add(Section(Tr("Updates")));
         root.Children.Add(Row(Tr("Check for new versions automatically"), Switch(s.CheckUpdates, on => { s.CheckUpdates = on; AppSettings.Notify(raise: false); }), Tr("One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.")));

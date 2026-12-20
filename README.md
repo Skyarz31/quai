@@ -98,7 +98,7 @@ Quai writes nothing else outside those places. In [portable mode](#features) (an
 ### Options that change the registry (all off by default, reversible, no administrator rights)
 
 - **Start with Windows**: value `Quai` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-- **Open folders with Quai**: verb `Quai` set as the default action of `HKCU\Software\Classes\Directory\shell` and `Drive\shell`. The original value is backed up (`HKCU\Software\Quai\DefaultHandlerBackup`) and restored when turned off. Win+E, the desktop and the taskbar stay with Windows Explorer; Quai never touches `explorer.exe`.
+- **Open folders with Quai**: verb `Quai` set as the default action of `HKCU\Software\Classes\Directory\shell` and `Drive\shell`. OneDrive opens its account folders (for example from its icon in the notification area) through their navigation-pane id rather than their path, so the same verb is also added under `HKCU\Software\Classes\CLSID\{OneDrive folder id}\shell`. The original values are backed up (`HKCU\Software\Quai\DefaultHandlerBackup`) and restored when turned off. Win+E, the desktop and the taskbar stay with Windows Explorer; Quai never touches `explorer.exe`.
 - `Quai.exe --cleanup` removes both options in one command.
 
 Data: `%APPDATA%\Quai\settings.json`, `labels.json`, `keys.json` (delete them to reset everything).

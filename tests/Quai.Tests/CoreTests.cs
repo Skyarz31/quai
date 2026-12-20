@@ -716,6 +716,33 @@ public class DefaultHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Disable_removes_the_OneDrive_root_verbs_it_added_and_restores_the_others()
+    {
+        var reg = Microsoft.Win32.Registry.CurrentUser;
+        string ours = _root + @"\Classes\CLSID\{11111111-1111-1111-1111-111111111111}\shell";
+        string theirs = _root + @"\Classes\CLSID\{22222222-2222-2222-2222-222222222222}\shell";
+        using (var k = reg.CreateSubKey(ours + @"\Quai\command")) k.SetValue(null, "\"Quai.exe\" \"C:\\OneDrive\"");
+        using (var k = reg.CreateSubKey(ours)) k.SetValue(null, "Quai");
+        using (var k = reg.CreateSubKey(theirs + @"\Quai\command")) k.SetValue(null, "\"Quai.exe\" \"C:\\Work\"");
+        using (var k = reg.CreateSubKey(theirs + @"\other")) k.SetValue(null, "x");
+        using (var k = reg.CreateSubKey(theirs)) k.SetValue(null, "Quai");
+        using (var bk = reg.CreateSubKey(_root + @"\Backup"))
+        {
+            bk.SetValue("clsid.{11111111-1111-1111-1111-111111111111}", 1, Microsoft.Win32.RegistryValueKind.DWord);
+            bk.SetValue("clsid.{22222222-2222-2222-2222-222222222222}", 2, Microsoft.Win32.RegistryValueKind.DWord);
+            bk.SetValue("clsid.{22222222-2222-2222-2222-222222222222}.previous", "other");
+        }
+        Assert.True(H().Disable());
+        using (var k = reg.OpenSubKey(ours)) Assert.Null(k);                       // created by Quai: removed
+        using (var k = reg.OpenSubKey(theirs))
+        {
+            Assert.NotNull(k);                                                       // existed before: kept
+            Assert.Equal("other", k!.GetValue(null));
+            using var q = k.OpenSubKey("Quai"); Assert.Null(q);
+        }
+    }
+
+    [Fact]
     public void Enable_then_disable_restores_the_previous_default_verb()
     {
         foreach (var t in new[] { "Directory", "Drive" })

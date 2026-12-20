@@ -185,6 +185,7 @@ internal static class Bench
             sb.MoveSectionForTest("drives", "fav");
             string sectionMoved = Dump();
             _clickReport += "\nsidebar_drives_first: " + sectionMoved;
+            _clickReport += "\nonedrive_roots: " + string.Join(" ; ", new Quai.Services.DefaultHandler().OneDriveRoots().Select(r => r.Clsid + " -> " + System.IO.Path.GetFileName(r.Path)));
             // a section title selected by force must still show no highlight; a folder row must
             System.Windows.Controls.ListBoxItem Item(NavNode nn) { var it = new System.Windows.Controls.ListBoxItem { Style = (Style)Application.Current.Resources["NavItem"], Content = nn, DataContext = nn, IsSelected = true }; it.Measure(new Size(200, 40)); it.Arrange(new Rect(0, 0, 200, 40)); it.UpdateLayout(); return it; }
             string Bg(NavNode nn) => ((System.Windows.Media.SolidColorBrush)FindAll<System.Windows.Controls.Border>(Item(nn)).First(x => x.Name == "Bd").Background).Color.ToString();
