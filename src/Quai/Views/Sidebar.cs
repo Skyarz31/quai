@@ -32,6 +32,8 @@ public sealed class NavNode
     public ImageSource? Icon { get; set; }
     /// <summary>Segoe Fluent glyph for special places (This PC, Recent, Recycle Bin…).</summary>
     public string? Glyph { get; init; }
+    /// <summary>Full name when the row shows a shorter one (OneDrive accounts: "Personal" for "OneDrive - Personal").</summary>
+    public string? FullName { get; init; }
 }
 
 /// <summary>Sidebar: Favorites (by drag and drop), This PC, drives, user folders — with subfolders on demand.</summary>
@@ -102,12 +104,20 @@ public sealed class Sidebar : Grid
                 _nodes.Add(Header(Tr("Places"), "pc"));
                 foreach (var n in OrderedPlaces().Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
             }
+            else if (section == "onedrive")
+            {
+                // the title stays even when every account is hidden (like Favorites); no OneDrive on this PC = no section
+                var clouds = OrderedClouds();
+                if (clouds.Count == 0) continue;
+                _nodes.Add(Header("OneDrive", "onedrive"));
+                foreach (var n in clouds.Where(n => !hidden.Contains(n.Id))) _nodes.Add(n);
+            }
             else if (!hidden.Contains("drives")) _nodes.Add(Header(Tr("Drives"), "drives"));
         }
         Reselect();
     }
 
-    private static readonly string[] DefaultSections = { "fav", "pc", "drives" };
+    private static readonly string[] DefaultSections = { "fav", "pc", "onedrive", "drives" };
 
     /// <summary>The sections (Favorites, Places, Drives) in the user's order.</summary>
     private static List<string> SectionOrder()
@@ -118,7 +128,7 @@ public sealed class Sidebar : Grid
     }
 
     /// <summary>The section a row belongs to ("fav", "pc" or "drives"): the hint belongs to Favorites, the user folders to Places.</summary>
-    private static string SectionOf(NavNode n) => n.Section switch { "fav" or "hint" => "fav", "drives" => "drives", _ => "pc" };
+    private static string SectionOf(NavNode n) => n.Section switch { "fav" or "hint" => "fav", "drives" => "drives", "cloud" or "onedrive" => "onedrive", _ => "pc" };
 
     /// <summary>The drive rows go right under the "Drives" header, wherever that section is.</summary>
     private void InsertDrives(IEnumerable<NavNode> drives)
@@ -139,18 +149,32 @@ public sealed class Sidebar : Grid
         if (Directory.Exists(recent)) places.Add(new NavNode { Kind = NavKind.Folder, Id = "recent", Name = Tr("Recent"), Path = recent, Section = "pc", Glyph = "\uE81C" });
         foreach (var (id, name, path) in UserFolders())
             places.Add(new NavNode { Kind = NavKind.Folder, Id = id, Name = name, Path = path, Section = "user", Expandable = true });
-        foreach (var (id, label, path) in CloudSync.Accounts())
-            places.Add(new NavNode { Kind = NavKind.Folder, Id = id, Name = label, Path = path, Section = "user", Expandable = true });
         places.Add(new NavNode { Kind = NavKind.Folder, Id = "bin", Name = Tr("Recycle Bin"), Path = FolderReader.RecycleBin, Section = "pc", Glyph = "\uE74D" });
         places.Add(new NavNode { Kind = NavKind.Folder, Id = "network", Name = Tr("Network"), Path = FolderReader.Network, Section = "pc", Glyph = "\uE839" });
         var order = AppSettings.Current.SidebarOrder;
         return places.Select((n, i) => (n, key: order.IndexOf(n.Id) is var k && k >= 0 ? k : 1000 + i)).OrderBy(t => t.key).Select(t => t.n).ToList();
     }
 
+    /// <summary>
+    /// The OneDrive accounts, in the user's order, for the "OneDrive" section. Inside that section the "OneDrive - " prefix is dropped
+    /// ("Personal", "&lt;organization&gt;"); the full name stays in the tooltip and in the "Show in sidebar" menu.
+    /// </summary>
+    private static List<NavNode> OrderedClouds()
+    {
+        var order = AppSettings.Current.SidebarOrder;
+        return CloudSync.Accounts().Select((a, i) =>
+        {
+            string name = a.Label.StartsWith("OneDrive - ", StringComparison.Ordinal) ? a.Label.Substring(11) : a.Label;
+            return (n: new NavNode { Kind = NavKind.Folder, Id = a.Id, Name = name, FullName = a.Label, Path = a.Path, Section = "cloud", Expandable = true },
+                    key: order.IndexOf(a.Id) is var k && k >= 0 ? k : 1000 + i);
+        }).OrderBy(t => t.key).Select(t => t.n).ToList();
+    }
+
     /// <summary>Id and label of every place the menu can show or hide (including the ones hidden now).</summary>
     private List<(string Id, string Label)> AllPlaces()
     {
         var l = OrderedPlaces().Select(n => (n.Id, n.Name)).ToList();
+        l.AddRange(OrderedClouds().Select(n => (n.Id, n.FullName ?? n.Name)));
         l.Add(("drives", Tr("Drives")));
         return l;
     }
@@ -367,7 +391,7 @@ public sealed class Sidebar : Grid
     private static bool Reorderable(NavNode? n) => n is { Kind: NavKind.Folder } && (n.IsFavorite || n.Id.Length > 0);
 
     /// <summary>The section a header stands for ("fav", "pc", "drives"), or null for a row or the empty-favorites hint.</summary>
-    private static string? DraggableSection(NavNode? n) => n is { Kind: NavKind.Header } && n.Section is "fav" or "pc" or "drives" ? n.Section : null;
+    private static string? DraggableSection(NavNode? n) => n is { Kind: NavKind.Header } && n.Section is "fav" or "pc" or "onedrive" or "drives" ? n.Section : null;
 
     private void OnDragPress(object sender, MouseButtonEventArgs e)
     {
@@ -414,6 +438,8 @@ public sealed class Sidebar : Grid
         bool srcFav = src.StartsWith("fav:", StringComparison.Ordinal);
         if (srcFav != target!.IsFavorite) return true;       // a favorite stays among favorites, a place among places
         string key = src.Substring(src.IndexOf(':') + 1);
+        // …and a OneDrive account among the OneDrive accounts
+        if (!srcFav && _nodes.FirstOrDefault(n => n.Id == key) is { } srcNode && SectionOf(srcNode) != SectionOf(target)) return true;
         string targetKey = srcFav ? target.Path : target.Id;
         if (string.Equals(key, targetKey, StringComparison.OrdinalIgnoreCase)) return true;
         e.Effects = DragDropEffects.Move;
@@ -464,7 +490,8 @@ public sealed class Sidebar : Grid
 
     private void MovePlaceTo(string id, string targetId, bool after)
     {
-        var ids = OrderedPlaces().Select(p => p.Id).ToList();
+        // one list for the places and the OneDrive accounts (moves never cross sections, so each keeps its own order)
+        var ids = OrderedPlaces().Select(p => p.Id).Concat(OrderedClouds().Select(c => c.Id)).ToList();
         if (!ids.Remove(id)) return;
         int t = ids.IndexOf(targetId);
         if (t < 0) return;
@@ -610,7 +637,7 @@ public sealed class NavRow : Grid
         _text.FontSize = 13.5; _text.FontWeight = FontWeights.Normal;
         _text.ClearValue(TextBlock.ForegroundProperty);
         _text.Text = n.Name;
-        _text.ToolTip = n.Depth == 0 && n.Name.Length > 18 ? n.Name : null;   // long names (OneDrive - <organization>) are cut: show them whole on hover
+        _text.ToolTip = n.FullName ?? (n.Depth == 0 && n.Name.Length > 18 ? n.Name : null);   // long names (OneDrive - <organization>) are cut: show them whole on hover
         _indent.Width = n.Depth * 14;
         _chev.Visibility = n.Expandable ? Visibility.Visible : Visibility.Hidden;
         _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
@@ -620,7 +647,7 @@ public sealed class NavRow : Grid
         if (n.Icon == null)
         {
             n.Icon = n.Path == FolderReader.ThisPc ? IconCache.ForPath(Environment.GetFolderPath(Environment.SpecialFolder.System))
-                : n.Section == "drives" ? IconCache.GetFast(new FileItem(n.Path, n.Path, true) { IsDrive = true, Path2 = n.Path }) : (n.Section is "user" or "fav") ? IconCache.ForPath(n.Path) : null;
+                : n.Section == "drives" ? IconCache.GetFast(new FileItem(n.Path, n.Path, true) { IsDrive = true, Path2 = n.Path }) : (n.Section is "user" or "fav" or "cloud") ? IconCache.ForPath(n.Path) : null;
         }
         _icon.Source = n.Icon;
     }

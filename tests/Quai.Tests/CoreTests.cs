@@ -743,6 +743,22 @@ public class DefaultHandlerTests : IDisposable
     }
 
     [Fact]
+    public void RemoveOneDriveRootVerbs_takes_back_the_0_3_23_keys_and_leaves_the_handler_on()
+    {
+        var reg = Microsoft.Win32.Registry.CurrentUser;
+        var h = H();
+        Assert.True(h.Enable(@"C:\Quai\Quai.exe"));
+        string ours = _root + @"\Classes\CLSID\{33333333-3333-3333-3333-333333333333}\shell";
+        using (var k = reg.CreateSubKey(ours + @"\Quai\command")) k.SetValue(null, "\"Quai.exe\" \"C:\\OneDrive\"");
+        using (var k = reg.CreateSubKey(ours)) k.SetValue(null, "Quai");
+        using (var bk = reg.CreateSubKey(_root + @"\Backup")) bk.SetValue("clsid.{33333333-3333-3333-3333-333333333333}", 1, Microsoft.Win32.RegistryValueKind.DWord);
+        h.RemoveOneDriveRootVerbs();
+        using (var k = reg.OpenSubKey(ours)) Assert.Null(k);
+        using (var bk = reg.OpenSubKey(_root + @"\Backup")) Assert.Null(bk!.GetValue("clsid.{33333333-3333-3333-3333-333333333333}"));
+        Assert.True(h.IsEnabled());
+    }
+
+    [Fact]
     public void Enable_then_disable_restores_the_previous_default_verb()
     {
         foreach (var t in new[] { "Directory", "Drive" })

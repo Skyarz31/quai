@@ -83,7 +83,8 @@ public partial class App : Application
         {
             var h = new DefaultHandler();
             string? exe = Environment.ProcessPath;
-            if (exe != null && h.IsEnabled() && (h.RegisteredCommand() != DefaultHandler.CommandFor(exe) || h.OneDriveRootsNeedRepair(exe))) h.Enable(exe);
+            h.RemoveOneDriveRootVerbs();   // added by 0.3.23, useless: taken back
+            if (exe != null && h.IsEnabled() && h.RegisteredCommand() != DefaultHandler.CommandFor(exe)) h.Enable(exe);
         }
         catch { }
     }
