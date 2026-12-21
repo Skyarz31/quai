@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.28
+
+### Fixed
+- **Renaming: a click anywhere else in the window now ends the rename** and keeps the name you typed (like Explorer). Before, a click on empty space or on a part of the window that does not take the keyboard left the rename box open. Esc still cancels.
+
 ## 0.3.27
 
 ### Changed

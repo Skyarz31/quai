@@ -119,6 +119,24 @@ internal static class Bench
         _clickReport = "select_to_idle_ms=" + string.Join(" ", times.Select(t => t.ToString("F1")));
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         _clickReport += "\n" + view.BandSelfTest();
+        {
+            // in-place rename, then a click somewhere else in the window (the sidebar): the box must close and keep the typed name.
+            // The commit is recorded here, nothing is renamed on disk.
+            var v = view.ShownItems.Select(i => i.Visual).OfType<FileVisual>().FirstOrDefault();
+            if (v != null)
+            {
+                string? committed = null; int cancelled = 0;
+                v.BeginRename(n => committed = n, () => cancelled++);
+                await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                var box = FindAll<System.Windows.Controls.TextBox>(v).First(t => t.Visibility == Visibility.Visible);
+                box.Text = "renamed-by-bench";
+                var other = (UIElement)FindAll<Sidebar>(window).First();
+                other.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent, Source = other });
+                await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+                _clickReport += $"\nrename_click_away: box_open={box.Visibility == Visibility.Visible} committed={committed ?? "none"} cancelled={cancelled}";
+                if (box.Visibility == Visibility.Visible) { box.Text = v.DataContext is Quai.Core.FileItem fi ? fi.Name : ""; box.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(box)!, 0, System.Windows.Input.Key.Escape) { RoutedEvent = UIElement.PreviewKeyDownEvent }); }
+            }
+        }
         // navigation: how long from "open this folder" until the UI thread is idle again (rows laid out, icons requested), in one warm process
         string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var seq = new[] { Path.Combine(home, "Desktop"), Path.Combine(home, "Downloads"), @"C:\Windows\System32", @"C:\Windows", @"C:\Program Files", Path.Combine(home, @"AppData\Local"),

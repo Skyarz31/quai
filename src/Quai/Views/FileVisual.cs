@@ -193,6 +193,18 @@ public abstract class FileVisual : Grid, IRenameTarget
         Keyboard.Focus(Edit);
         int len = Item.IsDir || Item.IsDrive ? Item.Name.Length : Item.Name.Length - Item.Ext.Length;
         Edit.Select(0, len);
+        // A click anywhere else in the window ends the rename and keeps the typed name (like Explorer). Focus alone is not enough:
+        // a click on empty space or on a part that does not take focus leaves the keyboard in the box.
+        _renameWindow = Window.GetWindow(this);
+        if (_renameWindow != null) _renameWindow.PreviewMouseDown += OnClickWhileRenaming;
+    }
+
+    private Window? _renameWindow;
+
+    private void OnClickWhileRenaming(object sender, MouseButtonEventArgs e)
+    {
+        if (_edit == null || _edit.IsMouseOver) return;   // a click in the box places the caret
+        FinishRename(true);
     }
 
     private void OnEditKey(object sender, KeyEventArgs e)
@@ -208,6 +220,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         var commit = _commit; var cancel = _cancel;
         string text = _edit!.Text;
         _commit = null; _cancel = null;
+        if (_renameWindow != null) { _renameWindow.PreviewMouseDown -= OnClickWhileRenaming; _renameWindow = null; }
         _edit!.Visibility = Visibility.Collapsed;
         NameText.Visibility = Visibility.Visible;
         if (apply && Item != null && text != Item.Name) commit!(text);
