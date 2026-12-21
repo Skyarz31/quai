@@ -60,7 +60,7 @@ internal static class Bench
                 _ = ClickBench(window, view);
                 double firstPaint = view.LastFirstPaintMs, complete = view.LastCompleteMs;
                 int items = view.TotalCount;
-                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } ? 40 : 5) };
                 t.Tick += (_, _) =>
                 {
                     t.Stop();
@@ -176,6 +176,54 @@ internal static class Bench
         _clickReport = "select_to_idle_ms=" + string.Join(" ", times.Select(t => t.ToString("F1")));
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         _clickReport += "\n" + view.BandSelfTest();
+        if (Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } menuTest)
+        {
+            // the real right-click on items of the bench folder: the Quai menu (complete at once), then "Show more options"
+            await System.Threading.Tasks.Task.Delay(2500);
+            foreach (var name in menuTest.Split(';'))
+            {
+                var it = view.ShownItems.FirstOrDefault(i => i.Name == name);
+                if (it == null) { _clickReport += $"\nmenu_test {name}: not found"; continue; }
+                view.SelectByName(name);
+                var sw = Stopwatch.StartNew();
+                var cm = await window.RightClickForTest(view, it);
+                long build = sw.ElapsedMilliseconds;
+                await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                long shown = sw.ElapsedMilliseconds;
+                await System.Threading.Tasks.Task.Delay(300);
+                var heads = cm?.Items.OfType<System.Windows.Controls.MenuItem>().Select(m => m.Header?.ToString() ?? "").ToList() ?? new();
+                _clickReport += $"\nmenu_test {name}: open={cm?.IsOpen} built_ms={build - 100} shown_ms={shown - 100} items={heads.Count} last=[{heads.LastOrDefault()}]";
+                var more = cm?.Items.OfType<System.Windows.Controls.MenuItem>().LastOrDefault();
+                if (cm != null) cm.IsOpen = false;
+                await System.Threading.Tasks.Task.Delay(200);
+                // "Show more options", as clicked: the classic Windows menu at the middle of the Quai window
+                var c = window.PointToScreen(new Point(window.ActualWidth / 2, window.ActualHeight / 3));
+                string shot = Environment.GetEnvironmentVariable("QUAI_MENU_SHOT") ?? "";
+                var sw2 = Stopwatch.StartNew();
+                long shownAt = -1; string got = "";
+                Quai.Native.ShellContextMenu.ClassicShownHook = (r, texts) =>
+                {
+                    shownAt = sw2.ElapsedMilliseconds;
+                    got = $"rect={r.Left},{r.Top},{r.Right},{r.Bottom} entries={texts.Count}: {string.Join(" | ", texts)}";
+                    if (shot.Length > 0) File.WriteAllText(shot + "." + name + ".txt", $"{Quai.Native.ShellContextMenu.LastClassicWindow.ToInt64()}");
+                    _ = System.Threading.Tasks.Task.Delay(2500).ContinueWith(_ => Quai.Native.ShellContextMenu.CloseClassicForTest());
+                    return false;
+                };
+                await window.MoreOptionsForTest(view, new System.Drawing.Point((int)c.X, (int)c.Y));
+                Quai.Native.ShellContextMenu.ClassicShownHook = null;
+                _clickReport += $"\nmore_options {name}: shown_ms={shownAt} {got}";
+                await System.Threading.Tasks.Task.Delay(300);
+            }
+        }
+        if (Environment.GetEnvironmentVariable("QUAI_OPEN_TEST") is { Length: > 0 } openTest)
+        {
+            // opening a file no application opens: the "Open with" picker, never the Windows error box
+            string chosen = "-";
+            if (Environment.GetEnvironmentVariable("QUAI_OPEN_REAL") == null) Quai.Services.FileLauncher.ChooseAppHook = p => chosen = p;
+            var err = Quai.Services.FileLauncher.Open(openTest);
+            Quai.Services.FileLauncher.ChooseAppHook = null;
+            _clickReport += $"\nopen_test: error={(err ?? "none")} open_with_picker_for={chosen}";
+        }
         if (Environment.GetEnvironmentVariable("QUAI_PROGRAMS_TEST") is { Length: > 0 } progTest)
             _clickReport += "\n" + await ProgramsTest(window, progTest.Split(';'));
         {

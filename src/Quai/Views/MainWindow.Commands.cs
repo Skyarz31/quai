@@ -70,6 +70,7 @@ public sealed partial class MainWindow
         else if (ctrl && shift && key == Key.N) { NewFolder(); e.Handled = true; }
         else if (ctrl && shift && key == Key.C) { CopyPath(); e.Handled = true; }
         else if (key == Key.F2) { RenameSelection(); e.Handled = true; }
+        else if (key == Key.F10 && shift && !ctrl) { ShowMoreOptionsFromKeyboard(); e.Handled = true; }
         else if (key == Key.Delete) { DeleteSelection(shift); e.Handled = true; }
         else if (key == Key.Enter && alt) { ShowProperties(); e.Handled = true; }
         else if (key == Key.Enter && !ctrl && !shift) { _view.OpenSelection(); e.Handled = true; }

@@ -28,18 +28,25 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Right-click menu: the Quai menu appears immediately; the native Windows entries (sharing, 7-Zip, Git…)
-    /// are requested on a separate thread and appended afterwards, never delaying the display.
+    /// Right-click menu, like in the Windows 11 Explorer: the Quai menu appears at once, complete, and
+    /// "Show more options" (or Shift+right-click, Shift+F10) opens the full classic Windows menu (7-Zip, Git, sharing…).
+    /// That menu is prepared on a separate thread from the right-button press, so it opens without waiting either.
     /// </summary>
     private void ShowContextMenu(FileItem? clicked)
     {
         var sel = clicked == null ? new List<FileItem>() : _view.Selected;
         bool background = sel.Count == 0;
+        var at = ShellContextMenu.CursorPos();
+        bool shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        bool nativeOk = !_view.IsRecycleBin && !_view.IsVirtual && !_view.IsThisPc;
+        string[] paths = background ? new[] { _view.Path } : sel.Select(s => s.FullPath).ToArray();
+        if (shift && nativeOk) { _ = ShowMoreOptionsAsync(TakeNativeMenu(paths, background, true), at); return; }
         var menu = new ContextMenu
         {
             PlacementTarget = _view, Placement = PlacementMode.MousePoint,
             MaxHeight = SystemParameters.WorkArea.Height - 40,
         };
+        _lastMenuForTest = menu;
 
         if (_view.IsRecycleBin) { BuildBinMenu(menu, sel); menu.IsOpen = true; return; }
         if (_view.IsVirtual && !_view.IsThisPc)
@@ -64,32 +71,55 @@ public sealed partial class MainWindow
         if (background) BuildBackgroundMenu(menu);
         else BuildItemMenu(menu, sel);
 
-        // ----- native entries -----
-        string[] paths = background ? new[] { _view.Path } : sel.Select(s => s.FullPath).ToArray();
-        bool extended = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
-        bool open = true;
-        ShellContextMenu? session = null;
-        menu.Closed += (_, _) =>
+        System.Threading.Tasks.Task<ShellContextMenu?>? native = nativeOk ? TakeNativeMenu(paths, background, false) : null;
+        bool used = false;
+        if (native != null)
         {
-            open = false;
-            session?.DisposeAsync();
-        };
-        menu.IsOpen = true;
-        if (_view.IsThisPc) return;
-        _ = AppendNativeAsync();
-
-        async System.Threading.Tasks.Task AppendNativeAsync()
-        {
-            ShellContextMenu? s;
-            try { s = await TakeNativeMenu(paths, background, extended); }
-            catch { return; }
-            if (s == null) return;
-            if (!open) { s.DisposeAsync(); return; }
-            session = s;
-            if (s.Items.Count == 0) return;
             menu.Items.Add(new Separator());
-            foreach (var n in s.Items) menu.Items.Add(ToWpf(n, s));
+            menu.Items.Add(Item(Tr("Show more options"), "\uE712", () => { used = true; _ = ShowMoreOptionsAsync(native, at); }, "Shift+F10"));
         }
+        menu.Closed += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            if (!used) _ = native?.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result?.DisposeAsync(); });
+        });
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Shift+F10: the full Windows menu of the selection (or of the folder), at the selected item.</summary>
+    private void ShowMoreOptionsFromKeyboard()
+    {
+        if (_view.IsRecycleBin || _view.IsVirtual || _view.IsThisPc) return;
+        var sel = _view.Selected;
+        bool background = sel.Count == 0;
+        string[] paths = background ? new[] { _view.Path } : sel.Select(s => s.FullPath).ToArray();
+        var anchor = (FrameworkElement?)(sel.Count > 0 ? sel[0].Visual as FrameworkElement : null) ?? _view;
+        var p = anchor.PointToScreen(new Point(anchor.ActualWidth > 40 ? 40 : 0, anchor.ActualHeight));
+        _ = ShowMoreOptionsAsync(TakeNativeMenu(paths, background, false), new System.Drawing.Point((int)p.X, (int)p.Y));
+    }
+
+    private async System.Threading.Tasks.Task ShowMoreOptionsAsync(System.Threading.Tasks.Task<ShellContextMenu?> native, System.Drawing.Point at)
+    {
+        ShellContextMenu? s = null;
+        try { s = await native; } catch { }
+        if (s == null) { Toast.Show(Tr("Windows did not give a menu for this item."), true); return; }
+        string? verb = await s.ShowClassicAsync(at.X, at.Y);
+        if (verb == "rename") RenameSelection();       // the Explorer renames in its own view: here, Quai does it
+    }
+
+    internal async System.Threading.Tasks.Task<ContextMenu?> RightClickForTest(FolderView v, FileItem item)
+    {
+        PrefetchNativeMenu(v, item);                       // right button down
+        await System.Threading.Tasks.Task.Delay(100);      // ... and up, about 0.1 s later
+        ShowContextMenu(item);
+        return _lastMenuForTest;
+    }
+    private ContextMenu? _lastMenuForTest;
+
+    internal System.Threading.Tasks.Task MoreOptionsForTest(FolderView v, System.Drawing.Point at)
+    {
+        var sel = v.Selected;
+        string[] paths = sel.Count == 0 ? new[] { v.Path } : sel.Select(s => s.FullPath).ToArray();
+        return ShowMoreOptionsAsync(TakeNativeMenu(paths, sel.Count == 0, false), at);
     }
 
     // ----- native menu started on the right-button press, picked up on release -----

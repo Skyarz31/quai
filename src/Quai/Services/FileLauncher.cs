@@ -16,13 +16,47 @@ public static class FileLauncher
         try
         {
             string? dir = Path.GetDirectoryName(path);
-            var psi = new ProcessStartInfo(path) { UseShellExecute = true };
-            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) psi.WorkingDirectory = dir;
-            Process.Start(psi)?.Dispose();
-            return null;
+            // our own ShellExecuteEx, without the Windows error box: a file no application opens (.env, .log2…)
+            // gets the "How do you want to open this file?" picker instead, like in the Windows Explorer
+            var info = new NativeMethods.SHELLEXECUTEINFO
+            {
+                cbSize = Marshal.SizeOf<NativeMethods.SHELLEXECUTEINFO>(),
+                fMask = NativeMethods.SEE_MASK_FLAG_NO_UI | 0x100 /* SEE_MASK_NOASYNC */,
+                hwnd = OwnerWindow(), lpFile = path, nShow = 1,
+                lpDirectory = !string.IsNullOrEmpty(dir) && Directory.Exists(dir) ? dir : null,
+            };
+            if (NativeMethods.ShellExecuteExW(ref info)) return null;
+            int err = Marshal.GetLastWin32Error();
+            if (err == 1223) return null;                                                  // canceled by the user (UAC)
+            if (err == 1155 || info.hInstApp == (IntPtr)31) return ChooseApp(path);        // ERROR_NO_ASSOCIATION / SE_ERR_NOASSOC
+            return new Win32Exception(err).Message;
         }
-        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; } // canceled by the user (UAC)
         catch (Exception ex) { return ex.Message; }
+    }
+
+    /// <summary>Bench only: called instead of showing the "Open with" picker.</summary>
+    internal static Action<string>? ChooseAppHook;
+
+    /// <summary>The Windows "How do you want to open this file?" picker (it can also make the choice the default).</summary>
+    public static string? ChooseApp(string path)
+    {
+        if (ChooseAppHook != null) { ChooseAppHook(path); return null; }
+        var oai = new NativeMethods.OPENASINFO { pcszFile = path, oaifInFlags = 0x1 | 0x2 | 0x4 /* ALLOW_REGISTRATION | REGISTER_EXT | EXEC */ };
+        int hr = NativeMethods.SHOpenWithDialog(OwnerWindow(), ref oai);
+        if (hr >= 0 || hr == unchecked((int)0x800704C7)) return null;                      // shown, or closed without a choice
+        return new Win32Exception(hr & 0xFFFF).Message;
+    }
+
+    private static IntPtr OwnerWindow()
+    {
+        try
+        {
+            var app = System.Windows.Application.Current;
+            if (app == null || !app.Dispatcher.CheckAccess()) return IntPtr.Zero;
+            var w = System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<System.Windows.Window>(app.Windows), x => x.IsActive) ?? app.MainWindow;
+            return w == null ? IntPtr.Zero : new System.Windows.Interop.WindowInteropHelper(w).Handle;
+        }
+        catch { return IntPtr.Zero; }
     }
 
     /// <summary>Where a shortcut (.lnk) points, or null. Read only: used to open shortcuts to folders in Quai instead of the Windows Explorer.</summary>

@@ -81,10 +81,12 @@ public sealed class ShellContextMenu : IDisposable
     /// <summary>Builds the native menu of items (all in the same folder) or of a folder background.</summary>
     public static Task<ShellContextMenu?> CreateAsync(IReadOnlyList<string> paths, bool background, bool extended, IntPtr hwnd)
     {
+        long queued = System.Diagnostics.Stopwatch.GetTimestamp();
         return ShellThread.Dispatcher.InvokeAsync(() =>
         {
             var m = new ShellContextMenu { _hwnd = hwnd };
-            try { return m.Build(paths, background, extended) ? m : Dispose0(m); }
+            double wait = System.Diagnostics.Stopwatch.GetElapsedTime(queued).TotalMilliseconds;
+            try { var ok = m.Build(paths, background, extended); LastTimings = $"wait={wait:F0} " + LastTimings; return ok ? m : Dispose0(m); }
             catch { return Dispose0(m); }
         }).Task;
     }
@@ -255,6 +257,13 @@ public sealed class ShellContextMenu : IDisposable
     {
         return ShellThread.Dispatcher.InvokeAsync(() =>
         {
+            try { InvokeNow(id, pt.HasValue ? new POINT { x = pt.Value.X, y = pt.Value.Y } : null); }
+            finally { Dispose(); }
+        }).Task;
+    }
+
+    private void InvokeNow(uint id, POINT? pt)
+    {
             try
             {
                 var ci = new CMINVOKECOMMANDINFOEX
@@ -265,13 +274,11 @@ public sealed class ShellContextMenu : IDisposable
                     lpVerb = (IntPtr)(id - IdFirst),
                     lpVerbW = (IntPtr)(id - IdFirst),
                     nShow = 1,
-                    ptInvoke = pt.HasValue ? new POINT { x = pt.Value.X, y = pt.Value.Y } : default,
+                    ptInvoke = pt ?? default,
                 };
                 _cm?.InvokeCommand(ref ci);
             }
             catch { }
-            finally { Dispose(); }
-        }).Task;
     }
 
     /// <summary>The entries of a submenu, asked for when the user opens it (on the shell thread, once).</summary>
@@ -296,6 +303,113 @@ public sealed class ShellContextMenu : IDisposable
     }
 
     public void DisposeAsync() => ShellThread.Dispatcher.BeginInvoke(Dispose);
+
+    // ----- "Show more options": the full classic Windows menu -----
+
+    /// <summary>The mouse position, in screen pixels.</summary>
+    public static System.Drawing.Point CursorPos() => GetCursorPos(out var p) ? new System.Drawing.Point(p.x, p.y) : default;
+
+    /// <summary>Bench only: called once the classic menu is on screen, with its rectangle and entries; return true to close it.</summary>
+    internal static Func<System.Drawing.Rectangle, List<string>, bool>? ClassicShownHook;
+
+    private static System.Windows.Interop.HwndSource? _owner;
+    private static ShellContextMenu? _tracking;
+
+    /// <summary>
+    /// Shows the whole Windows menu (everything the Explorer shows under "Show more options") at x, y, on the shell thread,
+    /// and runs the chosen entry. Returns "rename" when the user chose Rename (Quai renames in its own view), otherwise null.
+    /// The menu is released afterwards.
+    /// </summary>
+    public Task<string?> ShowClassicAsync(int x, int y)
+    {
+        return ShellThread.Dispatcher.InvokeAsync<string?>(() =>
+        {
+            try
+            {
+                if (_cm == null || _hmenu == IntPtr.Zero) return null;
+                _owner ??= new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("Quai.ShellMenu")
+                {
+                    Width = 0, Height = 0, PositionX = -32000, PositionY = -32000,
+                    WindowStyle = unchecked((int)0x80000000) /* WS_POPUP */, ExtendedWindowStyle = 0x80 /* WS_EX_TOOLWINDOW */,
+                });
+                if (_owner.Handle == IntPtr.Zero) return null;
+                _owner.RemoveHook(OwnerHook);
+                _owner.AddHook(OwnerHook);
+                _tracking = this;
+                _shownReported = false;
+                SetForegroundWindow(_owner.Handle);
+                uint cmd = TrackPopupMenuEx(_hmenu, 0x100 /* TPM_RETURNCMD */ | 0x2 /* TPM_RIGHTBUTTON */, x, y, _owner.Handle, IntPtr.Zero);
+                PostMessage(_owner.Handle, 0, IntPtr.Zero, IntPtr.Zero);
+                _tracking = null;
+                if (cmd < IdFirst) return null;
+                if (Verb(cmd).Equals("rename", StringComparison.OrdinalIgnoreCase)) return "rename";
+                InvokeNow(cmd, new POINT { x = x, y = y });
+                return null;
+            }
+            catch { return null; }
+            finally { _tracking = null; Dispose(); }
+        }).Task;
+    }
+
+    private static bool _shownReported;
+    internal static IntPtr LastClassicWindow;
+
+    internal static void CloseClassicForTest() => ShellThread.Dispatcher.BeginInvoke(() => EndMenu());
+
+    /// <summary>The owner window of the classic menu: hands the menu messages to the shell extensions ("Send to", "Open with", icons…).</summary>
+    private static IntPtr OwnerHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        var t = _tracking;
+        if (t == null) return IntPtr.Zero;
+        if (msg == 0x121 /* WM_ENTERIDLE */ && !_shownReported && ClassicShownHook != null)
+        {
+            _shownReported = true;
+            var r = default(RECT);
+            // the visible menu window of this process (hidden "#32768" windows exist everywhere)
+            uint me = (uint)Environment.ProcessId;
+            EnumWindows((h, _) =>
+            {
+                var cls = new StringBuilder(32);
+                GetClassNameW(h, cls, 32);
+                if (cls.ToString() == "#32768" && IsWindowVisible(h) && GetWindowThreadProcessId(h, out var pid) != 0 && pid == me) { GetWindowRect(h, out r); LastClassicWindow = h; return false; }
+                return true;
+            }, IntPtr.Zero);
+            var texts = new List<string>();
+            int n = GetMenuItemCount(t._hmenu);
+            for (int i = 0; i < n; i++)
+            {
+                var sb = new StringBuilder(256);
+                GetMenuStringW(t._hmenu, (uint)i, sb, 256, 0x400 /* MF_BYPOSITION */);
+                texts.Add(sb.Length == 0 ? "-----" : StripMnemonic(sb.ToString()));
+            }
+            if (ClassicShownHook(System.Drawing.Rectangle.FromLTRB(r.left, r.top, r.right, r.bottom), texts)) EndMenu();
+            return IntPtr.Zero;
+        }
+        if (msg is 0x117 /* WM_INITMENUPOPUP */ or 0x2B /* WM_DRAWITEM */ or 0x2C /* WM_MEASUREITEM */ or 0x120 /* WM_MENUCHAR */)
+        {
+            try
+            {
+                if (t._cm3 != null) { t._cm3.HandleMenuMsg2((uint)msg, wParam, lParam, out var res); handled = true; return res; }
+                if (t._cm2 != null) { t._cm2.HandleMenuMsg((uint)msg, wParam, lParam); handled = true; return IntPtr.Zero; }
+            }
+            catch { }
+        }
+        return IntPtr.Zero;
+    }
+
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+    [DllImport("user32.dll")] private static extern uint TrackPopupMenuEx(IntPtr hmenu, uint flags, int x, int y, IntPtr hwnd, IntPtr tpm);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EndMenu();
+    private delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc cb, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr h, StringBuilder sb, int max);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetMenuStringW(IntPtr hmenu, uint item, StringBuilder sb, int max, uint flags);
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int left, top, right, bottom; }
 
     public void Dispose()
     {

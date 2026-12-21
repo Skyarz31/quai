@@ -26,7 +26,8 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 - **Versions and updates**: when a new release is out, a message tells you once (click it for the notes), and a filled colored "↑ version" pill stays next to Settings until you update; Quai looks again every hour while it is open; a window lists every release with its download size and notes, shows a progress bar, and can install any older version too. See [Updates](#updates).
 - Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives with free space). Everything opens inside Quai: the Recycle Bin, the Network, `shell:` places and shortcuts to folders never open a Windows Explorer window.
 - Details / List / Icons views (thumbnails), sorting and columns, selection by keyboard, mouse and rectangle.
-- Right-click menu completed by the native Windows entries (7-Zip, Git…), New ▸ (Windows file types), ZIP / extract, shortcut, Terminal.
+- Right-click menu that opens instantly, complete; **Show more options** (or Shift+right-click, Shift+F10) opens the full Windows menu (7-Zip, WinRAR, Git, sharing…), like in the Windows 11 Explorer. Also New ▸ (Windows file types), ZIP / extract, shortcut, Terminal.
+- A file no application opens (`.env`, `.dll`…) shows the Windows **"Select an app"** picker instead of an error.
 - Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.
 
 ## Shortcuts
