@@ -108,6 +108,14 @@ public sealed partial class MainWindow
         return mi;
     }
 
+    /// <summary>Bench: the headers of the item menu Quai builds for these items (native entries excluded).</summary>
+    internal List<string> ItemMenuForTest(List<FileItem> sel)
+    {
+        var m = new ContextMenu();
+        BuildItemMenu(m, sel);
+        return m.Items.OfType<MenuItem>().Select(i => i.Header?.ToString() ?? "").ToList();
+    }
+
     private void BuildItemMenu(ContextMenu menu, List<FileItem> sel)
     {
         bool single = sel.Count == 1;
@@ -148,6 +156,16 @@ public sealed partial class MainWindow
             if (single) menu.Items.Add(Item(Tr("Create shortcut"), "\uE71B", ShortcutToSelection));
             if (oneFolder) menu.Items.Add(Item(Tr("Open in Terminal"), "\uE756", () => ShellExtras.OpenTerminal(first.FullPath)));
             menu.Items.Add(new Separator());
+        }
+        // a program that runs from this file (or from inside this folder): close it, unless it belongs to Windows
+        if (!drive && sel.Count <= 10 && sel.All(s => s.IsDir || s.Ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) || s.Ext.Equals(".com", StringComparison.OrdinalIgnoreCase) || s.Ext.Equals(".scr", StringComparison.OrdinalIgnoreCase)))
+        {
+            var running = sel.SelectMany(s => RunningPrograms.From(s.FullPath)).Where(r => r.CanClose).GroupBy(r => r.Pid).Select(g => g.First()).ToList();
+            if (running.Count > 0)
+            {
+                menu.Items.Add(Item(running.Count == 1 ? Tr("Close the program") : Tr("Close the {0} programs", running.Count), "\uE711", () => _ = CloseProgramsAsync(running)));
+                menu.Items.Add(new Separator());
+            }
         }
         menu.Items.Add(Item(Tr("Copy path"), "", CopyPath, "Ctrl+Shift+C"));
         if (oneFolder && !drive) menu.Items.Add(Item(Tr("Add to favorites"), "", () => _side.AddFavorite(first.FullPath)));

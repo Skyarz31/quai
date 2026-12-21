@@ -129,7 +129,7 @@ public sealed partial class MainWindow
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
         {
             // Items Windows refuses to delete at all (in use, no permission…) are explained; the others only lack a Recycle Bin (too large, network).
-            var blocked = job.RecycleFailures.Where(p => FileProblem.ProbeDelete(p) != 0).Select(p => FileProblem.Diagnose(p, null)).ToList();
+            var blocked = job.RecycleFailures.Where(p => FileProblem.ProbeDelete(p) != 0 || RunningPrograms.From(p).Count > 0).Select(p => FileProblem.Diagnose(p, null)).ToList();
             var noBin = job.RecycleFailures.Where(p => !blocked.Any(b => b.Path == p)).ToList();
             if (blocked.Count > 0) ShowProblems(job, blocked);
             if (noBin.Count > 0)
@@ -157,6 +157,18 @@ public sealed partial class MainWindow
             if (deleting) Enqueue(new OperationJob(job.Kind, problems.Select(p => p.Path).ToList()));
             else Enqueue(new OperationJob(job.Kind, job.Sources.ToList(), job.DestDir) { ResumeMode = true });
         }
+        else if (answer == ProblemAnswer.CloseProgram)
+        {
+            var progs = problems.SelectMany(p => p.Running).Where(r => r.CanClose).GroupBy(r => r.Pid).Select(g => g.First()).ToList();
+            _ = CloseThenRetryAsync();
+            async Task CloseThenRetryAsync()
+            {
+                if (!await CloseProgramsAsync(progs)) return;
+                await Task.Delay(300);   // Windows releases the file a moment after the program ends
+                if (deleting) Enqueue(new OperationJob(job.Kind, problems.Select(p => p.Path).ToList()));
+                else Enqueue(new OperationJob(job.Kind, job.Sources.ToList(), job.DestDir) { ResumeMode = true });
+            }
+        }
         else if (answer == ProblemAnswer.RetryAsAdmin)
         {
             var paths = problems.Where(p => p.AdminMayHelp).Select(p => p.Path).ToList();
@@ -166,6 +178,30 @@ public sealed partial class MainWindow
             if (!ok) return;
             _ = AdminDeleteAsync(paths);
         }
+    }
+
+    /// <summary>
+    /// Closes the programs: first politely (like their own close button, so they can ask to save), then, only if the user agrees,
+    /// by force. Never for a program of Windows (those never reach here: <see cref="RunningProgram.CanClose"/>). True when all are gone.
+    /// </summary>
+    internal async Task<bool> CloseProgramsAsync(List<RunningProgram> progs)
+    {
+        progs = progs.Where(p => p.CanClose).ToList();
+        if (progs.Count == 0) return false;
+        Toast.Show(progs.Count == 1 ? Tr("Closing {0}…", progs[0].Name) : Tr("Closing {0} programs…", progs.Count));
+        var asked = await Task.WhenAll(progs.Select(p => RunningPrograms.AskToCloseAsync(p)));
+        var left = progs.Where((p, i) => asked[i] == RunningPrograms.CloseResult.StillRunning).ToList();
+        if (left.Count > 0)
+        {
+            bool force = Dialogs.Confirm(this, Tr("Stop the program?"),
+                Tr("These programs did not close: they may be waiting for you (to save a document), or have no window to close. Stopping them now loses the work they have not saved."),
+                left.Select(p => Tr("{0} (process {1})", p.Name, p.Pid)), Tr("Stop now"), true);
+            if (!force) return false;
+            var forced = await Task.WhenAll(left.Select(RunningPrograms.ForceAsync));
+            if (forced.Any(r => r == RunningPrograms.CloseResult.Refused)) { Toast.Show(Tr("Windows refused to stop the program."), true); return false; }
+        }
+        Toast.Show(progs.Count == 1 ? Tr("{0} is closed.", progs[0].Name) : Tr("{0} programs are closed.", progs.Count));
+        return true;
     }
 
     private async Task AdminDeleteAsync(List<string> paths)
@@ -221,6 +257,40 @@ public sealed partial class MainWindow
         var t = Targets();
         if (t.Count == 0) return;
         if (_view.IsRecycleBin) { PurgeFromBin(t, false); return; }   // inside the Recycle Bin, delete means delete for good
+        // A running program cannot be deleted (and sent to the Recycle Bin it would keep running from there): say so first,
+        // and offer to close it (never for a program of Windows), then delete.
+        var blocked = RunningBlockers(t);
+        if (blocked.Count > 0)
+        {
+            var answer = ProblemDialog.Show(this, permanent ? Tr("Permanent deletion") : Tr("Move to Recycle Bin"), blocked, canRetry: false, canAdmin: false);
+            if (answer != ProblemAnswer.CloseProgram) return;
+            var progs = blocked.SelectMany(p => p.Running).Where(r => r.CanClose).GroupBy(r => r.Pid).Select(g => g.First()).ToList();
+            _ = CloseThenDeleteAsync();
+            async Task CloseThenDeleteAsync()
+            {
+                if (!await CloseProgramsAsync(progs)) return;
+                await Task.Delay(300);   // Windows releases the file a moment after the program ends
+                DeleteItems(t, permanent);
+            }
+            return;
+        }
+        DeleteItems(t, permanent);
+    }
+
+    /// <summary>The selected programs (.exe…) and folders that a running program is started from, explained.</summary>
+    internal static List<Problem> RunningBlockers(List<FileItem> items)
+    {
+        var res = new List<Problem>();
+        foreach (var i in items.Where(i => !i.IsDrive && (i.IsDir || i.Ext.Equals(".exe", StringComparison.OrdinalIgnoreCase) || i.Ext.Equals(".com", StringComparison.OrdinalIgnoreCase) || i.Ext.Equals(".scr", StringComparison.OrdinalIgnoreCase))).Take(50))
+        {
+            var running = RunningPrograms.From(i.FullPath);
+            if (running.Count > 0) res.Add(FileProblem.RunningProblem(i.FullPath, running, new List<string>()));
+        }
+        return res;
+    }
+
+    private void DeleteItems(List<FileItem> t, bool permanent)
+    {
         var paths = t.Select(i => i.FullPath).ToList();
         if (permanent)
         {

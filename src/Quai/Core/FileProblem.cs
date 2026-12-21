@@ -16,6 +16,8 @@ namespace Quai.Core;
 public sealed record Problem(string Path, string Reason, string Why, string Suggestion, IReadOnlyList<string> UsedBy, bool AdminMayHelp)
 {
     public string Name => System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(Path)) is { Length: > 0 } n ? n : Path;
+    /// <summary>The programs that run from this file or folder (the reason it is locked), when that is the cause.</summary>
+    public IReadOnlyList<RunningProgram> Running { get; init; } = Array.Empty<RunningProgram>();
 }
 
 /// <summary>Explains why an item cannot be deleted, moved or copied. Read-only: it only looks (it never changes a permission or closes a program).</summary>
@@ -56,6 +58,13 @@ public static class FileProblem
         int code = ex != null ? Win32Code(ex) : ProbeDelete(path);
         var usedBy = code is 32 or 33 || (ex is IOException && code == 0) ? ProcessesUsing(path) : new List<string>();
         bool elevated = IsElevated();
+
+        // A running program locks its own file: Windows answers "access denied" (5) or "in use" (32), even to an administrator.
+        if (code is 5 or 32 or 33 or 145 || Directory.Exists(path))
+        {
+            var running = RunningPrograms.From(path);
+            if (running.Count > 0) return RunningProblem(path, running, usedBy);
+        }
 
         switch (code)
         {
@@ -123,6 +132,19 @@ public static class FileProblem
         string detail = ex?.Message ?? "";
         return new Problem(path, detail.Length > 0 ? detail : Tr("Windows refused the operation"), code != 0 ? Tr("Windows error code {0}.", code) : Tr("No more detail is available from Windows."),
             Tr("Try again. If it keeps failing, restart the computer, or search the error code online."), usedBy, false);
+    }
+
+    internal static Problem RunningProblem(string path, List<RunningProgram> running, List<string> usedBy)
+    {
+        bool dir = Directory.Exists(path);
+        string names = string.Join(", ", running.Select(r => r.Name).Distinct(StringComparer.OrdinalIgnoreCase));
+        string reason = dir ? Tr("A program in this folder is running: {0}", names) : Tr("The program {0} is running", names);
+        string why = Tr("Windows locks the file of a program while it runs: nobody can delete, move or replace it until the program stops, not even an administrator.");
+        var blocked = running.FirstOrDefault(r => !r.CanClose);
+        string what = blocked == null
+            ? Tr("Choose “Close the program”: Quai asks it to close, then tries again.")
+            : Tr("Quai will not close {0}: {1} Close it yourself if you can (or restart the computer), then try again.", blocked.Name, blocked.NotClosableWhy!);
+        return new Problem(path, reason, why, what, usedBy, false) { Running = running };
     }
 
     private static Problem AccessDenied(string path, bool elevated, List<string> usedBy)

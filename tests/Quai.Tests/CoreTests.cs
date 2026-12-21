@@ -849,3 +849,41 @@ public class StartPathTests
     [InlineData(new[] { "--startup" }, null)]
     public void Parses_explorer_style_arguments(string[] args, string? expected) => Assert.Equal(expected, Quai.App.ParseStartPath(args));
 }
+
+public class RunningProgramsTests
+{
+    [Fact]
+    public void Finds_the_program_by_its_file_and_never_offers_to_close_Quai_itself()
+    {
+        string me = Environment.ProcessPath!;
+        var found = Quai.Core.RunningPrograms.From(me);
+        var mine = Assert.Single(found, r => r.Pid == Environment.ProcessId);
+        Assert.False(mine.CanClose);
+        Assert.True(Quai.Core.RunningPrograms.StillSame(mine));
+        // the folder it runs from also finds it
+        Assert.Contains(Quai.Core.RunningPrograms.From(System.IO.Path.GetDirectoryName(me)!), r => r.Pid == Environment.ProcessId);
+    }
+
+    [Fact]
+    public void A_copy_with_the_same_name_is_not_the_running_program()
+    {
+        string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "quai-rp-" + Guid.NewGuid().ToString("N"));
+        System.IO.Directory.CreateDirectory(dir);
+        try
+        {
+            string copy = System.IO.Path.Combine(dir, System.IO.Path.GetFileName(Environment.ProcessPath!));
+            System.IO.File.Copy(Environment.ProcessPath!, copy);
+            Assert.Empty(Quai.Core.RunningPrograms.From(copy));
+            Assert.Empty(Quai.Core.RunningPrograms.From(dir));
+        }
+        finally { try { System.IO.Directory.Delete(dir, true); } catch { } }
+    }
+
+    [Fact]
+    public void Programs_of_Windows_are_never_closable()
+    {
+        string explorer = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        Assert.All(Quai.Core.RunningPrograms.From(explorer), r => Assert.False(r.CanClose));
+        Assert.NotNull(Quai.Core.RunningPrograms.WhyNotClosable(4, @"C:\anything.exe"));
+    }
+}

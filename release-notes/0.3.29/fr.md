@@ -1,0 +1,6 @@
+### Ajouté
+- **« Fermer le programme » dans le menu clic droit** d'un programme (.exe) en cours d'exécution, et d'un dossier d'où un programme en cours a été lancé. Le programme est reconnu par son fichier sur le disque (celui que vous avez cliqué), jamais par son nom : une autre copie du même nom ailleurs n'est pas lui. Quai demande d'abord au programme de se fermer, comme son propre bouton de fermeture, pour qu'il puisse proposer d'enregistrer ; il n'est arrêté de force que si vous l'acceptez.
+- **Jamais pour un programme de Windows** : les programmes du dossier Windows, les services et programmes système, les programmes d'un autre compte ou lancés en administrateur, et Quai lui-même n'ont jamais l'option.
+
+### Corrigé
+- **La suppression d'un programme en cours est expliquée.** Windows refuse de supprimer le fichier d'un programme qui tourne (« accès refusé »), même à un administrateur ; Quai proposait « Réessayer en administrateur », ce qui ne pouvait pas marcher. Il dit maintenant quel programme tourne et pourquoi le fichier est verrouillé, et propose « Fermer le programme », puis réessaie. La même vérification est faite avant de supprimer (un programme en cours mis à la Corbeille continuerait de tourner depuis la Corbeille), aussi pour un dossier qui en contient un.

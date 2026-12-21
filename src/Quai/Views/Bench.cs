@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Windows;
 using System.Windows.Threading;
+using Quai.Core;
 using Quai.Native;
 
 namespace Quai.Views;
@@ -103,6 +104,62 @@ internal static class Bench
     private static string _idleReport = "";
 
     /// <summary>Selects ten items one after the other and times how long the UI thread needs to handle and draw each one (the "click" lag).</summary>
+    /// <summary>
+    /// Running programs, on real processes started by the test: [0] a running exe (console, no window), [1] a copy with the same name
+    /// that does not run, [2] a running exe of another project, [3] a copy of it that does not run, [4] a running exe with a window.
+    /// </summary>
+    private static async System.Threading.Tasks.Task<string> ProgramsTest(MainWindow window, string[] a)
+    {
+        var sb = new System.Text.StringBuilder("programs_test:");
+        string D(System.Collections.Generic.IEnumerable<RunningProgram> l) => "[" + string.Join(", ", l.Select(r => $"{r.Name}#{r.Pid} close={r.CanClose}{(r.CanClose ? "" : " why=" + r.NotClosableWhy)}")) + "]";
+        var sw = Stopwatch.StartNew();
+        var running = RunningPrograms.From(a[0]);
+        sb.Append($"\n  running_exe: {D(running)} ({sw.ElapsedMilliseconds} ms)");
+        sb.Append($"\n  same_name_copy_not_running: {D(RunningPrograms.From(a[1]))}");
+        sw.Restart();
+        sb.Append($"\n  its_folder: {D(RunningPrograms.From(Path.GetDirectoryName(a[0])!))} ({sw.ElapsedMilliseconds} ms)");
+        sb.Append($"\n  its_parent_folder: {D(RunningPrograms.From(Path.GetDirectoryName(Path.GetDirectoryName(a[0]))!))}");
+        sb.Append($"\n  terminus_running: {D(RunningPrograms.From(a[2]))}");
+        sb.Append($"\n  terminus_other_copy: {D(RunningPrograms.From(a[3]))}");
+        sb.Append($"\n  windows_explorer: {D(RunningPrograms.From(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")))}");
+        sb.Append($"\n  svchost: {D(RunningPrograms.From(Path.Combine(Environment.SystemDirectory, "svchost.exe")).Take(2))}");
+        sb.Append($"\n  quai_itself: {D(RunningPrograms.From(Environment.ProcessPath!))}");
+        // right-click menu: "Close the program" only for a program that runs from this very file, never for one of Windows
+        FileItem FI(string p) => new FileItem(Path.GetDirectoryName(p)!, Path.GetFileName(p), Directory.Exists(p));
+        string Has(string p) => window.ItemMenuForTest(new System.Collections.Generic.List<FileItem> { FI(p) }).FirstOrDefault(h => h.StartsWith("Close the") || h.StartsWith("Fermer")) ?? "-";
+        sb.Append($"\n  menu: running_exe={Has(a[0])} | copy={Has(a[1])} | folder={Has(Path.GetDirectoryName(a[0])!)} | terminus={Has(a[2])} | terminus_copy={Has(a[3])} | explorer={Has(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"))}");
+        // the check made before deleting (Del key, menu)
+        var pre = MainWindow.RunningBlockers(new System.Collections.Generic.List<FileItem> { FI(a[0]), FI(a[1]), FI(Path.GetDirectoryName(a[0])!) });
+        sb.Append($"\n  before_delete_blockers: {string.Join(" | ", pre.Select(p => p.Name + ": " + p.Reason))}");
+        // deleting the running exe: what Windows says, and how Quai explains it
+        Problem? pr = null;
+        try { File.Delete(a[0]); sb.Append("\n  delete_while_running: deleted?!"); }
+        catch (Exception ex) { pr = FileProblem.Diagnose(a[0], ex); sb.Append($"\n  delete_while_running: win32={FileProblem.Win32Code(ex)}\n    reason: {pr.Reason}\n    why: {pr.Why}\n    what: {pr.Suggestion}\n    admin_offered={pr.AdminMayHelp} programs={pr.Running.Count}"); }
+        if (pr != null)
+        {
+            string buttons = "";
+            ProblemDialog.Inspect = w => { w.Show(); w.UpdateLayout(); buttons = string.Join(" | ", FindAll<System.Windows.Controls.Button>(w).Select(b => b.Content?.ToString())); w.Close(); };
+            ProblemDialog.Show(window, "Delete", new[] { pr }, true, pr.AdminMayHelp);
+            ProblemDialog.Inspect = null;
+            sb.Append($"\n    dialog_buttons: {buttons}");
+        }
+        var folderPr = FileProblem.Diagnose(Path.GetDirectoryName(a[0])!, new IOException("not empty", unchecked((int)0x80070091)));
+        sb.Append($"\n  delete_folder_while_running: reason: {folderPr.Reason} | programs={folderPr.Running.Count}");
+        // closing: the windowed one asks politely and closes; the console one has no window, so only a (confirmed) forced stop works
+        var win = RunningPrograms.From(a[4]);
+        if (win.Count == 1) sb.Append($"\n  close_windowed: {await RunningPrograms.AskToCloseAsync(win[0])}");
+        if (running.Count == 1)
+        {
+            sb.Append($"\n  close_console_politely: {await RunningPrograms.AskToCloseAsync(running[0], 1500)}");
+            sb.Append($"\n  close_console_forced: {await RunningPrograms.ForceAsync(running[0])}");
+            await System.Threading.Tasks.Task.Delay(300);
+            try { File.Delete(a[0]); sb.Append($"\n  delete_after_close: ok exists={File.Exists(a[0])}"); }
+            catch (Exception ex) { sb.Append($"\n  delete_after_close: FAILED {ex.Message}"); }
+        }
+        sb.Append($"\n  terminus_still_running: {RunningPrograms.From(a[2]).Count == 1}");
+        return sb.ToString();
+    }
+
     private static async System.Threading.Tasks.Task ClickBench(MainWindow window, FolderView view)
     {
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
@@ -119,6 +176,8 @@ internal static class Bench
         _clickReport = "select_to_idle_ms=" + string.Join(" ", times.Select(t => t.ToString("F1")));
         await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
         _clickReport += "\n" + view.BandSelfTest();
+        if (Environment.GetEnvironmentVariable("QUAI_PROGRAMS_TEST") is { Length: > 0 } progTest)
+            _clickReport += "\n" + await ProgramsTest(window, progTest.Split(';'));
         {
             // in-place rename, then a click somewhere else in the window (the sidebar): the box must close and keep the typed name.
             // The commit is recorded here, nothing is renamed on disk.

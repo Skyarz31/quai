@@ -7,11 +7,14 @@ using Quai.Core;
 
 namespace Quai.Views;
 
-public enum ProblemAnswer { Close, Retry, RetryAsAdmin }
+public enum ProblemAnswer { Close, Retry, RetryAsAdmin, CloseProgram }
 
 /// <summary>Lists, for each item that failed, the reason, why Windows does that, and what to do (with a retry, and a retry as administrator when it can help).</summary>
 public static class ProblemDialog
 {
+    /// <summary>Set by the bench: the dialog is built, measured and closed at once (its texts and buttons are reported).</summary>
+    internal static Action<Window>? Inspect;
+
     public static ProblemAnswer Show(Window? owner, string title, IReadOnlyList<Problem> problems, bool canRetry, bool canAdmin)
     {
         var w = Dialogs.Create(owner, title, 560);
@@ -32,6 +35,8 @@ public static class ProblemDialog
             card.Children.Add(reason);
             card.Children.Add(Row(Tr("Why"), p.Why));
             card.Children.Add(Row(Tr("What to do"), p.Suggestion));
+            foreach (var r in p.Running.Take(5))
+                card.Children.Add(Row(Tr("Program"), r.CanClose ? Tr("{0} (process {1})", r.Name, r.Pid) : Tr("{0} (process {1}), not closed by Quai: {2}", r.Name, r.Pid, r.NotClosableWhy!)));
             list.Children.Add(card);
         }
         if (problems.Count > 30)
@@ -49,6 +54,13 @@ public static class ProblemDialog
             retry.Click += (_, _) => { answer = ProblemAnswer.Retry; w.Close(); };
             buttons.Children.Add(retry);
         }
+        int closable = problems.SelectMany(p => p.Running).Where(r => r.CanClose).Select(r => r.Pid).Distinct().Count();
+        if (closable > 0)
+        {
+            var stop = Dialogs.MakeButton(closable == 1 ? Tr("Close the program") : Tr("Close the {0} programs", closable), (Style)Application.Current.Resources["AccentButton"], isDefault: !canAdmin);
+            stop.Click += (_, _) => { answer = ProblemAnswer.CloseProgram; w.Close(); };
+            buttons.Children.Add(stop);
+        }
         if (canAdmin)
         {
             var admin = Dialogs.MakeButton(Tr("Try again as administrator…"), (Style)Application.Current.Resources["AccentButton"], isDefault: true);
@@ -57,6 +69,7 @@ public static class ProblemDialog
         }
         root.Children.Add(buttons);
         w.Content = root;
+        if (Inspect != null) { Inspect(w); return ProblemAnswer.Close; }
         w.ShowDialog();
         return answer;
     }
