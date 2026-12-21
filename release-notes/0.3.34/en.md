@@ -1,0 +1,4 @@
+### Changed
+- **Programs that open the Windows Explorer themselves now open Quai.** Some programs (launchers, games, installers) run `explorer.exe "folder"` or `explorer.exe /select,"file"` directly, which ignores the default folder handler. While Quai is the default and is running, that Explorer window is closed at once and the folder opens in a Quai tab, with the same file selected. The desktop, the taskbar, Home, This PC, the Control Panel and the Explorer windows already open are never touched, and `explorer.exe` is not changed.
+- **Show more options** now shows the full Windows menu in Quai's own style and theme, with every entry (Cut, Copy, Delete, Properties included), instead of the old Windows menu.
+- **The sort is remembered per folder**, like in the Explorer. Sorting the Recycle Bin by date no longer changes every other folder: each folder keeps its own sort, by name otherwise.

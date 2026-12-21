@@ -311,7 +311,7 @@ public sealed partial class MainWindow : Window
         WireView(_viewR, 1);
 
         _tabs.NewTabRequested += () => OpenInNewTab(_tabL.Path.Length > 0 ? _tabL.Path : Known.Home);
-        _tabs.TabSelected += SwitchTo;
+        _tabs.TabSelected += t => SwitchTo(t);
         _tabs.TabCloseRequested += CloseTab;
         _tabs.TabDuplicateRequested += t => OpenInNewTab(t.Path);
         _tabs.OrderChanged += SaveTabs;
@@ -559,22 +559,23 @@ public sealed partial class MainWindow : Window
     //  Onglets
     // ============================================================================================
 
-    private void SwitchTo(TabState tab)
+    private void SwitchTo(TabState tab, string? select = null)
     {
         SetActivePane(0);
         _tab = tab;
         _tabs.SetActive(tab);
-        LoadTab(tab, null);
+        LoadTab(tab, select);
         SaveTabs();
     }
 
-    public void OpenInNewTab(string path)
+    /// <param name="select">The name of an item to select once the folder is read.</param>
+    public void OpenInNewTab(string path, string? select = null)
     {
         if (!FolderReader.IsVirtual(path) && !Directory.Exists(path)) return;
         var t = new TabState { Path = path };
         int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);
-        SwitchTo(t);
+        SwitchTo(t, select);
     }
 
     private void CloseTab(TabState tab)

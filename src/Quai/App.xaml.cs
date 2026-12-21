@@ -73,6 +73,15 @@ public partial class App : Application
         if (UseSingleInstance)
             SingleInstance.Listen(text => Dispatcher.BeginInvoke(() => w.OpenFromOutside(text)));
         if (!Secondary && AppSettings.Current.DefaultHandler) _ = System.Threading.Tasks.Task.Run(DefaultHandlerSelfHeal);
+        // programs that run explorer.exe themselves: their Explorer window becomes a Quai tab (only while Quai is the default)
+        Quai.Services.ExplorerCatcher.Caught += (folder, select) => w.OpenFromOutside(select == null ? folder : folder + "|" + select);
+        void SyncCatcher()
+        {
+            bool on = Secondary ? Environment.GetEnvironmentVariable("QUAI_CATCH_TEST") != null : AppSettings.Current.DefaultHandler;
+            if (on) Quai.Services.ExplorerCatcher.Start(); else Quai.Services.ExplorerCatcher.Stop();
+        }
+        SyncCatcher();
+        AppSettings.Changed += SyncCatcher;
         TrimWhenIdle();
     }
 

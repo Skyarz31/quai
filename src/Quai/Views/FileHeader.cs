@@ -17,8 +17,12 @@ public sealed class FileHeader : Border
     private readonly FrameworkElement[] _cells = new FrameworkElement[ColumnModel.Count];
     public event Action<string>? SortRequested;
 
-    public FileHeader()
+    private readonly Func<(string Column, bool Descending)> _sort;
+
+    /// <param name="sort">The sort of the folder shown (it is remembered per folder).</param>
+    public FileHeader(Func<(string Column, bool Descending)> sort)
     {
+        _sort = sort;
         SetResourceReference(BackgroundProperty, "TPanelBrush");
         SetResourceReference(BorderBrushProperty, "TLineBrush");
         BorderThickness = new Thickness(0, 0, 0, 1);
@@ -109,8 +113,9 @@ public sealed class FileHeader : Border
             var c = ColumnModel.All[i];
             if (i > 0) _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
             _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
-            bool sorted = s.SortColumn == c.Id;
-            _titles[i].Text = c.Title + (sorted ? (s.SortDescending ? "  ▼" : "  ▲") : "");
+            var (sortCol, sortDesc) = _sort();
+            bool sorted = sortCol == c.Id;
+            _titles[i].Text = c.Title + (sorted ? (sortDesc ? "  ▼" : "  ▲") : "");
             _titles[i].SetResourceReference(TextBlock.ForegroundProperty, sorted ? "TAccentBrush" : "TMutedBrush");
         }
     }

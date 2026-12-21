@@ -102,8 +102,16 @@ public sealed partial class MainWindow
         ShellContextMenu? s = null;
         try { s = await native; } catch { }
         if (s == null) { Toast.Show(Tr("Windows did not give a menu for this item."), true); return; }
-        string? verb = await s.ShowClassicAsync(at.X, at.Y);
-        if (verb == "rename") RenameSelection();       // the Explorer renames in its own view: here, Quai does it
+        // the whole Windows menu (what the Explorer shows under "Show more options"), drawn by Quai in its theme,
+        // where the right-click was made
+        var menu = new ContextMenu { Placement = PlacementMode.AbsolutePoint, PlacementTarget = this, MaxHeight = SystemParameters.WorkArea.Height - 40 };
+        var dip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice.Transform(new Point(at.X, at.Y)) ?? new Point(at.X, at.Y);
+        menu.HorizontalOffset = dip.X; menu.VerticalOffset = dip.Y;
+        foreach (var n in s.Items) menu.Items.Add(ToWpf(n, s));
+        menu.Closed += (_, _) => s.DisposeAsync();       // after the chosen entry, if any (same thread, in order)
+        _lastMenuForTest = menu;
+        if (menu.Items.Count == 0) { s.DisposeAsync(); return; }
+        menu.IsOpen = true;
     }
 
     internal async System.Threading.Tasks.Task<ContextMenu?> RightClickForTest(FolderView v, FileItem item)
@@ -115,11 +123,12 @@ public sealed partial class MainWindow
     }
     private ContextMenu? _lastMenuForTest;
 
-    internal System.Threading.Tasks.Task MoreOptionsForTest(FolderView v, System.Drawing.Point at)
+    internal async System.Threading.Tasks.Task<ContextMenu?> MoreOptionsForTest(FolderView v, System.Drawing.Point at)
     {
         var sel = v.Selected;
         string[] paths = sel.Count == 0 ? new[] { v.Path } : sel.Select(s => s.FullPath).ToArray();
-        return ShowMoreOptionsAsync(TakeNativeMenu(paths, sel.Count == 0, false), at);
+        await ShowMoreOptionsAsync(TakeNativeMenu(paths, sel.Count == 0, false), at);
+        return _lastMenuForTest;
     }
 
     // ----- native menu started on the right-button press, picked up on release -----
@@ -171,7 +180,7 @@ public sealed partial class MainWindow
         t.Start();
     }
 
-    private static Control ToWpf(NativeMenuItem n, ShellContextMenu session)
+    private Control ToWpf(NativeMenuItem n, ShellContextMenu session)
     {
         if (n.Separator) return new Separator();
         var mi = new MenuItem { Header = n.Text.Replace("_", "__"), IsEnabled = n.Enabled, InputGestureText = n.Shortcut };
@@ -195,7 +204,9 @@ public sealed partial class MainWindow
         else
         {
             uint id = n.Id;
-            mi.Click += (_, _) => _ = session.InvokeAsync(id);
+            // the Explorer renames in its own view: from here, Quai does it
+            if (n.Verb.Equals("rename", StringComparison.OrdinalIgnoreCase)) mi.Click += (_, _) => RenameSelection();
+            else mi.Click += (_, _) => _ = session.InvokeAsync(id);
         }
         return mi;
     }
@@ -318,13 +329,13 @@ public sealed partial class MainWindow
         foreach (var c in ColumnModel.All.Where(x => ColumnModel.BinMode ? !x.HideInBin : !x.BinOnly))
         {
             string id = c.Id;
-            var mi = Item(c.Title, "", () => { AppSettings.Current.SortColumn = id; AppSettings.Notify(); });
-            if (AppSettings.Current.SortColumn == id) mi.Icon = Glyph("");
+            var mi = Item(c.Title, "", () => _view.SetSort(id, _view.SortDescending));
+            if (_view.SortColumn == id) mi.Icon = Glyph("");
             sortMenu.Items.Add(mi);
         }
         sortMenu.Items.Add(new Separator());
-        var asc = Item(Tr("Ascending"), "", () => { AppSettings.Current.SortDescending = false; AppSettings.Notify(); }); if (!AppSettings.Current.SortDescending) asc.Icon = Glyph("");
-        var desc = Item(Tr("Descending"), "", () => { AppSettings.Current.SortDescending = true; AppSettings.Notify(); }); if (AppSettings.Current.SortDescending) desc.Icon = Glyph("");
+        var asc = Item(Tr("Ascending"), "", () => _view.SetSort(_view.SortColumn, false)); if (!_view.SortDescending) asc.Icon = Glyph("");
+        var desc = Item(Tr("Descending"), "", () => _view.SetSort(_view.SortColumn, true)); if (_view.SortDescending) desc.Icon = Glyph("");
         sortMenu.Items.Add(asc); sortMenu.Items.Add(desc);
         menu.Items.Add(sortMenu);
 

@@ -25,7 +25,7 @@ namespace Quai.Views;
 public sealed partial class FolderView : Grid
 {
     private readonly ListBox _list = new();
-    private readonly FileHeader _header = new();
+    private readonly FileHeader _header;
     private readonly BulkCollection _items = new();
     private readonly List<FileItem> _all = new();
     private readonly Dictionary<string, FileItem> _byName = new(StringComparer.OrdinalIgnoreCase);
@@ -109,6 +109,7 @@ public sealed partial class FolderView : Grid
 
     public FolderView()
     {
+        _header = new FileHeader(() => (SortColumn, SortDescending));
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -181,6 +182,8 @@ public sealed partial class FolderView : Grid
         _loaded = false;
         LastError = null;
         ColumnModel.SetBinMode(path == FolderReader.RecycleBin);
+        LoadSort(path);
+        _header.Update();
         _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
         ConfigureWatcher(path);
         ResetCloud();
@@ -196,7 +199,8 @@ public sealed partial class FolderView : Grid
         {
             try
             {
-                FolderReader.Read(path, s.ShowHidden, s.SortColumn, s.SortDescending, cts.Token, (items, final) =>
+                string sortCol = SortColumn; bool sortDesc = SortDescending;
+                FolderReader.Read(path, s.ShowHidden, sortCol, sortDesc, cts.Token, (items, final) =>
                 {
                     if (cts.IsCancellationRequested) return;
                     Dispatcher.BeginInvoke(DispatcherPriority.Normal, () =>
@@ -230,7 +234,7 @@ public sealed partial class FolderView : Grid
         }
         _all.Clear();
         _all.AddRange(items);
-        if (Grouping.IsActive(Group)) Sorting.Sort(_all, AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
+        if (Grouping.IsActive(Group)) Sorting.Sort(_all, SortColumn, SortDescending, Group);
         RebuildIndex();
         ReplaceShown();
         _loaded = true;
@@ -325,13 +329,37 @@ public sealed partial class FolderView : Grid
         StateChanged?.Invoke();
     }
 
-    private void OnSortRequested(string column)
+    private void OnSortRequested(string column) =>
+        SetSort(column, SortColumn == column ? !SortDescending : false);
+
+    // ----- sort, remembered per folder (a sort chosen in the Recycle Bin stays in the Recycle Bin) -----
+    public string SortColumn { get; private set; } = "name";
+    public bool SortDescending { get; private set; }
+
+    /// <summary>Sorts this folder by this column, and remembers it for this folder only.</summary>
+    public void SetSort(string column, bool descending)
     {
-        var s = AppSettings.Current;
-        if (s.SortColumn == column) s.SortDescending = !s.SortDescending;
-        else { s.SortColumn = column; s.SortDescending = false; }
-        AppSettings.Notify();
-        SortChanged?.Invoke(column);
+        SortColumn = column; SortDescending = descending;
+        var map = AppSettings.Current.FolderSorts;
+        if (column == "name" && !descending) map.Remove(_path);
+        else
+        {
+            if (!map.ContainsKey(_path) && map.Count >= 500) map.Remove(map.Keys.First());   // keeps the file small
+            map[_path] = descending ? column + "|desc" : column;
+        }
+        AppSettings.Notify(raise: false);
+        SortChanged?.Invoke(column);                     // the window resorts this view
+    }
+
+    private void LoadSort(string path)
+    {
+        SortColumn = "name"; SortDescending = false;
+        if (!AppSettings.Current.FolderSorts.TryGetValue(path, out var v) || string.IsNullOrEmpty(v)) return;
+        int bar = v.IndexOf('|');
+        string col = bar < 0 ? v : v.Substring(0, bar);
+        bool shown = ColumnModel.All.Any(c => c.Id == col && (path == FolderReader.RecycleBin ? !c.HideInBin : !c.BinOnly));
+        if (!shown) return;
+        SortColumn = col; SortDescending = bar >= 0 && v.Substring(bar + 1) == "desc";
     }
 
     public void Resort()
@@ -339,7 +367,7 @@ public sealed partial class FolderView : Grid
         if (!_loaded) return;
         var s = AppSettings.Current;
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Sorting.Sort(_all, s.SortColumn, s.SortDescending, Group);
+        Sorting.Sort(_all, SortColumn, SortDescending, Group);
         ReplaceShown();
         foreach (var it in _items) if (keep.Contains(it.Name)) _list.SelectedItems.Add(it);
         _header.Update();
@@ -1010,7 +1038,7 @@ public sealed partial class FolderView : Grid
         item.Rename(newName);
         _byName[newName] = item;
         item.Icon = null;
-        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
+        var cmp = Sorting.Comparer(SortColumn, SortDescending, Group);
         _all.Insert(Sorting.InsertIndex(_all, item, cmp), item);
         if (shown || (_filter.Length > 0 && newName.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)))
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
@@ -1048,7 +1076,7 @@ public sealed partial class FolderView : Grid
 
     private void InsertItem(FileItem it)
     {
-        var cmp = Sorting.Comparer(AppSettings.Current.SortColumn, AppSettings.Current.SortDescending, Group);
+        var cmp = Sorting.Comparer(SortColumn, SortDescending, Group);
         _byName[it.Name] = it;
         _all.Insert(Sorting.InsertIndex(_all, it, cmp), it);
         if (_filter.Length == 0 || it.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase))

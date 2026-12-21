@@ -76,7 +76,7 @@ public sealed class ShellContextMenu : IDisposable
     public List<NativeMenuItem> Items { get; } = new();
 
     private static readonly HashSet<string> Skip = new(StringComparer.OrdinalIgnoreCase)
-        { "open", "cut", "copy", "paste", "pastelink", "delete", "rename", "properties", "link", "opencontaining", "pintohome", "pintohomefile", "copyaspath", "viewcustomwizard" };
+        { "viewcustomwizard" };
 
     /// <summary>Builds the native menu of items (all in the same folder) or of a folder background.</summary>
     public static Task<ShellContextMenu?> CreateAsync(IReadOnlyList<string> paths, bool background, bool extended, IntPtr hwnd)

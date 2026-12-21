@@ -60,7 +60,7 @@ internal static class Bench
                 _ = ClickBench(window, view);
                 double firstPaint = view.LastFirstPaintMs, complete = view.LastCompleteMs;
                 int items = view.TotalCount;
-                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } ? 40 : 5) };
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } ? 40 : Environment.GetEnvironmentVariable("QUAI_CATCH_TEST") != null ? 30 : 5) };
                 t.Tick += (_, _) =>
                 {
                     t.Stop();
@@ -196,24 +196,61 @@ internal static class Bench
                 var more = cm?.Items.OfType<System.Windows.Controls.MenuItem>().LastOrDefault();
                 if (cm != null) cm.IsOpen = false;
                 await System.Threading.Tasks.Task.Delay(200);
-                // "Show more options", as clicked: the classic Windows menu at the middle of the Quai window
-                var c = window.PointToScreen(new Point(window.ActualWidth / 2, window.ActualHeight / 3));
-                string shot = Environment.GetEnvironmentVariable("QUAI_MENU_SHOT") ?? "";
+                // "Show more options", as clicked: the full Windows menu, drawn by Quai, at the middle of the window
+                var c = window.PointToScreen(new Point(window.ActualWidth / 2, window.ActualHeight / 4));
                 var sw2 = Stopwatch.StartNew();
-                long shownAt = -1; string got = "";
-                Quai.Native.ShellContextMenu.ClassicShownHook = (r, texts) =>
+                var full = await window.MoreOptionsForTest(view, new System.Drawing.Point((int)c.X, (int)c.Y));
+                await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                long t2 = sw2.ElapsedMilliseconds;
+                await System.Threading.Tasks.Task.Delay(500);
+                var fh = full?.Items.OfType<System.Windows.Controls.MenuItem>().Select(m => m.Header?.ToString()?.Replace("__", "_") ?? "").ToList() ?? new();
+                _clickReport += $"\nmore_options {name}: open={full?.IsOpen} shown_ms={t2} entries={fh.Count}: {string.Join(" | ", fh)}";
+                string shot = Environment.GetEnvironmentVariable("QUAI_MENU_SHOT") ?? "";
+                if (shot.Length > 0 && full != null && PresentationSource.FromVisual(full) is System.Windows.Interop.HwndSource hs)
                 {
-                    shownAt = sw2.ElapsedMilliseconds;
-                    got = $"rect={r.Left},{r.Top},{r.Right},{r.Bottom} entries={texts.Count}: {string.Join(" | ", texts)}";
-                    if (shot.Length > 0) File.WriteAllText(shot + "." + name + ".txt", $"{Quai.Native.ShellContextMenu.LastClassicWindow.ToInt64()}");
-                    _ = System.Threading.Tasks.Task.Delay(2500).ContinueWith(_ => Quai.Native.ShellContextMenu.CloseClassicForTest());
-                    return false;
-                };
-                await window.MoreOptionsForTest(view, new System.Drawing.Point((int)c.X, (int)c.Y));
-                Quai.Native.ShellContextMenu.ClassicShownHook = null;
-                _clickReport += $"\nmore_options {name}: shown_ms={shownAt} {got}";
+                    File.WriteAllText(shot + "." + name + ".txt", hs.Handle.ToInt64().ToString());
+                    await System.Threading.Tasks.Task.Delay(2500);
+                }
+                if (full != null) full.IsOpen = false;
                 await System.Threading.Tasks.Task.Delay(300);
             }
+        }
+        if (Environment.GetEnvironmentVariable("QUAI_CATCH_TEST") != null)
+        {
+            var sw = Stopwatch.StartNew();
+            Quai.Services.ExplorerCatcher.Caught += (f, sel) =>
+            {
+                long at = sw.ElapsedMilliseconds;
+                void H()
+                {
+                    if (!string.Equals(view.Path, f, StringComparison.OrdinalIgnoreCase)) return;
+                    view.LoadCompleted -= H;
+                    window.Dispatcher.BeginInvoke(() => _clickReport += $"\ncaught: at={at}ms folder={f} select={sel ?? "-"} quai_shows={window.ActiveFolderForTest}", DispatcherPriority.ApplicationIdle);
+                }
+                view.LoadCompleted += H;
+            };
+            File.WriteAllText(Environment.GetEnvironmentVariable("QUAI_CATCH_TEST")!, "ready");
+        }
+        if (Environment.GetEnvironmentVariable("QUAI_SORT_TEST") is { Length: > 0 } sortTest)
+        {
+            // a sort chosen in the Recycle Bin stays there: other folders keep their own (name by default)
+            async System.Threading.Tasks.Task Go(string p)
+            {
+                var done = new System.Threading.Tasks.TaskCompletionSource();
+                void H() => done.TrySetResult();
+                view.LoadCompleted += H; view.Load(p);
+                await System.Threading.Tasks.Task.WhenAny(done.Task, System.Threading.Tasks.Task.Delay(8000));
+                view.LoadCompleted -= H;
+                await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle);
+            }
+            string S() => $"{view.SortColumn}{(view.SortDescending ? " desc" : "")} first=[{string.Join(", ", view.ShownItems.Take(3).Select(i => i.Name))}]";
+            await Go(FolderReader.RecycleBin); string bin0 = S();
+            view.SetSort("deleted", true); await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); string bin1 = S();
+            await Go(sortTest); string other = S();
+            view.SetSort("date", true); await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ApplicationIdle); string other1 = S();
+            await Go(FolderReader.RecycleBin); string binAgain = S();
+            await Go(sortTest); string otherAgain = S();
+            _clickReport += $"\nsort_test: bin_before={bin0}\n  bin_sorted_by_date_deleted={bin1}\n  other_folder={other}\n  other_sorted_by_date_modified={other1}\n  bin_again={binAgain}\n  other_again={otherAgain}";
         }
         if (Environment.GetEnvironmentVariable("QUAI_OPEN_TEST") is { Length: > 0 } openTest)
         {

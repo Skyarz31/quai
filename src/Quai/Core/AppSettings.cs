@@ -37,8 +37,10 @@ public sealed class AppSettings
     public string View { get; set; } = "details";        // details | list | icons
     public bool ShowHidden { get; set; }
     public bool ShowExtensions { get; set; } = true;
-    public string SortColumn { get; set; } = "name";
+    public string SortColumn { get; set; } = "name";      // no longer used: the sort is remembered per folder (FolderSorts)
     public bool SortDescending { get; set; }
+    /// <summary>The sort chosen in each folder, like the Windows Explorer: path → "column" or "column|desc". Name ascending otherwise.</summary>
+    public Dictionary<string, string> FolderSorts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public List<ColumnSetting> Columns { get; set; } = new();
     public List<string> Tabs { get; set; } = new();
     public int ActiveTab { get; set; }

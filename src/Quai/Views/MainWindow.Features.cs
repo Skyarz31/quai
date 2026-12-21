@@ -145,13 +145,15 @@ public sealed partial class MainWindow
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr h);
 
     /// <summary>Receives a path from another Quai launch: opens the folder in a new tab and brings the window to the front.</summary>
+    internal string ActiveFolderForTest => _view.Path + " sel=" + string.Join(",", _view.Selected.Select(i => i.Name));
+
     public void OpenFromOutside(string spec)
     {
         string d = spec.Contains('|') ? spec.Substring(0, spec.IndexOf('|')) : spec;
         d = d.Trim('"');
         if (d.Length > 0)
         {
-            if (Directory.Exists(d)) { OpenInNewTab(d); string? sel = spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null; if (sel != null) _view.SelectByName(sel); }
+            if (Directory.Exists(d)) OpenInNewTab(d, spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null);   // selected once read
             else Toast.Show(Tr("Folder not found: {0}", d), true);
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
