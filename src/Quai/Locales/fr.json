@@ -357,6 +357,7 @@
   "Quai refused: this is a protected system location.": "Quai a refusé : c'est un emplacement système protégé.",
   "Quai was closed while these operations were running. Resume them? Files already copied are skipped.": "Quai a été fermé pendant ces opérations. Les reprendre ? Les fichiers déjà copiés sont ignorés.",
   "Quai will not close {0}: {1} Close it yourself if you can (or restart the computer), then try again.": "Quai ne fermera pas {0} : {1} Fermez-le vous-même si vous le pouvez (ou redémarrez l'ordinateur), puis réessayez.",
+  "Quai {0} is available. Click here, or on {0} at the bottom left, to see what is new and update.": "Quai {0} est disponible. Cliquez ici, ou sur {0} en bas à gauche, pour voir les nouveautés et mettre à jour.",
   "Quai {0} · no telemetry, no account.": "Quai {0} · aucune télémétrie, aucun compte.",
   "Recent": "Récents",
   "Recycle": "Corbeille",

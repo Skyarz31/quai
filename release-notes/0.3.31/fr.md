@@ -1,0 +1,3 @@
+### Modifié
+- **Vous savez maintenant quand une nouvelle version sort.** Un message apparaît une fois pour chaque nouvelle version : cliquez dessus pour voir les nouveautés et mettre à jour. La version à côté de Réglages devient une pastille pleine colorée « ↑ version » au lieu d'un texte pâle, et reste jusqu'à la mise à jour.
+- **Quai regarde à nouveau toutes les heures** tant qu'il est ouvert. Avant, il ne vérifiait qu'au démarrage : un Quai laissé ouvert des jours ne voyait jamais les nouvelles versions. GitHub reste interrogé au plus toutes les 12 h, anonymement, et rien n'est installé sans votre clic.

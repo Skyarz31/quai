@@ -15,7 +15,9 @@ public static class Toast
 
     public static void Attach(Panel host) => _host = host;
 
-    public static void Show(string message, bool error = false)
+    /// <param name="seconds">How long it stays (0: 3 s, 6 s for an error).</param>
+    /// <param name="onClick">When set, a click on the message runs it (and closes the message).</param>
+    public static void Show(string message, bool error = false, double seconds = 0, Action? onClick = null)
     {
         if (_host == null) return;
         void Do()
@@ -39,10 +41,15 @@ public static class Toast
             b.SetResourceReference(Border.BackgroundProperty, "TRaisedBrush");
             b.SetResourceReference(Border.BorderBrushProperty, "TLineStrongBrush");
             Panel.SetZIndex(b, 100);
+            if (onClick != null)
+            {
+                b.Cursor = System.Windows.Input.Cursors.Hand;
+                b.MouseLeftButtonUp += (_, _) => { host.Children.Remove(b); if (_current == b) _current = null; onClick(); };
+            }
             host.Children.Add(b);
             _current = b;
             _timer?.Stop();
-            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(error ? 6 : 3) };
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : error ? 6 : 3) };
             _timer.Tick += (_, _) => { _timer.Stop(); if (_current == b) { host.Children.Remove(b); _current = null; } };
             _timer.Start();
         }

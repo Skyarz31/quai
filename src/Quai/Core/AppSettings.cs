@@ -64,6 +64,8 @@ public sealed class AppSettings
     public bool CheckUpdates { get; set; } = true;          // one anonymous request to api.github.com, at most every 12 hours
     public long LastUpdateCheck { get; set; }               // UTC ticks
     public string KnownLatest { get; set; } = "";
+    /// <summary>The newer version already announced by a message (each new version is announced once).</summary>
+    public string AnnouncedUpdate { get; set; } = "";
     public string LastRunVersion { get; set; } = "";
     public string GroupBy { get; set; } = "none";           // none | type | date | size (Details view)
     public string LastPattern { get; set; } = "*.*";

@@ -157,22 +157,34 @@ public sealed partial class MainWindow
 
     private void ShowVersions() => VersionsWindow.Show(this, () => _queue.Jobs.Any(j => !j.IsFinished));
 
-    /// <summary>The version label next to Settings: muted normally, an accent "update" chip when a newer release exists.</summary>
+    /// <summary>The version label next to Settings: muted normally, a filled accent "update" pill when a newer release exists.</summary>
     private void UpdateVersionBadge()
     {
         var v = VersionsWindow.Available;
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (v != null)
         {
-            var arrow = new TextBlock { Text = "\uE74A", FontFamily = Skin.Icons, FontSize = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-            arrow.SetResourceReference(TextBlock.ForegroundProperty, "TAccentBrush");
+            var arrow = new TextBlock { Text = "\uE74A", FontFamily = Skin.Icons, FontSize = 12, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center, Foreground = System.Windows.Media.Brushes.White };
             row.Children.Add(arrow);
         }
         var t = new TextBlock { Text = v != null ? v.ToString() : "v" + Updater.Current, FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, FontWeight = v != null ? FontWeights.SemiBold : FontWeights.Normal };
-        t.SetResourceReference(TextBlock.ForegroundProperty, v != null ? "TAccentBrush" : "TFaintBrush");
+        if (v != null) t.Foreground = System.Windows.Media.Brushes.White; else t.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         row.Children.Add(t);
+        if (v != null) { _versionBtn.SetResourceReference(Control.BackgroundProperty, "TAccentBrush"); _versionBtn.SetResourceReference(Control.BorderBrushProperty, "TAccentBrush"); }
+        else { _versionBtn.Background = System.Windows.Media.Brushes.Transparent; _versionBtn.BorderBrush = System.Windows.Media.Brushes.Transparent; }
         _versionBtn.Content = row;
         _versionBtn.ToolTip = v != null ? Tr("Version {0} is available. Click for details and notes.", v) : Tr("Versions and updates");
+    }
+
+    /// <summary>A newer version is announced once with a message (click: the Versions window); the pill stays until it is installed.</summary>
+    private void AnnounceUpdate()
+    {
+        var v = VersionsWindow.Available;
+        if (v == null || App.Secondary && Environment.GetEnvironmentVariable("QUAI_FAKE_UPDATE") == null) return;
+        if (AppSettings.Current.AnnouncedUpdate == v.ToString()) return;
+        AppSettings.Current.AnnouncedUpdate = v.ToString();
+        AppSettings.Notify(raise: false);
+        Toast.Show(Tr("Quai {0} is available. Click here, or on {0} at the bottom left, to see what is new and update.", v), seconds: 15, onClick: ShowVersions);
     }
 
     // ---------- Interface size (accessibility) ----------

@@ -34,10 +34,12 @@ public sealed class VersionsWindow
 
     public static void Show(Window owner, Func<bool> operationsRunning) => new VersionsWindow(owner, operationsRunning);
 
-    /// <summary>Background check at startup (at most every 12 hours): only records whether a newer stable release exists.</summary>
+    /// <summary>Background check at startup and every hour while Quai is open (GitHub is asked at most every 12 hours): only records whether a newer stable release exists.</summary>
     public static async void CheckInBackground()
     {
         var s = AppSettings.Current;
+        // bench / screenshots only: pretend a newer version is out (read-only settings, nothing is downloaded)
+        if (App.Secondary && Environment.GetEnvironmentVariable("QUAI_FAKE_UPDATE") is { } fake && Version.TryParse(fake, out var fv)) { SetAvailable(fv); return; }
         if (!s.CheckUpdates || App.Secondary) { return; }
         if (s.KnownLatest.Length > 0 && Version.TryParse(s.KnownLatest, out var known) && known > Updater.Current) SetAvailable(known);
         if ((DateTime.UtcNow - new DateTime(s.LastUpdateCheck, DateTimeKind.Utc)).TotalHours < 12) return;

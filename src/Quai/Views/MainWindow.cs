@@ -137,8 +137,12 @@ public sealed partial class MainWindow : Window
         _versionBtn.Padding = new Thickness(6, 6, 6, 6);
         _versionBtn.Background = Brushes.Transparent; _versionBtn.BorderBrush = Brushes.Transparent;
         _versionBtn.Click += (_, _) => ShowVersions();
-        VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(UpdateVersionBadge);
+        VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(() => { UpdateVersionBadge(); AnnounceUpdate(); });
         UpdateVersionBadge();
+        // Quai often stays open for days: look again every hour (the check itself still asks GitHub at most every 12 hours)
+        var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        updateTimer.Tick += (_, _) => VersionsWindow.CheckInBackground();
+        updateTimer.Start();
         Grid.SetColumn(_versionBtn, 1);
         footer.Children.Add(_versionBtn);
         Grid.SetRow(footer, 2);
