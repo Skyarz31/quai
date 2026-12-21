@@ -31,6 +31,23 @@ public static class Program
             string? exe = Environment.ProcessPath;
             return exe != null && h.IsEnabled() && h.Enable(exe) ? 0 : 1;
         }
+        // "Quai.exe --terminus-test <suffix> [program.exe] --out file": tests the Terminus channel against a TEST instance of Terminus
+        // (its own data folder and pipe, never the user's), and asks it to close that program if it runs. No window.
+        int tt = Array.IndexOf(args, "--terminus-test");
+        if (tt >= 0 && tt + 1 < args.Length && args[tt + 1].Length > 0)
+        {
+            Quai.Services.TerminusBridge.TestSuffix = args[tt + 1];
+            int o = Array.IndexOf(args, "--out");
+            var sb = new System.Text.StringBuilder();
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var proof = Quai.Services.TerminusBridge.Detect();
+            sb.AppendLine($"detect: {(proof == null ? "not Terminus" : $"Terminus {proof.Version} pid {proof.Pid}")} ({sw.ElapsedMilliseconds} ms)");
+            if (proof != null && tt + 2 < args.Length && !args[tt + 2].StartsWith("--"))
+                foreach (var p in Quai.Core.RunningPrograms.From(args[tt + 2]))
+                    sb.AppendLine($"close {p.Name}#{p.Pid}: {Quai.Services.TerminusBridge.CloseAsync(p).GetAwaiter().GetResult()} still_running={Quai.Core.RunningPrograms.StillSame(p)}");
+            if (o >= 0 && o + 1 < args.Length) System.IO.File.WriteAllText(args[o + 1], sb.ToString());
+            return 0;
+        }
         // "Quai.exe --install-version 0.2.0 [--out file]": installs a published version without opening a window (scripting, tests).
         int iv = Array.IndexOf(args, "--install-version");
         if (iv >= 0 && iv + 1 < args.Length) return UpdaterCli.Run(args[iv + 1], args);

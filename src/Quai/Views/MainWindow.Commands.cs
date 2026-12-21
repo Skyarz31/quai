@@ -188,6 +188,20 @@ public sealed partial class MainWindow
     {
         progs = progs.Where(p => p.CanClose).ToList();
         if (progs.Count == 0) return false;
+        // Terminus installed and proven genuine (shared key, see TerminusBridge): it closes the programs, with its own protections
+        // and its own confirmation before a forced stop. Otherwise Quai does it itself, the same way.
+        if (await Task.Run(TerminusBridge.Detect) is { } terminus)
+        {
+            Toast.Show(progs.Count == 1 ? Tr("Terminus is closing {0}…", progs[0].Name) : Tr("Terminus is closing {0} programs…", progs.Count));
+            var answers = await Task.WhenAll(progs.Select(TerminusBridge.CloseAsync));
+            if (answers.All(a => a is TerminusBridge.CloseAnswer.Closed or TerminusBridge.CloseAnswer.NotFound))
+            {
+                Toast.Show(progs.Count == 1 ? Tr("{0} is closed.", progs[0].Name) : Tr("{0} programs are closed.", progs.Count));
+                return true;
+            }
+            if (answers.Any(a => a == TerminusBridge.CloseAnswer.StillRunning)) { Toast.Show(Tr("The program is still running."), true); return false; }
+            // Terminus stopped answering: Quai finishes the job itself
+        }
         Toast.Show(progs.Count == 1 ? Tr("Closing {0}…", progs[0].Name) : Tr("Closing {0} programs…", progs.Count));
         var asked = await Task.WhenAll(progs.Select(p => RunningPrograms.AskToCloseAsync(p)));
         var left = progs.Where((p, i) => asked[i] == RunningPrograms.CloseResult.StillRunning).ToList();

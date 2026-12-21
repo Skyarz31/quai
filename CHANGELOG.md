@@ -2,6 +2,12 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 0.3.30
+
+### Added
+- **Quai works with Terminus** (the process manager, version 1.8.0 or later). When Terminus is running, "Close the program" hands the program to Terminus, which closes it like its own "Close process" (protected programs refused, a forced stop always confirmed). Without Terminus, Quai closes it itself, as before.
+- **Quai makes sure it is the real Terminus**, not just a program named Terminus.exe. Terminus creates a random 256-bit key on your PC (readable by your Windows account only). Quai asks a fresh random question over a private channel open to your account only, and Terminus must answer with an HMAC of that key. Quai's request to close a program is signed the same way. The key never travels, and nothing goes over the network. The check takes about 15 ms and shows nothing.
+
 ## 0.3.29
 
 ### Added
