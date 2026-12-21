@@ -313,23 +313,50 @@ internal static class Bench
 
     private static async System.Threading.Tasks.Task Task(string path, MainWindow window, string outFile)
     {
+        long warmMs = -1;
+        if (Array.IndexOf(Environment.GetCommandLineArgs(), "--warm") >= 0)   // what Quai does a few seconds after start
+        {
+            var w = Stopwatch.StartNew();
+            await ShellContextMenu.WarmUpAsync();
+            warmMs = w.ElapsedMilliseconds;
+        }
         var sw = Stopwatch.StartNew();
         var m = await ShellContextMenu.CreateAsync(new[] { path }, Directory.Exists(path) && false, false, window.Handle);
+        long first = sw.ElapsedMilliseconds;
+        var again = new System.Collections.Generic.List<long>();
+        var steps = new System.Collections.Generic.List<string>();
+        for (int i = 0; i < 3; i++)      // the next right-clicks: what the user sees after the first one
+        {
+            sw.Restart();
+            var r = await ShellContextMenu.CreateAsync(new[] { path }, false, false, window.Handle);
+            again.Add(sw.ElapsedMilliseconds);
+            steps.Add(ShellContextMenu.LastTimings);
+            r?.DisposeAsync();
+        }
         var sb = new StringBuilder();
         sb.AppendLine($"path={path}");
-        sb.AppendLine($"native_menu_ms={sw.ElapsedMilliseconds}");
+        if (warmMs >= 0) sb.AppendLine($"warm_up_ms={warmMs}");
+        sb.AppendLine($"native_menu_ms={first}");
+        sb.AppendLine($"native_menu_again_ms={string.Join(",", again)}");
+        sb.AppendLine($"steps={string.Join(" | ", steps)}");
         if (m == null) sb.AppendLine("menu=null");
         else
         {
-            void Dump(System.Collections.Generic.List<NativeMenuItem> items, int depth)
+            var opened = new System.Collections.Generic.List<string>();
+            async System.Threading.Tasks.Task Dump(System.Collections.Generic.List<NativeMenuItem> items, int depth)
             {
                 foreach (var i in items)
                 {
                     sb.AppendLine(new string(' ', depth * 2) + (i.Separator ? "-----" : $"{i.Text}  [{i.Verb}]"));
-                    Dump(i.Children, depth + 1);
+                    if (!i.HasSubmenu) continue;
+                    var open = Stopwatch.StartNew();          // the user hovering "Send to", "Open with"…
+                    var children = await m.LoadChildrenAsync(i);
+                    opened.Add($"{i.Text}={open.ElapsedMilliseconds}");
+                    await Dump(children, depth + 1);
                 }
             }
-            Dump(m.Items, 0);
+            await Dump(m.Items, 0);
+            sb.Insert(sb.ToString().IndexOf("steps=", StringComparison.Ordinal), $"submenu_open_ms={string.Join(", ", opened)}\n");
             m.DisposeAsync();
         }
         File.WriteAllText(outFile, sb.ToString());

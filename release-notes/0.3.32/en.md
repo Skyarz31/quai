@@ -1,0 +1,2 @@
+### Changed
+- **The right-click menu is complete at once.** The Windows entries (WinRAR, OneDrive, Send to…) used to arrive about a second after the Quai menu. Quai now loads the Windows menu extensions in the background a few seconds after it starts, starts building the entries as soon as the right button goes down, and fills submenus such as "Send to" only when you open them, like Explorer. On a shortcut: 0.9 s → 0.2 s for the first right-click, 0.35 s → 0.13 s for the next ones; on a program: 0.86 s → 0.11 s, then 0.07 s.

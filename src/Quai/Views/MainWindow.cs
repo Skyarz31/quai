@@ -279,6 +279,7 @@ public sealed partial class MainWindow : Window
         v.StateChanged += () => { if (_active == pane) { UpdateStatus(); UpdatePreview(); } };
         v.CloudStateChanged += () => { if (_active == pane) UpdateCloudBar(); };
         v.ContextMenuRequested += (item, _) => { SetActivePane(pane); ShowContextMenu(item); };
+        v.RightPressed += item => PrefetchNativeMenu(v, item);
         v.DropRequested += OnDropped;
         WireRecycleBin(v);
         v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
@@ -387,6 +388,7 @@ public sealed partial class MainWindow : Window
         {
             WhatsNew.ShowIfNeeded(this, ShowVersions);
             VersionsWindow.CheckInBackground();
+            WarmUpShellMenuSoon();
             if (!App.Secondary) Updater.CleanupOld(Environment.ProcessPath ?? "");
         }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         ApplySidebar();

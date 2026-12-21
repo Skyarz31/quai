@@ -71,6 +71,8 @@ public sealed partial class FolderView : Grid
     public event Action<string>? OpenInNewTabRequested;
     public event Action? StateChanged;
     public event Action<FileItem?, Point>? ContextMenuRequested;
+    /// <summary>Right button pressed (the menu opens on release): time to start building the native menu.</summary>
+    public event Action<FileItem?>? RightPressed;
     public event Action<string[], string, DragDropEffects>? DropRequested;
     public event Action<string>? SortChanged;
     public event Action<FileItem, string>? RenameRequested;
@@ -624,13 +626,14 @@ public sealed partial class FolderView : Grid
     private void OnPreviewRightDown(object sender, MouseButtonEventArgs e)
     {
         var it = ItemAt(e.OriginalSource as DependencyObject);
-        if (it == null) { _list.UnselectAll(); return; }
+        if (it == null) { _list.UnselectAll(); RightPressed?.Invoke(null); return; }
         if (!_list.SelectedItems.Contains(it))
         {
             _list.UnselectAll();
             _list.SelectedItem = it;
         }
         e.Handled = true; // keeps the multiple selection
+        RightPressed?.Invoke(it);
     }
 
     private void OnRightUp(object sender, MouseButtonEventArgs e)

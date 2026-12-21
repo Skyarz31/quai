@@ -24,6 +24,11 @@ public sealed class NativeMenuItem
     public bool Checked { get; set; }
     public ImageSource? Icon { get; set; }
     public List<NativeMenuItem> Children { get; } = new();
+    /// <summary>A submenu ("Send to", "Open with"…): its entries are asked for only when it opens.</summary>
+    public bool HasSubmenu => SubMenu != IntPtr.Zero;
+    internal IntPtr SubMenu;
+    internal int Position;
+    internal bool Loaded;
 }
 
 /// <summary>The single-threaded apartment thread where shell extensions (7-Zip, Git…) live: the UI never touches them.</summary>
@@ -86,9 +91,35 @@ public sealed class ShellContextMenu : IDisposable
 
     private static ShellContextMenu? Dispose0(ShellContextMenu m) { m.Dispose(); return null; }
 
+    /// <summary>
+    /// Loads the shell extensions (7-Zip, Git, OneDrive, Defender…) once, in the background, by building and dropping
+    /// the menu of a program and of a folder: the first right-click then costs ~0.1 s instead of ~0.8 s.
+    /// </summary>
+    public static Task WarmUpAsync()
+    {
+        string? exe = Environment.ProcessPath;
+        if (string.IsNullOrEmpty(exe)) return Task.CompletedTask;
+        return ShellThread.Dispatcher.InvokeAsync(() =>
+        {
+            foreach (var (path, background) in new[] { (exe, false), (Path.GetDirectoryName(exe) ?? exe, true) })
+            {
+                var m = new ShellContextMenu();
+                try { m.Build(new[] { path }, background, false); }
+                catch { }
+                finally { m.Dispose(); }
+            }
+        }, DispatcherPriority.Background).Task;
+    }
+
+    /// <summary>Bench: how long the steps of the last menu took (parse, bind, query, convert), in ms.</summary>
+    internal static string LastTimings = "";
+
     private bool Build(IReadOnlyList<string> paths, bool background, bool extended)
     {
         if (paths.Count == 0) return false;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        double Lap() { double ms = clock.Elapsed.TotalMilliseconds; clock.Restart(); return ms; }
+        double parse, bind;
         var full = new List<IntPtr>();
         foreach (var p in paths)
         {
@@ -97,6 +128,7 @@ public sealed class ShellContextMenu : IDisposable
             full.Add(pidl); _toFree.Add(pidl);
         }
         if (full.Count == 0) return false;
+        parse = Lap();
 
         object? cmObj = null;
         var iidFolder = typeof(IShellFolder).GUID;
@@ -120,6 +152,7 @@ public sealed class ShellContextMenu : IDisposable
             cmObj = Marshal.GetObjectForIUnknown(cmPtr);
             Marshal.Release(cmPtr);
         }
+        bind = Lap();
         _cm = (IContextMenu)cmObj;
         _cm2 = cmObj as IContextMenu2;
         _cm3 = cmObj as IContextMenu3;
@@ -128,8 +161,10 @@ public sealed class ShellContextMenu : IDisposable
         uint flags = 0x0 /* CMF_NORMAL */ | (extended ? 0x100u : 0u) /* CMF_EXTENDEDVERBS */;
         int hr = _cm.QueryContextMenu(_hmenu, 0, IdFirst, IdLast, flags);
         if (hr < 0) return false;
+        double query = Lap();
         Convert(_hmenu, Items);
         Clean(Items);
+        LastTimings = $"parse={parse:F0} bind={bind:F0} query={query:F0} convert={Lap():F0}";
         return Items.Count > 0;
     }
 
@@ -164,17 +199,10 @@ public sealed class ShellContextMenu : IDisposable
             }
             if (info.hSubMenu != IntPtr.Zero)
             {
-                try
-                {
-                    // 0x117 = WM_INITMENUPOPUP: "Open with", "Send to"… fill in at that moment
-                    IntPtr lp = (IntPtr)(i & 0xFFFF);
-                    if (_cm3 != null) _cm3.HandleMenuMsg2(0x117, info.hSubMenu, lp, out _);
-                    else _cm2?.HandleMenuMsg(0x117, info.hSubMenu, lp);
-                }
-                catch { }
-                Convert(info.hSubMenu, item.Children);
-                Clean(item.Children);
-                if (item.Children.Count == 0 && item.Text.Length == 0) continue;
+                // Filled only when it opens (LoadChildrenAsync): "Send to" and "Open with" are the slow part of the menu.
+                if (item.Text.Length == 0) continue;
+                item.SubMenu = info.hSubMenu;
+                item.Position = i;
             }
             else
             {
@@ -243,6 +271,27 @@ public sealed class ShellContextMenu : IDisposable
             }
             catch { }
             finally { Dispose(); }
+        }).Task;
+    }
+
+    /// <summary>The entries of a submenu, asked for when the user opens it (on the shell thread, once).</summary>
+    public Task<List<NativeMenuItem>> LoadChildrenAsync(NativeMenuItem parent)
+    {
+        return ShellThread.Dispatcher.InvokeAsync(() =>
+        {
+            if (parent.Loaded || _cm == null || _hmenu == IntPtr.Zero) return parent.Children;
+            parent.Loaded = true;
+            try
+            {
+                // 0x117 = WM_INITMENUPOPUP: "Open with", "Send to"… fill in at that moment
+                IntPtr lp = (IntPtr)(parent.Position & 0xFFFF);
+                if (_cm3 != null) _cm3.HandleMenuMsg2(0x117, parent.SubMenu, lp, out _);
+                else _cm2?.HandleMenuMsg(0x117, parent.SubMenu, lp);
+            }
+            catch { }
+            try { Convert(parent.SubMenu, parent.Children); Clean(parent.Children); }
+            catch { }
+            return parent.Children;
         }).Task;
     }
 

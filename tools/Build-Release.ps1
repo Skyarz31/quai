@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Builds the release files of the current version into .\dist :
   Quai.exe (framework-dependent), Quai-autonome.exe (self-contained), SHA256SUMS.txt and release-notes.json.
@@ -27,6 +27,9 @@ Remove-Item (Join-Path $Out '*') -Force -Recurse -ErrorAction SilentlyContinue
 function Publish([string]$name, [bool]$selfContained) {
     $tmp = Join-Path $Out "tmp-$name"
     $flag = if ($selfContained) { 'true' } else { 'false' }
+    # Both publishes share obj\Release\...\win-x64: without a clean, one picks up the other's leftovers and the
+    # single-file exe can crash at start (seen once, 0xC0000602 in coreclr).
+    dotnet clean $proj -c Release -r win-x64 --nologo -v q | Out-Null
     dotnet publish $proj -c Release -r win-x64 --self-contained $flag -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:IncludeNativeLibrariesForSelfExtract=true -o $tmp --nologo -v q
     if ($LASTEXITCODE -ne 0) { throw "publish failed ($name)" }
     Move-Item (Join-Path $tmp 'Quai.exe') (Join-Path $Out $name)
@@ -44,7 +47,8 @@ foreach ($f in Get-ChildItem $notesDir -Filter '*.md' | Sort-Object { $_.BaseNam
 
 $sums = Get-ChildItem $Out -Filter '*.exe' | ForEach-Object { '{0} *{1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
 $sums | Set-Content (Join-Path $Out 'SHA256SUMS.txt') -Encoding ASCII
-Copy-Item (Join-Path $root 'installer\Install-Quai.ps1') $Out
+$installer = Join-Path $root 'installer\Install-Quai.ps1'
+if (Test-Path $installer) { Copy-Item $installer $Out }
 
 Write-Host "Version $version built in $Out"
 Get-ChildItem $Out | ForEach-Object { '{0,-24} {1,12:N0} bytes' -f $_.Name, $_.Length }

@@ -81,7 +81,7 @@ public sealed partial class MainWindow
         async System.Threading.Tasks.Task AppendNativeAsync()
         {
             ShellContextMenu? s;
-            try { s = await ShellContextMenu.CreateAsync(paths, background, extended, Handle); }
+            try { s = await TakeNativeMenu(paths, background, extended); }
             catch { return; }
             if (s == null) return;
             if (!open) { s.DisposeAsync(); return; }
@@ -92,14 +92,76 @@ public sealed partial class MainWindow
         }
     }
 
+    // ----- native menu started on the right-button press, picked up on release -----
+    private (string Key, DateTime At, System.Threading.Tasks.Task<ShellContextMenu?> Menu)? _nativePrefetch;
+    private bool _shellWarm;
+
+    private static string NativeKey(string[] paths, bool background, bool extended) =>
+        (background ? "bg|" : "it|") + (extended ? "x|" : "") + string.Join("\n", paths);
+
+    /// <summary>The right button went down: build the native entries now, ~0.1 s before the menu opens.</summary>
+    private void PrefetchNativeMenu(FolderView view, FileItem? clicked)
+    {
+        DropNativePrefetch();
+        if (view.IsRecycleBin || view.IsVirtual || view.IsThisPc) return;
+        bool background = clicked == null;
+        string[] paths = background ? new[] { view.Path } : view.Selected.Select(s => s.FullPath).ToArray();
+        if (paths.Length == 0) return;
+        bool extended = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+        _nativePrefetch = (NativeKey(paths, background, extended), DateTime.UtcNow,
+                           ShellContextMenu.CreateAsync(paths, background, extended, Handle));
+    }
+
+    private System.Threading.Tasks.Task<ShellContextMenu?> TakeNativeMenu(string[] paths, bool background, bool extended)
+    {
+        if (_nativePrefetch is { } pf && pf.Key == NativeKey(paths, background, extended)
+            && DateTime.UtcNow - pf.At < TimeSpan.FromSeconds(5))
+        {
+            _nativePrefetch = null;
+            return pf.Menu;
+        }
+        DropNativePrefetch();
+        return ShellContextMenu.CreateAsync(paths, background, extended, Handle);
+    }
+
+    private void DropNativePrefetch()
+    {
+        if (_nativePrefetch is not { } pf) return;
+        _nativePrefetch = null;
+        _ = pf.Menu.ContinueWith(t => { if (t.IsCompletedSuccessfully) t.Result?.DisposeAsync(); });
+    }
+
+    /// <summary>A few seconds after start, load the shell extensions so the first right-click is quick too.</summary>
+    private void WarmUpShellMenuSoon()
+    {
+        if (_shellWarm) return;
+        _shellWarm = true;
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        t.Tick += (_, _) => { t.Stop(); _ = ShellContextMenu.WarmUpAsync(); };
+        t.Start();
+    }
+
     private static Control ToWpf(NativeMenuItem n, ShellContextMenu session)
     {
         if (n.Separator) return new Separator();
         var mi = new MenuItem { Header = n.Text.Replace("_", "__"), IsEnabled = n.Enabled, InputGestureText = n.Shortcut };
         if (n.Icon != null) mi.Icon = new Image { Source = n.Icon, Width = 16, Height = 16 };
         else if (n.Checked) mi.Icon = Glyph("");
-        if (n.Children.Count > 0)
-            foreach (var c in n.Children) mi.Items.Add(ToWpf(c, session));
+        if (n.HasSubmenu)
+        {
+            // asked for when the submenu opens; the placeholder gives the item its arrow meanwhile
+            mi.Items.Add(new MenuItem { Header = "…", IsEnabled = false });
+            bool asked = false;
+            mi.SubmenuOpened += async (_, e) =>
+            {
+                if (!ReferenceEquals(e.OriginalSource, mi) || asked) return;
+                asked = true;
+                var children = await session.LoadChildrenAsync(n);
+                mi.Items.Clear();
+                foreach (var c in children) mi.Items.Add(ToWpf(c, session));
+                if (mi.Items.Count == 0) mi.IsEnabled = false;
+            };
+        }
         else
         {
             uint id = n.Id;
