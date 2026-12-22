@@ -232,4 +232,19 @@ public sealed class WanderTests : IDisposable
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void Only_Win_E_alone_is_taken_and_watching_can_stop_and_start_again()
+    {
+        Assert.True(WinEKey.IsWinE(true, false, false, false));
+        Assert.False(WinEKey.IsWinE(false, false, false, false));
+        Assert.False(WinEKey.IsWinE(true, true, false, false));
+        Assert.False(WinEKey.IsWinE(true, false, true, false));
+        Assert.False(WinEKey.IsWinE(true, false, false, true));
+        for (int i = 0; i < 2; i++)
+        {
+            ExplorerCatcher.Start(); Assert.True(ExplorerCatcher.Running);
+            ExplorerCatcher.Stop(); Assert.False(ExplorerCatcher.Running);
+        }
+    }
 }

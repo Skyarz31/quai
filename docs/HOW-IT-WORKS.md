@@ -6,11 +6,12 @@ Wander is one `.exe` that takes the place of the Windows explorer. It never modi
 
 | When… | Wander… |
 |---|---|
-| a program opens a folder, or you press **Win+E** | opens it, because it is registered as the default for your account |
-| a program starts the Windows explorer itself | closes that new window and opens the same folder |
+| a program opens a folder | opens it, because it is registered as the default for your account |
+| you press **Win+E** | takes the key before Windows does (it reacts to this combination only, and records nothing) |
+| a program starts the Windows explorer itself | hides that new window, closes it and opens the same folder |
 | a program shows an **Open** or **Save as** window | hides it, shows its own, and hands your choice back to the program |
 
-For the last two, Wander must be running. It can start with Windows without a window and stay near the clock. The desktop, the taskbar and the Control Panel stay with Windows.
+For the last three, Wander must be running. It can start with Windows without a window and stay near the clock. The desktop, the taskbar and the Control Panel stay with Windows.
 
 ## Administrator rights (optional)
 

@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 using Wander.Core;
 
 namespace Wander.Services;
@@ -11,8 +12,8 @@ namespace Wander.Services;
 /// <summary>
 /// When Wander is the default folder handler, some programs still open the Windows Explorer: they run
 /// <c>explorer.exe "C:\folder"</c> or <c>explorer.exe /select,"file"</c> themselves, or call SHOpenFolderAndSelectItems,
-/// which never look at the default folder handler. While Wander runs, such a new Explorer folder window is closed at once
-/// and the folder opens in Wander, with the same item selected.
+/// which never look at the default folder handler. While Wander runs, such a new Explorer folder window is made transparent as soon as
+/// Windows creates it, then closed, and the folder opens in Wander with the same item selected. A window that is not for Wander reappears.
 /// Only new windows showing a folder on the disk, Home, This PC, the Recycle Bin or Network: the desktop, the taskbar, the Control
 /// Panel and the Explorer windows that were already open are never touched. explorer.exe itself is never changed. Nothing is written.
 /// </summary>
@@ -25,32 +26,84 @@ public static class ExplorerCatcher
     private static WinEventProc? _proc;
     private static readonly HashSet<IntPtr> Seen = new();
 
-    public static bool Running => _hook != IntPtr.Zero;
+    private static Dispatcher? _thread;
+    /// <summary>Windows made transparent, not decided yet.</summary>
+    private static readonly HashSet<IntPtr> Concealed = new();
 
-    /// <summary>Starts watching (call on the UI thread: the notifications arrive through its message loop).</summary>
+    public static bool Running => _thread != null;
+
+    /// <summary>Starts watching, on a thread of its own: a busy Wander window never delays the hiding. <see cref="Caught"/> comes from that thread.</summary>
     public static void Start()
     {
-        if (_hook != IntPtr.Zero) return;
-        _proc = OnEvent;
-        _hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        if (_thread != null) return;
+        var ready = new System.Threading.ManualResetEventSlim();
+        var t = new System.Threading.Thread(() =>
+        {
+            _thread = Dispatcher.CurrentDispatcher;
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(_thread));
+            _proc = OnEvent;
+            _hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            ready.Set();
+            Dispatcher.Run();
+            UnhookWinEvent(_hook);
+            _hook = IntPtr.Zero;
+            foreach (var h in new List<IntPtr>(Concealed)) Reveal(h);
+        }) { IsBackground = true, Name = "explorer-catcher", Priority = System.Threading.ThreadPriority.AboveNormal };
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.Start();
+        ready.Wait(2000);
     }
 
+    /// <summary>Stops watching; a window still being looked at is shown again before this returns.</summary>
     public static void Stop()
     {
-        if (_hook == IntPtr.Zero) return;
-        UnhookWinEvent(_hook);
-        _hook = IntPtr.Zero;
-        _proc = null;
+        var d = _thread;
+        if (d == null) return;
+        _thread = null;
+        var t = d.Thread;
+        d.InvokeShutdown();
+        t.Join(1000);
     }
 
     private static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
-        if (idObject != 0 || hwnd == IntPtr.Zero) return;
+        if (idObject != 0 || hwnd == IntPtr.Zero || ev is not (EVENT_OBJECT_CREATE or EVENT_OBJECT_SHOW)) return;
         var cls = new StringBuilder(32);
         if (GetClassNameW(hwnd, cls, cls.Capacity) == 0 || cls.ToString() != "CabinetWClass") return;
+        if (ev == EVENT_OBJECT_CREATE)
+        {
+            Seen.Remove(hwnd); Concealed.Remove(hwnd);      // Windows gives the numbers of closed windows to new ones
+            Conceal(hwnd);
+            _ = RevealIfUnusedAsync(hwnd);
+            return;
+        }
         if (Seen.Count > 256) Seen.Clear();
         if (!Seen.Add(hwnd)) return;
+        Conceal(hwnd);
         _ = TakeOverAsync(hwnd);
+    }
+
+    /// <summary>The Explorer may prepare a window it only shows much later: it must not stay transparent without Wander watching over it.</summary>
+    private static async Task RevealIfUnusedAsync(IntPtr hwnd)
+    {
+        await Task.Delay(2000);
+        if (!Seen.Contains(hwnd)) Reveal(hwnd);
+    }
+
+    private static void Conceal(IntPtr hwnd)
+    {
+        long style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if ((style & WS_EX_LAYERED) != 0 || !Concealed.Add(hwnd)) return;      // not one of ours to change, or done already
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(style | WS_EX_LAYERED));
+        SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+    }
+
+    private static void Reveal(IntPtr hwnd)
+    {
+        if (!Concealed.Remove(hwnd) || !IsWindow(hwnd)) return;
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_LAYERED));
+        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x400 /* INVALIDATE | ERASE | ALLCHILDREN | FRAME */);
     }
 
     private enum Look { NotYet, Leave, Taken }
@@ -58,13 +111,23 @@ public static class ExplorerCatcher
     /// <summary>The window shows its folder a moment after it appears: look a few times, then hand the folder to Wander.</summary>
     private static async Task TakeOverAsync(IntPtr hwnd)
     {
-        foreach (int wait in new[] { 30, 80, 150, 300, 600, 1200 })
+        bool taken = false;
+        try
         {
-            await Task.Delay(wait);
-            if (!IsWindow(hwnd)) return;
-            var (look, folder, select) = Inspect(hwnd);
-            if (look == Look.Leave) return;
-            if (look == Look.Taken) { Caught?.Invoke(folder!, select); return; }
+            foreach (int wait in new[] { 15, 30, 60, 100, 150, 300, 600, 1200 })
+            {
+                await Task.Delay(wait);
+                if (!IsWindow(hwnd)) return;
+                var (look, folder, select) = Inspect(hwnd);
+                if (look == Look.Leave) return;
+                if (look == Look.Taken) { taken = true; Caught?.Invoke(folder!, select); return; }
+                if (wait >= 300) Reveal(hwnd);      // slow to tell what it shows: better a visible window than a missing one
+            }
+        }
+        finally
+        {
+            if (taken) { await Task.Delay(1500); }  // closing; if it refuses to, it must not stay invisible
+            Reveal(hwnd);
         }
     }
 
@@ -117,11 +180,18 @@ public static class ExplorerCatcher
         catch { return (Look.NotYet, null, null); }
     }
 
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_LAYERED = 0x80000;
+    private const uint LWA_ALPHA = 2, EVENT_OBJECT_CREATE = 0x8000;
     private const uint EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
     private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll")] private static extern bool IsWindow(IntPtr h);
+    [DllImport("user32.dll")] private static extern long GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
+    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
     [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
 }

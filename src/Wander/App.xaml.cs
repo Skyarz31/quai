@@ -119,11 +119,13 @@ public partial class App : Application
             SingleInstance.Listen(text => Dispatcher.BeginInvoke(() => w.OpenFromOutside(text)));
         if (!Secondary && AppSettings.Current.DefaultHandler) _ = System.Threading.Tasks.Task.Run(DefaultHandlerSelfHeal);
         // programs that run explorer.exe themselves: their Explorer window becomes a Wander tab (only while Wander is the default)
-        Wander.Services.ExplorerCatcher.Caught += (folder, select) => w.OpenFromOutside(select == null ? folder : folder + "|" + select);
+        Wander.Services.ExplorerCatcher.Caught += (folder, select) => Dispatcher.BeginInvoke(() => w.OpenFromOutside(select == null ? folder : folder + "|" + select));
+        Wander.Services.WinEKey.Pressed += () => Dispatcher.BeginInvoke(() => w.OpenFromOutside(""));
         void SyncCatcher()
         {
             bool on = Secondary ? Environment.GetEnvironmentVariable("WANDER_CATCH_TEST") != null : AppSettings.Current.DefaultHandler;
-            if (on) Wander.Services.ExplorerCatcher.Start(); else Wander.Services.ExplorerCatcher.Stop();
+            if (on) { Wander.Services.ExplorerCatcher.Start(); Wander.Services.WinEKey.Start(); }
+            else { Wander.Services.ExplorerCatcher.Stop(); Wander.Services.WinEKey.Stop(); }
         }
         SyncCatcher();
         AppSettings.Changed += SyncCatcher;
@@ -176,6 +178,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _tray?.Dispose();
+        Wander.Services.WinEKey.Stop();
+        Wander.Services.ExplorerCatcher.Stop();   // shows again a window it was still looking at
         AppSettings.Save();
         base.OnExit(e);
     }
