@@ -388,7 +388,7 @@ public static class FileOperations
     {
         try
         {
-            CopyFile(job, src, dest, overwrite, length);
+            CopyFile(job, src, dest, overwrite, length, move);
             Interlocked.Increment(ref job.DoneItems);
             if (move)
             {
@@ -509,7 +509,7 @@ public static class FileOperations
     /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement),
     /// it is first written to a temporary file and then swapped in: a failure never destroys the original.
     /// </summary>
-    public static void CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1)
+    public static void CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1, bool move = false)
     {
         if (length < 0) length = SafeLength(src);
         string target = overwrite ? dest + ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp" : dest;
@@ -524,10 +524,10 @@ public static class FileOperations
             return job.Token.IsCancellationRequested ? NativeMethods.PROGRESS_CANCEL : NativeMethods.PROGRESS_CONTINUE;
         };
         uint flags = NativeMethods.COPY_FILE_FAIL_IF_EXISTS | NativeMethods.COPY_FILE_ALLOW_DECRYPTED_DESTINATION;
-        long fast = 0;
+        long fast = 0; bool soon = false;
         try
         {
-            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory)) { job.InMemory = inMemory; goto copied; }
+            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory, move)) { job.InMemory = inMemory; soon = !move; goto copied; }
         }
         catch { Interlocked.Add(ref job.DoneBytes, -fast); throw; }
         bool ok = NativeMethods.CopyFileExW(PathUtil.ToLong(src), PathUtil.ToLong(target), cb, IntPtr.Zero, ref cancel, flags);
@@ -560,6 +560,7 @@ public static class FileOperations
             }
             catch { TryDelete(target); throw; }
         }
+        if (soon) FastCopy.WriteSoon(dest, length);
     }
 
     private static void TryDelete(string p) { try { File.Delete(PathUtil.ToLong(p)); } catch { } }

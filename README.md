@@ -15,6 +15,7 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 | Copy 150 photos | **x9.5** | **x3.4** |
 | Copy 20 videos (812 MB) | **x3.5** | **x2.2** |
 | Copy 1 file of 1 GB | **x2.1** | **x2.1** |
+| Copy 1 file of 10 GB | **x5.3** | **x27** |
 | Move 300 files on the same drive | **x21** | **x5.2** |
 | Send 300 files to the Recycle Bin | **x8.8** | **x5.7** |
 | Delete 2,000 tiny files | **x8.5** | **x2.4** |
@@ -25,7 +26,7 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 | 108,000 items, not indexed by Windows | 6.9 s | 0.14 s (**x48**) |
 | 88,000 items, indexed by Windows | 0.29 s | 0.19 s (**x1.6**) |
 
-Measured on one PC, version 1.0.0, with files already in memory. For files that are not, the disk sets the speed. USB drives and the network were not measured. [All the times and how they were measured](docs/PERF.md).
+Measured on one PC, version 1.0.0 (1.2.1 for the 10 GB file), with files already in memory. The time is that of the operation; Windows may still be writing to the disk afterwards. For files that are not, the disk sets the speed. USB drives and the network were not measured. [All the times and how they were measured](docs/PERF.md).
 
 ## Features
 

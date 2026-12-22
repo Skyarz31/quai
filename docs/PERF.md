@@ -138,3 +138,27 @@ What did not get faster, and why:
 - **Copying or deleting 2,000 tiny files**: Windows spends the time creating and removing the files, with any number of threads from 4 up.
 - **Reading the list of `C:\Windows`** (about 0.85 s): walking the same folders without keeping anything takes 0.79 s.
 - Files not yet in memory were not measured: the disk decides then.
+
+## One file of 10 GB against the explorer (v1.2.1)
+
+Same method as v1.0.0 (`IFileOperation`), PC with 32 GB of memory of which 19 were available. "Read first": the file was not in memory. 1 to 8 runs each; the explorer varies a lot from one run to the next.
+
+| Operation | Explorer | Wander | Factor |
+|---|---|---|---|
+| Copy on the SSD, in memory | 8.1 s (5.5 to 10.6) | 1.5 s (1.5 to 2.4) | **x5.3** |
+| Copy on the SSD, read first | 7.1 to 11.3 s | 3.0 to 3.4 s | **x2.5 to x3.7** |
+| SSD to hard disk, read first | 51.8 s | 3.1 s | **x16.6** |
+| Hard disk to SSD, in memory | 8.4 s | 1.8 s | **x4.7** |
+| Within the hard disk, in memory | 51.0 s | 1.9 s | **x27** |
+| Within the hard disk, read first | 127 s | 69 s | x1.8 |
+| Hard disk to SSD, read first | 63.8 s | 64.8 s | x1 |
+| Move from the SSD to the hard disk | 52.3 s | 54.6 s | x1 |
+| Move on the same drive (SSD) | 27 to 201 ms | 2 to 5 ms | **x13 or more** |
+| Recycle Bin (SSD / hard disk) | 110 / 67 ms | 25 / 19 ms | **x4.4 / x3.5** |
+| Permanent deletion (SSD / hard disk) | 98 / 70 ms | 11 / 10 ms | **x8.9 / x7** |
+
+**What these times mean.** They end when the operation is reported as done and the file can be used. The disk is still being written then: until everything is on it, a copy on this SSD takes 9 to 14 s with Wander and 7 to 12 s with the explorer, which waits for most of it. Writing 10 GB takes at least 7.2 s on this SSD and about 50 s on this hard disk with any program.
+
+**The limits.** This SSD reads 10 GB in 2.9 s, so 3 s is the end of the road for a file that is not in memory. A hard disk needs 50 to 60 s to read it. A move to another drive deletes the original, so it waits for the disk.
+
+How it works: the copy is made in memory (up to 24 GB towards an SSD and 12 GB towards a hard disk, always leaving 4 GB or an eighth of the memory free) and Windows is asked to write it at once. What does not fit is written first, straight to the disk. Up to 1.2.0 each piece past a quarter of the free memory was written in no particular order, one wait at a time: 20 s on the SSD.

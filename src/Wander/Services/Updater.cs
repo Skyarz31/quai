@@ -232,17 +232,32 @@ public sealed class Updater
     /// </summary>
     public static void Install(string verifiedFile, string exePath)
     {
-        string old = exePath + ".old";
-        try { if (File.Exists(old)) File.Delete(old); } catch { }
+        string old = FreeOldName(exePath);
         File.Move(exePath, old);
         try { File.Move(verifiedFile, exePath); }
         catch { try { File.Move(old, exePath); } catch { } throw; }
     }
 
-    /// <summary>Removes the previous exe left by an update, once the new one has started successfully.</summary>
+    /// <summary><c>Wander.exe.old</c>, or <c>.old2</c>, <c>.old3</c>… when a Wander started before the last update still runs from that file.</summary>
+    private static string FreeOldName(string exePath)
+    {
+        for (int i = 1; ; i++)
+        {
+            string old = exePath + ".old" + (i == 1 ? "" : i.ToString());
+            try { File.Delete(old); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            if (!File.Exists(old) || i == 99) return old;
+        }
+    }
+
+    /// <summary>Removes the previous exes left by updates, once the new one has started successfully.</summary>
     public static void CleanupOld(string exePath)
     {
-        try { string old = exePath + ".old"; if (File.Exists(old)) File.Delete(old); } catch { }
+        try
+        {
+            foreach (var old in Directory.GetFiles(Path.GetDirectoryName(exePath)!, Path.GetFileName(exePath) + ".old*"))
+                try { File.Delete(old); } catch { }      // still running: next time
+        }
+        catch { }
         try { string part = exePath + ".download"; if (File.Exists(part)) File.Delete(part); } catch { }
     }
 

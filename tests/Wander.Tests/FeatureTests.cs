@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -989,4 +990,94 @@ public class CellTextTests
     [InlineData("🎉")]
     [InlineData("e\u0301")]
     public void Other_scripts_are_left_to_the_text_engine(string text) => Assert.Null(Wander.Views.CellText.Layout(text, 200));
+}
+
+public class BigCopyTests
+{
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateFileW(string n, uint a, uint s, IntPtr x, uint d, uint f, IntPtr t);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
+
+    /// <summary>Everything through the disk, a part of it, nothing: with the source in memory or not, and a size that is a whole number of pieces or not.</summary>
+    [Theory]
+    [InlineData(0, 0, false)]
+    [InlineData(0, 12345, false)]
+    [InlineData(0, 12345, true)]
+    [InlineData(40, 12345, false)]
+    [InlineData(40, 0, true)]
+    [InlineData(4000, 4097, true)]
+    [InlineData(4000, 4097, false)]
+    [InlineData(0, 12345, true, true)]
+    [InlineData(40, 12345, true, true)]
+    [InlineData(4000, 0, true, true)]
+    [InlineData(40, 4097, false, true)]
+    public void Every_way_of_copying_a_big_file_gives_the_same_bytes(int roomMb, int extra, bool cold, bool hardDisk = false)
+    {
+        string dir = Directory.CreateTempSubdirectory("wander-big-").FullName;
+        try
+        {
+            string a = Path.Combine(dir, "a.bin"), b = Path.Combine(dir, "b.bin");
+            var data = new byte[(300 << 20) + extra];
+            new Random(roomMb + extra).NextBytes(data);
+            using (var w = new FileStream(a, FileMode.CreateNew)) { w.Write(data); w.Flush(true); }
+            if (cold) CloseHandle(CreateFileW(a, 0x80000000, 1, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero));     // Windows forgets its copy in memory
+            FastCopy.RoomForTests = (long)roomMb << 20;
+            FastCopy.HardDisksForTests = hardDisk;
+            long told = 0;
+            bool used;
+            try { used = FastCopy.TryCopy(a, b, data.Length, default, () => { }, n => Interlocked.Add(ref told, n)); }
+            finally { FastCopy.RoomForTests = null; FastCopy.HardDisksForTests = false; }
+            if (!used) return;      // a PC without an internal NTFS drive
+            Assert.Equal(data.Length, told);
+            Assert.True(File.ReadAllBytes(b).AsSpan().SequenceEqual(data));
+            CloseHandle(CreateFileW(b, 0x80000000, 7, IntPtr.Zero, 3, 0x20000000, IntPtr.Zero));
+            Assert.True(File.ReadAllBytes(b).AsSpan().SequenceEqual(data));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    /// <summary>While Windows is still writing the copy, it can be renamed, opened by a program that shares nothing, changed and deleted.</summary>
+    [Fact]
+    public void A_copy_can_be_used_and_deleted_at_once()
+    {
+        string dir = Directory.CreateTempSubdirectory("wander-big-").FullName;
+        try
+        {
+            string a = Path.Combine(dir, "a.bin"), b = Path.Combine(dir, "b.bin"), c = Path.Combine(dir, "c.bin");
+            using (var w = new FileStream(a, FileMode.CreateNew)) { var part = new byte[1 << 20]; new Random(1).NextBytes(part); for (int i = 0; i < 900; i++) w.Write(part); }
+            File.WriteAllText(b, "replaced");
+            FileOperations.CopyFile(new OperationJob(OpKind.Copy, new[] { a }, dir), a, b, true);
+            Assert.Equal(900 << 20, new FileInfo(b).Length);
+            File.Move(b, c);
+            using (var alone = new FileStream(c, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) alone.WriteByte(7);
+            using (var add = new FileStream(c, FileMode.Append)) add.WriteByte(7);
+            File.Delete(c);
+            Assert.False(File.Exists(c));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}
+
+public class UpdateWhileOldOnesRunTests
+{
+    /// <summary>A Wander started before the last update still runs from Wander.exe.old: Windows lets nobody delete or replace that file.</summary>
+    [Fact]
+    public void An_update_installs_even_when_the_previous_exe_is_still_running()
+    {
+        string dir = Directory.CreateTempSubdirectory("wander-upd-").FullName;
+        try
+        {
+            string exe = Path.Combine(dir, "Wander.exe");
+            for (int round = 1; round <= 3; round++)
+            {
+                File.WriteAllText(exe, "current"); File.WriteAllText(exe + ".download", "new " + round);
+                if (round == 1) File.WriteAllText(exe + ".old", "running");
+                using var running = new FileStream(exe + ".old", FileMode.Open, FileAccess.Read, FileShare.Read);
+                Updater.Install(exe + ".download", exe);
+                Assert.Equal("new " + round, File.ReadAllText(exe));
+            }
+            Updater.CleanupOld(exe);
+            Assert.Equal(new[] { exe }, Directory.GetFiles(dir));
+        }
+        finally { Directory.Delete(dir, true); }
+    }
 }
