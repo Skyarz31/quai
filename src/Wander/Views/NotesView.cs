@@ -25,7 +25,7 @@ public static class NotesView
             {
                 int level = line.TakeWhile(c => c == '#').Count();
                 var h = new TextBlock { Text = line.Substring(level).Trim(), FontWeight = FontWeights.SemiBold, FontSize = level <= 2 ? 15 : 13.5, Margin = new Thickness(0, panel.Children.Count == 0 ? 0 : 12, 0, 4), TextWrapping = TextWrapping.Wrap };
-                h.SetResourceReference(TextBlock.ForegroundProperty, level <= 2 ? "TTextBrush" : "TAccentBrush");
+                h.SetResourceReference(TextBlock.ForegroundProperty, level <= 2 ? "TTextBrush" : "TLinkBrush");
                 panel.Children.Add(h);
             }
             else if (line.TrimStart().StartsWith("- ") || line.TrimStart().StartsWith("* "))
@@ -60,7 +60,7 @@ public static class NotesView
             else
             {
                 var code = new Run(m.Value.Substring(1, m.Value.Length - 2)) { FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12.5 };
-                code.SetResourceReference(TextElement.ForegroundProperty, "TAccentBrush");
+                code.SetResourceReference(TextElement.ForegroundProperty, "TLinkBrush");
                 tb.Inlines.Add(code);
             }
             pos = m.Index + m.Length;

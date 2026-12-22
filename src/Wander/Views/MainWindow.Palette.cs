@@ -107,10 +107,10 @@ public sealed partial class MainWindow
         C("Show/hide extensions", "View", "", ToggleExtensions, "\uE8A5");
         C("Show/hide sidebar", "View", "Ctrl+B", ToggleSidebar, "\uE700");
 
-        C("Theme: Vice City", "Theme", "", () => SetTheme("vice"), "\uE790");
         C("Theme: System", "Theme", "", () => SetTheme("system"), "\uE790");
         C("Theme: Light", "Theme", "", () => SetTheme("light"), "\uE706");
         C("Theme: Dark", "Theme", "", () => SetTheme("dark"), "\uE708");
+        C("Theme: Vice City", "Theme", "", () => SetTheme("vice"), "\uE790");
         C("Settings", "Wander", "", () => SettingsDialog.Show(this), "\uE713");
         C("Command palette", "Wander", "Ctrl+K", ShowPalette, "\uE721");
         ExtraCommands(C);

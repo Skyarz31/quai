@@ -428,7 +428,7 @@ public sealed partial class FolderView : Grid
         text.SetBinding(TextBlock.TextProperty, new Binding("Name"));
         text.SetValue(TextBlock.FontWeightProperty, FontWeights.SemiBold);
         text.SetValue(TextBlock.FontSizeProperty, 13.0);
-        text.SetResourceReference(TextBlock.ForegroundProperty, "TAccentBrush");
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TLinkBrush");
         var count = new FrameworkElementFactory(typeof(TextBlock));
         count.SetBinding(TextBlock.TextProperty, new Binding("ItemCount") { StringFormat = "  ({0})" });
         count.SetValue(TextBlock.FontSizeProperty, 12.0);

@@ -19,15 +19,17 @@ Each palette has 18 roles. Vice City is a single light palette (the dark Vice ni
 | Line (rule) | `#C3D1F5` | `#C3D1F5` | `#38383B` | `#E0E0E7` |
 | LineStrong (window border, menus) | `#97ACE6` | `#97ACE6` | `#545458` | `#C6C6CE` |
 | Text | `#101B45` | `#101B45` | `#F5F5F7` | `#1D1D1F` |
-| Muted | `#45558F` | `#45558F` | `#9A9AA1` | `#6C6C72` |
-| Faint | `#7A89BA` | `#7A89BA` | `#68686E` | `#9B9BA3` |
+| Muted | `#45558F` | `#45558F` | `#A2A2A9` | `#66666C` |
+| Faint | `#7A89BA` | `#7A89BA` | `#77777E` | `#8E8E96` |
 | Accent | `#395FCE` | `#395FCE` | `#0A84FF` | `#0071E3` |
 | OnAccent | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | Accent2 (gradient end) | `#FF8395` | `#FF8395` | `#0A84FF` | `#0071E3` |
 | Danger | `#C23A2E` | `#C23A2E` | `#FF453A` | `#E5372E` |
-| Warn | `#A86200` | `#A86200` | `#FFD60A` | `#B38600` |
+| Warn | `#A86200` | `#A86200` | `#FFD60A` | `#946F00` |
 | Ok | `#1E8A6E` | `#1E8A6E` | `#30D158` | `#248A3D` |
 | Thumb (segment pill, switch button) | `#FFFFFF` | `#FFFFFF` | `#636366` | `#FFFFFF` |
+
+Readable variants (contrast of at least 4.5, same values as SZ Uninstaller), in the order Vice City / dark / light: `TFill` (filled buttons) `#395FCE` / `#0868D2` / `#0071E3`; `TLink` (colored text) `#395FCE` / `#6CB4FF` / `#0060C2`; `TDanger` (red text) `#C23A2E` / `#FF6961` / `#D32F26`; `TDangerFill` (red buttons) `#C23A2E` / `#D32F26` / `#D32F26`.
 
 ### Derived tints (computed from the palette)
 
@@ -181,7 +183,7 @@ All **(derived)**. No color, radius or shadow is added outside the values above.
 
 ## Wander themes
 
-Four choices, in Settings → Appearance:
+Four choices, in Settings → Appearance, shown as miniature windows drawn with the real colors of each theme (`SettingsDialog.Preview`):
 
 | Theme | Palette | Description |
 |---|---|---|

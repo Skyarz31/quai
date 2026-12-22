@@ -94,7 +94,7 @@ public partial class App : Application
             int t = Array.IndexOf(e.Args, "--theme"); if (t >= 0 && t + 1 < e.Args.Length && Secondary) AppSettings.Current.Theme = e.Args[t + 1];
             int v = Array.IndexOf(e.Args, "--view"); if (v >= 0 && v + 1 < e.Args.Length && Secondary) AppSettings.Current.View = e.Args[v + 1];
         }
-        Loc.Init(AppSettings.Current.Language);
+        Loc.Init(Secondary && Environment.GetEnvironmentVariable("WANDER_LANG_TEST") is { Length: > 0 } lang ? lang : AppSettings.Current.Language);
         ColumnModel.LoadFromSettings();
         Mark("settings"); Skin.ApplyFromSettings(); Mark("skin");
         Microsoft.Win32.SystemEvents.UserPreferenceChanged += (_, _) =>

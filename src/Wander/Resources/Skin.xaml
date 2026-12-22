@@ -118,7 +118,7 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TDangerBrush}" />
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TDangerFillBrush}" />
                             <Setter Property="Foreground" Value="White" />
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
@@ -275,8 +275,8 @@
     </Style>
     <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource WanderButton}">
         <Setter Property="Foreground" Value="{DynamicResource TOnAccentBrush}" />
-        <Setter Property="Background" Value="{DynamicResource TAccentBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource TAccentBrush}" />
+        <Setter Property="Background" Value="{DynamicResource TFillBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TFillBrush}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
@@ -293,8 +293,8 @@
         </Setter>
     </Style>
     <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource AccentButton}">
-        <Setter Property="Background" Value="{DynamicResource TDangerBrush}" />
-        <Setter Property="BorderBrush" Value="{DynamicResource TDangerBrush}" />
+        <Setter Property="Background" Value="{DynamicResource TDangerFillBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource TDangerFillBrush}" />
         <Setter Property="Foreground" Value="White" />
     </Style>
 
@@ -695,12 +695,133 @@
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" />
-                            <Setter Property="Foreground" Value="{DynamicResource TAccentBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TLinkBrush}" />
                         </Trigger>
                         <!-- section titles (Favorites, Places, Drives) are not buttons: no hover, no selection -->
                         <DataTrigger Binding="{Binding Kind}" Value="Header">
                             <Setter TargetName="Bd" Property="Background" Value="Transparent" />
                         </DataTrigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===== Settings window: no title band, the page fills it ===== -->
+    <Style x:Key="WanderPanel" TargetType="Window" BasedOn="{StaticResource WanderDialog}">
+        <Setter Property="shell:WindowChrome.WindowChrome">
+            <Setter.Value>
+                <shell:WindowChrome CaptionHeight="56" ResizeBorderThickness="0" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False" />
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Window">
+                    <Border Background="{TemplateBinding Background}" BorderBrush="{DynamicResource TLineStrongBrush}" BorderThickness="1">
+                        <Grid>
+                            <AdornerDecorator><ContentPresenter /></AdornerDecorator>
+                            <Button Style="{StaticResource CloseCaptionButton}" Content="&#xE8BB;" HorizontalAlignment="Right" VerticalAlignment="Top"
+                                    Command="{x:Static SystemCommands.CloseWindowCommand}" CommandTarget="{Binding RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Grid>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="PageItem" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
+        <Setter Property="FontSize" Value="14" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Margin" Value="8,1" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" Height="36" CornerRadius="10" Background="Transparent" BorderThickness="1" BorderBrush="Transparent">
+                        <ContentPresenter VerticalAlignment="Center" Margin="11,0" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TLinkBrush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TLinkBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="TextSegment" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TMutedBrush}" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Medium" />
+        <Setter Property="Height" Value="28" />
+        <Setter Property="Padding" Value="13,0" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" Background="Transparent" CornerRadius="8" BorderThickness="1" BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{DynamicResource TTextBrush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TThumbBrush}" />
+                            <Setter Property="Foreground" Value="{DynamicResource TThumbFgBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <!-- Switch 36 x 20. The knob is moved by SettingsDialog.Switch, so that it slides. -->
+    <Style x:Key="Switch" TargetType="ToggleButton">
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Ring" CornerRadius="12" BorderThickness="1" BorderBrush="Transparent" Padding="1">
+                        <Border x:Name="Track" Width="36" Height="20" CornerRadius="10" Background="Transparent" BorderThickness="1.5" BorderBrush="{DynamicResource TMutedBrush}">
+                            <Ellipse x:Name="Knob" Width="12" Height="12" HorizontalAlignment="Left" Margin="2.5,0" Fill="{DynamicResource TMutedBrush}" />
+                        </Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Track" Property="Background" Value="{DynamicResource TAccentBrush}" />
+                            <Setter TargetName="Track" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" />
+                            <Setter TargetName="Knob" Property="Fill" Value="White" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Ring" Property="BorderBrush" Value="{DynamicResource TLinkBrush}" /></Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.45" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="ThemeTile" TargetType="RadioButton">
+        <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Border x:Name="Bd" Background="{DynamicResource TRaisedBrush}" BorderBrush="{DynamicResource TLineBrush}" BorderThickness="1" CornerRadius="14">
+                        <Border x:Name="In" CornerRadius="13" Padding="10,10,10,9"><ContentPresenter /></Border>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="In" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" />
+                            <Setter TargetName="In" Property="Background" Value="{DynamicResource TSectionBrush}" />
+                            <Setter Property="FontWeight" Value="SemiBold" />
+                        </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>

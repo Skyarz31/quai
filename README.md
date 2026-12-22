@@ -29,7 +29,7 @@ Measured on one PC, version 1.0.0, with files already in memory. For files that 
 
 ## Features
 
-- **Four themes**: Vice City (Terminus identity: the blue #395FCE and pink #FF8395 of the GTA VI logo on a deep navy, flat, not neon), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.
+- **Four themes**: Vice City (Terminus identity: the blue #395FCE and pink #FF8395 of the GTA VI logo, light and flat), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.
 - **Run (the Win+R equivalent)**: `Ctrl+Shift+R`, or type anything into the address bar or the palette: folder, program, `shell:startup`, `ms-settings:`, URL, `%APPDATA%` variables. History; `Ctrl+Shift+Enter` runs as administrator (Windows UAC prompt, never automatic).
 - **Command palette** `Ctrl+K`: every action; search ignores accents.
 - **Quick Look**: `Space` on a file shows it large (images, text, PDF first page, audio, video); arrows browse the folder.

@@ -21,12 +21,12 @@ public static class Skin
 
     public static readonly Palette Snow = new("snow", false,
         C("F6F6F9"), C("ECECF1"), C("FFFFFF"), C("E5E5EB"), C("E0E0E7"), C("C6C6CE"),
-        C("1D1D1F"), C("6C6C72"), C("9B9BA3"), C("0071E3"), C("FFFFFF"),
-        C("E5372E"), C("B38600"), C("248A3D"), C("FFFFFF"), C("0071E3"));
+        C("1D1D1F"), C("66666C"), C("8E8E96"), C("0071E3"), C("FFFFFF"),
+        C("E5372E"), C("946F00"), C("248A3D"), C("FFFFFF"), C("0071E3"));
 
     public static readonly Palette Midnight = new("midnight", true,
         C("1C1C1E"), C("252527"), C("2C2C2E"), C("3A3A3C"), C("38383B"), C("545458"),
-        C("F5F5F7"), C("9A9AA1"), C("68686E"), C("0A84FF"), C("FFFFFF"),
+        C("F5F5F7"), C("A2A2A9"), C("77777E"), C("0A84FF"), C("FFFFFF"),
         C("FF453A"), C("FFD60A"), C("30D158"), C("636366"), C("0A84FF"));
 
     // Vice City = the two colors of the GTA VI logo: blue #395FCE and pink #FF8395. Light and flat (no neon, no glow, no purple, no dark navy):
@@ -122,7 +122,12 @@ public static class Skin
         Set("TLine", p.Line); Set("TLineStrong", p.LineStrong);
         Set("TText", p.Text); Set("TMuted", p.Muted); Set("TFaint", p.Faint);
         Set("TAccent", p.Accent); Set("TOnAccent", p.OnAccent);
-        Set("TDanger", p.Danger); Set("TWarn", p.Warn); Set("TOk", p.Ok);
+        bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
+        // White text on a filled button, or colored text on a card, needs a contrast of 4.5: the vivid tones are not enough, hence these
+        // darker (fills) and lighter (texts) variants. Same values as SZ Uninstaller.
+        Set("TFill", dark ? C("0868D2") : p.Accent); Set("TDangerFill", vice ? p.Danger : C("D32F26"));
+        Set("TLink", dark ? C("6CB4FF") : vice ? p.Accent : C("0060C2"));
+        Set("TDanger", dark ? C("FF6961") : vice ? p.Danger : C("D32F26")); Set("TWarn", p.Warn); Set("TOk", p.Ok);
         Set("TThumb", p.Thumb); Set("TAccent2", p.Accent2);
         var grad = new LinearGradientBrush(p.Accent, p.Accent2, 0);
         grad.Freeze();
@@ -135,7 +140,6 @@ public static class Skin
         Set("TSelection", p.Select != null ? A(p.Accent2, 110) : A(p.Accent, 120));
         res["TFont"] = Font;
         res["TIcons"] = Icons;
-        bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
         Set("TBandFg", p.Muted);
         Set("TBandHoverBg", A(p.Accent, dark ? (byte)46 : (byte)26));
         Set("TBandHoverFg", p.Accent);
@@ -168,7 +172,7 @@ public static class Skin
         void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
         Set("TText", white); Set("TMuted", A(white, 225)); Set("TFaint", A(white, 170));
         Set("TSelect", p.Accent2); Set("TOverlay", A(white, 40)); Set("TLine", A(white, 60)); Set("TLineStrong", A(white, 90));
-        Set("TAccent", p.Text); Set("TOnAccent", p.Accent);
+        Set("TAccent", p.Text); Set("TOnAccent", p.Accent); Set("TLink", p.Text);
         var g = new LinearGradientBrush(white, p.Accent2, 45); g.Freeze(); d["TAccentGradBrush"] = g;
         return d;
     }

@@ -116,7 +116,7 @@ public sealed class FileHeader : Border
             var (sortCol, sortDesc) = _sort();
             bool sorted = sortCol == c.Id;
             _titles[i].Text = c.Title + (sorted ? (sortDesc ? "  ▼" : "  ▲") : "");
-            _titles[i].SetResourceReference(TextBlock.ForegroundProperty, sorted ? "TAccentBrush" : "TMutedBrush");
+            _titles[i].SetResourceReference(TextBlock.ForegroundProperty, sorted ? "TLinkBrush" : "TMutedBrush");
         }
     }
 }
