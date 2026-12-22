@@ -56,6 +56,8 @@ public sealed class OperationJob
     internal CopyPool? Pool;
     /// <summary>Items the Recycle Bin could not take (offer permanent deletion).</summary>
     public List<string> RecycleFailures { get; } = new();
+    /// <summary>The last files were already in memory: files from a hard disk may be copied side by side without making its heads travel.</summary>
+    internal volatile bool InMemory;
     /// <summary>Change history (for Undo): (from, to) — empty "to" = item created by copy, to be removed.</summary>
     public List<(string From, string To)> Moved { get; } = new();
     public List<string> CopiedTo { get; } = new();
@@ -193,7 +195,9 @@ public static class FileOperations
         // Count the work in the background and start at once: big trees no longer wait for a full scan.
         job.Current = Tr("Analyzing…");
         bool needBytes = !move || job.Sources.Any(s => !PathUtil.SameVolume(s, job.DestDir));
-        var scan = Task.Run(() =>
+        // A move on the same drive is a rename per item: nothing to measure first, and no copies to share out.
+        job.TotalItems = job.Sources.Count;
+        var scan = !needBytes ? Task.CompletedTask : Task.Run(() =>
         {
             long bytes = 0; int items = 0, sinceReport = 0;
             foreach (var s in job.Sources)
@@ -209,7 +213,7 @@ public static class FileOperations
         }, job.Token);
         try { scan.Wait(250); } catch (AggregateException) { }     // small jobs: exact totals from the first frame
 
-        using var pool = new CopyPool(job);
+        using var pool = needBytes ? new CopyPool(job) : null;
         job.Pool = pool;
         try
         {
@@ -221,7 +225,7 @@ public static class FileOperations
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { job.AddProblem(src, ex); }
             }
-            pool.Drain();
+            pool?.Drain();
             if (move) foreach (var dir in job.SourceDirs.OrderByDescending(d => d.Length)) { try { Directory.Delete(PathUtil.ToLong(dir)); } catch { /* not empty (errors or skipped files): left in place */ } }
         }
         finally { job.Pool = null; }
@@ -364,11 +368,16 @@ public static class FileOperations
         }
 
         long length = known is FileInfo kf ? kf.Length : SafeLength(src);
-        if (job.Pool != null && (length <= CopyPool.SmallFile || length <= CopyPool.MediumFile && FastCopy.IsSolidState(src) && FastCopy.IsSolidState(dest)))
+        if (job.Pool != null && (length <= CopyPool.SmallFile || length <= CopyPool.MediumFile && (job.InMemory || FastCopy.IsSolidState(src) && FastCopy.IsSolidState(dest))))
         {
             // Small files are copied by several workers at once: the cost of a small file is latency, not bandwidth.
             string fsrc = src, fdest = dest, fname = name; bool fover = overwrite;
-            job.Pool.Submit(() => CopyOne(job, fsrc, fdest, fover, move, fname, length));
+            job.Pool.Submit(() =>
+            {
+                long started = System.Diagnostics.Stopwatch.GetTimestamp();
+                CopyOne(job, fsrc, fdest, fover, move, fname, length);
+                if (length > CopyPool.SmallFile && length / Math.Max(0.001, System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds) < 400e6) job.InMemory = false;   // the disk is at work: back to one at a time
+            });
         }
         else CopyOne(job, src, dest, overwrite, move, name, length);
     }
@@ -480,7 +489,7 @@ public static class FileOperations
         long fast = 0;
         try
         {
-            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); })) goto copied;
+            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory)) { job.InMemory = inMemory; goto copied; }
         }
         catch { Interlocked.Add(ref job.DoneBytes, -fast); throw; }
         bool ok = NativeMethods.CopyFileExW(PathUtil.ToLong(src), PathUtil.ToLong(target), cb, IntPtr.Zero, ref cancel, flags);
@@ -524,12 +533,13 @@ public static class FileOperations
     private static void Recycle(OperationJob job)
     {
         job.TotalItems = job.Sources.Count;
+        var rest = FastRecycle.Move(job.Sources, job.Token, () => WaitIfPaused(job), p => { job.Current = System.IO.Path.GetFileName(p); Interlocked.Increment(ref job.DoneItems); });
         const int chunk = 100;
-        for (int i = 0; i < job.Sources.Count; i += chunk)
+        for (int i = 0; i < rest.Count; i += chunk)
         {
             job.Token.ThrowIfCancellationRequested();
             WaitIfPaused(job);
-            var part = job.Sources.Skip(i).Take(chunk).ToList();
+            var part = rest.Skip(i).Take(chunk).ToList();
             job.Current = System.IO.Path.GetFileName(part[0]);
             var op = new NativeMethods.SHFILEOPSTRUCT
             {
@@ -568,6 +578,7 @@ public static class FileOperations
     public static List<string> RecycleNow(IReadOnlyList<string> paths)
     {
         var failed = new List<string>();
+        paths = FastRecycle.Move(paths);
         if (paths.Count == 0) return failed;
         var op = new NativeMethods.SHFILEOPSTRUCT
         {
@@ -589,7 +600,8 @@ public static class FileOperations
         string lp = PathUtil.ToLong(path);
         FileAttributes attrs;
         try { attrs = File.GetAttributes(lp); } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return; }
-        if ((attrs & FileAttributes.Directory) == 0) { RemoveFile(lp); found?.Invoke(1); deleted?.Invoke(); return; }
+        var space = new System.Collections.Concurrent.ConcurrentBag<Microsoft.Win32.SafeHandles.SafeFileHandle>();
+        if ((attrs & FileAttributes.Directory) == 0) { RemoveFile(lp, space); FreeSpace(space); found?.Invoke(1); deleted?.Invoke(); return; }
         int failures = 0;   // with a "failed" callback the deletion goes on past an item that cannot be removed, and reports each one
 
         var dirs = new List<string>();
@@ -614,41 +626,67 @@ public static class FileOperations
         }
         found?.Invoke(files.Count + dirs.Count + 1);
 
-        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, f =>
+        try
         {
-            try { RemoveFile(f); }
-            catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { Interlocked.Increment(ref failures); failed(f, ex); }
-            deleted?.Invoke();
-        });
-        // Folders: deepest first, the siblings of one level in parallel.
-        foreach (var level in dirs.GroupBy(d => d.Count(c => c == System.IO.Path.DirectorySeparatorChar)).OrderByDescending(g => g.Key))
-        {
-            ct.ThrowIfCancellationRequested();
-            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, d =>
+            Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, f =>
             {
-                try { RemoveDir(d); }
-                catch (Exception ex) when (failed != null && ex is not OperationCanceledException)
-                {
-                    // A folder that stays only because something inside it failed is not a problem of its own.
-                    if (Volatile.Read(ref failures) == 0) failed(d, ex);
-                    Interlocked.Increment(ref failures);
-                }
+                try { RemoveFile(f, space); }
+                catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { Interlocked.Increment(ref failures); failed(f, ex); }
                 deleted?.Invoke();
             });
+            // Folders: deepest first, the siblings of one level in parallel.
+            foreach (var level in dirs.GroupBy(d => d.Count(c => c == System.IO.Path.DirectorySeparatorChar)).OrderByDescending(g => g.Key))
+            {
+                ct.ThrowIfCancellationRequested();
+                Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, d =>
+                {
+                    try { RemoveDir(d); }
+                    catch (Exception ex) when (failed != null && ex is not OperationCanceledException)
+                    {
+                        // A folder that stays only because something inside it failed is not a problem of its own.
+                        if (Volatile.Read(ref failures) == 0) failed(d, ex);
+                        Interlocked.Increment(ref failures);
+                    }
+                    deleted?.Invoke();
+                });
+            }
+            try { RemoveDir(lp); }
+            catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { if (Volatile.Read(ref failures) == 0) failed(path, ex); }
         }
-        try { RemoveDir(lp); }
-        catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { if (Volatile.Read(ref failures) == 0) failed(path, ex); }
+        finally { FreeSpace(space); }
         deleted?.Invoke();
     }
 
-    private static void RemoveFile(string longPath)
+    private const long BigFile = 16L << 20;
+
+    /// <summary>
+    /// The name goes at once. For a big file on NTFS, giving its space back is what takes time: a second handle keeps that for a background
+    /// thread, once every name is gone. Nothing can be left behind: Windows closes the handle, and frees the space, even if Wander is stopped.
+    /// </summary>
+    private static void RemoveFile(string longPath, System.Collections.Concurrent.ConcurrentBag<Microsoft.Win32.SafeHandles.SafeFileHandle> space)
     {
-        try { File.Delete(longPath); }
-        catch (UnauthorizedAccessException)
+        Microsoft.Win32.SafeHandles.SafeFileHandle? last = null;
+        try
         {
-            File.SetAttributes(longPath, FileAttributes.Normal);       // read-only: clear the flag and try once more
-            File.Delete(longPath);
+            if (new FileInfo(longPath) is { Exists: true, Length: >= BigFile } f && (f.Attributes & FileAttributes.ReparsePoint) == 0 && FastCopy.IsInternalNtfs(longPath))
+                last = File.OpenHandle(longPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         }
+        catch { /* the plain way */ }
+        try
+        {
+            try { File.Delete(longPath); }
+            catch (UnauthorizedAccessException)
+            {
+                File.SetAttributes(longPath, FileAttributes.Normal);       // read-only: clear the flag and try once more
+                File.Delete(longPath);
+            }
+        }
+        finally { if (last != null) space.Add(last); }
+    }
+
+    private static void FreeSpace(System.Collections.Concurrent.ConcurrentBag<Microsoft.Win32.SafeHandles.SafeFileHandle> space)
+    {
+        if (!space.IsEmpty) ThreadPool.QueueUserWorkItem(_ => { foreach (var h in space) h.Dispose(); });
     }
 
     private static void RemoveDir(string longPath)

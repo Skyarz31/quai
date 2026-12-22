@@ -74,25 +74,18 @@ public sealed class SearchIndex
     {
         return Task.Run(() =>
         {
-            var work = new System.Collections.Concurrent.ConcurrentQueue<(string Path, int Id)>();
+            using var work = new System.Collections.Concurrent.BlockingCollection<(string Path, int Id)>();
             long pending = 0; int foldersDone = 0;
             int rootId = AddDir(Clean(Root));
             Interlocked.Increment(ref pending);
-            work.Enqueue((Root, rootId));
+            work.Add((Root, rootId));
 
             void Worker()
             {
                 var batch = new List<Entry>(512);
                 var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, BufferSize = 64 * 1024 };
-                while (true)
+                foreach (var item in work.GetConsumingEnumerable(ct))
                 {
-                    ct.ThrowIfCancellationRequested();
-                    if (!work.TryDequeue(out var item))
-                    {
-                        if (Interlocked.Read(ref pending) == 0) return;
-                        Thread.Sleep(1);
-                        continue;
-                    }
                     try
                     {
                         foreach (var e in new FileSystemEnumerable<(string Name, bool Dir, bool Link, long Len, long Ticks)>(PathUtil.ToLong(item.Path),
@@ -103,7 +96,7 @@ public sealed class SearchIndex
                             {
                                 string full = Path.Combine(item.Path, e.Name);
                                 Interlocked.Increment(ref pending);
-                                work.Enqueue((full, AddDir(Clean(full))));
+                                work.Add((full, AddDir(Clean(full))));
                             }
                         }
                     }
@@ -112,7 +105,7 @@ public sealed class SearchIndex
                     finally
                     {
                         AddRange(batch);
-                        Interlocked.Decrement(ref pending);
+                        if (Interlocked.Decrement(ref pending) == 0) work.CompleteAdding();   // nothing left to read: every worker stops
                         progress?.Invoke(Interlocked.Increment(ref foldersDone));
                     }
                 }

@@ -8,7 +8,8 @@
 - **Droits administrateur demandés une seule fois** (facultatif) : un petit compagnon modifie les fichiers protégés et remplace les fenêtres de fichiers des programmes administrateur. Un message jaune s'affiche à chaque fois. Wander explique tout avant que Windows ne demande.
 
 ### Plus rapide
-- Les fichiers moyens et gros se copient plus vite entre SSD. La version 0.3 était plus lente que l'explorateur Windows sur un seul gros fichier.
+- Copier, déplacer, supprimer, mettre à la Corbeille et rechercher vont au moins deux fois plus vite que dans l'explorateur Windows dans nos tests, et souvent 10 fois ([mesures](https://github.com/Skyarz31/quai/blob/main/docs/PERF.md), en anglais). Le disque reste la limite pour les fichiers qui ne sont pas en mémoire.
+- Les résultats de recherche suivent chaque lettre tapée.
 
 ### Corrigé
 - La version autonome (`-autonome.exe`) de 0.3.35 et 0.3.36 ne démarrait pas quand elle était seule dans son dossier.

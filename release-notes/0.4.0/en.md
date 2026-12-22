@@ -8,7 +8,8 @@
 - **Administrator rights asked only once** (optional): a small companion changes protected files and replaces the file windows of administrator programs. A yellow message appears each time. Wander explains it all before Windows asks.
 
 ### Faster
-- Medium and big files copy faster between SSDs. Version 0.3 was slower than the Windows explorer on a single big file.
+- Copying, moving, deleting, the Recycle Bin and searching are all at least twice as fast as in the Windows explorer in our tests, and often 10 times ([measurements](https://github.com/Skyarz31/quai/blob/main/docs/PERF.md)). The disk remains the limit for files that are not in memory.
+- Search results follow each letter you type.
 
 ### Fixed
 - The standalone version (`-autonome.exe`) of 0.3.35 and 0.3.36 did not start when it was alone in its folder.

@@ -65,7 +65,8 @@ public sealed class SearchOverlay : Grid
         Children.Add(card);
 
         _scope.Click += (_, _) => { _wholeDrive = !_wholeDrive; StartIndex(); };
-        _box.TextChanged += (_, _) => { _debounce.Stop(); _debounce.Start(); };
+        // Once the list of names is ready an answer takes a few milliseconds: no reason to wait for the typing to stop. Looking inside files still does.
+        _box.TextChanged += (_, _) => { _debounce.Stop(); if (_index is { Complete: true } && SearchQuery.Parse(_box.Text.Trim()).Content == null) Run(); else _debounce.Start(); };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Run(); };
         _box.PreviewKeyDown += OnKey;
         _list.PreviewMouseDoubleClick += (_, e) => { if (ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) is ListBoxItem) Accept(false); };
@@ -118,6 +119,7 @@ public sealed class SearchOverlay : Grid
         if (_index != null && string.Equals(_index.Root, root, StringComparison.OrdinalIgnoreCase) && (_index.Complete || _buildCts is { IsCancellationRequested: false }))
         {
             Run();
+            if (_index.Complete && DateTime.UtcNow - _index.Built > TimeSpan.FromSeconds(3)) Refresh(root);
             return;
         }
         _buildCts?.Cancel();
@@ -134,6 +136,18 @@ public sealed class SearchOverlay : Grid
         };
         poll.Start();
         _ = idx.BuildAsync(cts.Token).ContinueWith(t => { /* canceled or failed: the polling stops by itself */ }, TaskScheduler.Default);
+    }
+
+    /// <summary>The list from last time answers at once; a new one is read behind it, so files created or deleted since are right a moment later.</summary>
+    private async void Refresh(string root)
+    {
+        _buildCts?.Cancel();
+        var cts = _buildCts = new CancellationTokenSource();
+        var fresh = new SearchIndex(root);
+        try { await fresh.BuildAsync(cts.Token); } catch { return; }
+        if (cts.IsCancellationRequested || _index == null) return;
+        _index = fresh;
+        if (Visibility == Visibility.Visible && SearchQuery.Parse(_box.Text.Trim()).Content == null) Run(live: true);
     }
 
     private async void Run(bool live = false)

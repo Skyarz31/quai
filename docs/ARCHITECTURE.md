@@ -56,7 +56,7 @@ The simplest and fastest choice was kept; it is noted here.
 | Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Wander`, runs `Wander.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
 | Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Wander menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Wander already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |
 | Publishing | Single-file executable (`PublishSingleFile`, ReadyToRun, uncompressed), framework-dependent by default, self-contained as an alternative | Framework-dependent starts about 600 ms faster; self-contained needs no prerequisite. Compression divides the size by 2.5 but doubles the RAM. |
-| Deletion | Recycle Bin by default (`SHFileOperation`), permanent only through `Shift+Del` with confirmation, or if the Recycle Bin fails (confirmation asked again) | Never a silent loss of data. |
+| Deletion | Recycle Bin by default, written directly in the format of Windows (`Services/FastRecycle.cs`: a `$I` record and a rename), or through `SHFileOperation` for anything unusual (cloud folders, links, other drives, a full bin, policies), permanent only through `Shift+Del` with confirmation, or if the Recycle Bin fails (confirmation asked again) | Never a silent loss of data. |
 
 ## v0.2
 

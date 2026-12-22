@@ -52,7 +52,7 @@ Measured with the `Throughput` and `RealTreeIndex` tests on this PC (SSD, Defend
 | Index `C:\Windows` (277,755 entries) | 4.0 s | **1.0 s** (shared work queue, batched inserts, 4–16 workers) |
 | Search "dll" in that index | 45 ms | 44 ms |
 
-Large files still use `CopyFileEx` (kernel copy); from 512 MB it is unbuffered so the system cache is not flooded.
+Large files used `CopyFileEx` (kernel copy) until 0.3; since 0.4 see `Services/FastCopy.cs`.
 
 ## Right-click menu (v0.3.32)
 
@@ -69,22 +69,44 @@ The build also starts when the right button goes down, so most of what remains i
 
 ## Against the Windows explorer (v0.4.0)
 
-Same files, same PC, alternating runs, median of 3 to 5 runs. The explorer's own copy engine (`IFileOperation`) and its own search view were used. Speed: +100 % means twice as fast.
+Same files, same PC (8 cores, NVMe SSD, hard disk), alternating runs, median of 3 to 5 runs. The explorer's own engine (`IFileOperation`) and its own search view were used. The files were already in memory for both. Times run until the operation is reported as done; Windows may still be writing to the disk afterwards.
 
 | Copy | SSD: Wander / explorer | SSD | Hard disk |
 |---|---|---|---|
-| 2,000 tiny files (20 MB) | 0.67 s / 5.87 s | **+780 %** | **+1,360 %** |
-| 1,000 documents (267 MB) | 0.24 s / 2.96 s | **+1,150 %** | **+1,440 %** |
-| 150 photos (741 MB) | 0.06 s / 0.63 s | **+880 %** | **+130 %** |
-| 20 videos of 30 to 60 MB (812 MB) | 0.07 s / 0.23 s | **+250 %** | about equal |
-| 1 file of 1 GB | 0.22 s / 0.23 s | about equal | about equal |
-| 1 file of 3 GB | 1.48 s / 1.27 s | about equal (varies from run to run) | not measured reliably |
+| 2,000 tiny files (20 MB) | 0.49 s / 6.76 s | **x13.7** | **x11.7** |
+| 1,000 documents (267 MB) | 0.26 s / 3.37 s | **x13.1** | **x10.5** |
+| 150 photos (741 MB) | 0.08 s / 0.72 s | **x9.5** | **x3.4** |
+| 20 videos of 30 to 60 MB (812 MB) | 0.07 s / 0.23 s | **x3.5** | **x2.2** |
+| 1 file of 1 GB | 0.11 s / 0.23 s | **x2.1** | **x2.1** |
+| 1 file of 3 GB | 0.36 s / 1.40 s | **x3.9** | not measured |
 
-These are the times until the copy is reported as done; Windows may still be writing to the disk afterwards. For a single big file, the disk sets the speed.
+| Move on the same drive | SSD | Hard disk |
+|---|---|---|
+| 300 files | **x21** (0.14 s / 3.0 s) | **x5.2** |
+| a folder of 1,000 files | **x18** | **x51** |
 
-| Search (whole folder) | Wander | Explorer | Speed |
+| Recycle Bin | SSD | Hard disk |
+|---|---|---|
+| 300 files | **x8.8** (0.25 s / 2.2 s) | **x5.7** |
+| a folder of 1,000 files | **x10.4** | **x7.6** |
+| 1 file of 500 MB | **x3.8** | not measured |
+
+| Permanent deletion | SSD | Hard disk |
+|---|---|---|
+| 2,000 tiny files | **x8.5** | **x2.4** |
+| 1,000 documents | **x9.9** | **x7.8** |
+| 150 photos | **x5.3** | **x5.1** |
+| 20 videos | **x53** | **x62** |
+| 1 file of 1 GB | **x21** | **x22** |
+
+The names of big files go at once; their space is given back a moment later.
+
+| Search | Explorer | Wander, list to read first | Wander, list ready |
 |---|---|---|---|
-| "readme" in `C:\Program Files` (108,000 items) | 0.14 s | 6.9 s | **+4,700 %** |
-| "config" in `C:\Program Files` | 0.13 s | 7.3 s | **+5,400 %** |
-| ".dll" in `C:\Program Files (x86)` (44,000 items) | 0.14 s | 4.3 s | **+3,100 %** |
-| "readme" in an indexed user folder (87,000 items) | 0.17 s, 277 found | 0.27 s, 27 found | **+60 %**, and more results |
+| "readme" in `C:\Program Files` (108,000 items) | 6.9 s | 0.14 s (**x48**) | about 0.02 s |
+| ".dll" in `C:\Program Files (x86)` (44,000 items) | 4.3 s | 0.11 s (**x41**) | not measured |
+| "readme" in a folder indexed by Windows (88,000 items) | 0.29 s, 28 found | 0.19 s, 278 found (**x1.6**) | about 0.02 s (**x14**) |
+
+Wander starts reading the list when the search box opens, so it is usually ready by the time you have typed a word.
+
+**The limit.** When a file is not in memory, or once the memory set aside for writing is full, the disk sets the speed for every program.

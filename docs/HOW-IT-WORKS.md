@@ -25,6 +25,7 @@ For the last two, Wander must be running. It can start with Windows without a wi
 ## Why it is fast
 
 - **Copying**: many small files are copied at the same time, and a big file is copied in several pieces at once.
+- **Recycle Bin**: files are renamed into the Windows bin, which can still list and restore them.
 - **Searching**: file names are read by several workers and kept in memory while you type.
 
 See the [measurements](PERF.md).

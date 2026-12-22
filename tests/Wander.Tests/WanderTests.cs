@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
 using Microsoft.Win32;
+using Wander.Core;
 using Wander.Services;
 using Xunit;
 
@@ -22,7 +23,7 @@ public sealed class WanderTests : IDisposable
     private string Big(int extra)
     {
         string f = Path.Combine(_dir, "big.bin");
-        var b = new byte[(int)FastCopy.MinLength + extra];
+        var b = new byte[(int)CopyPool.MediumFile + 1 + extra];
         new Random(5).NextBytes(b);
         File.WriteAllBytes(f, b);
         return f;
@@ -185,5 +186,50 @@ public sealed class WanderTests : IDisposable
             Assert.False(no!.Ok);
         }
         finally { stop.Cancel(); AdminCompanion.TestSuffix = ""; }
+    }
+
+    [Fact]
+    public void ABigCopyIsIdenticalAndKeepsItsDateOnceOnTheDisk()
+    {
+        string dir = Directory.CreateTempSubdirectory("wander-map").FullName;
+        try
+        {
+            string a = Path.Combine(dir, "a.bin"), b = Path.Combine(dir, "b.bin");
+            var data = new byte[(70 << 20) + 12345]; new Random(5).NextBytes(data); File.WriteAllBytes(a, data);
+            var date = new DateTime(2020, 2, 3, 4, 5, 6, DateTimeKind.Utc); File.SetLastWriteTimeUtc(a, date);
+            Assert.True(FastCopy.IsInternalNtfs(a) || !FastCopy.IsSolidState(a));
+            long told = 0;
+            if (!FastCopy.TryCopy(a, b, data.Length, default, () => { }, n => Interlocked.Add(ref told, n))) return;   // a PC without such a drive
+            Assert.Equal(data.Length, told);
+            using (var h = File.OpenHandle(b, FileMode.Open, FileAccess.ReadWrite)) RandomAccess.FlushToDisk(h);
+            Assert.Equal(date, File.GetLastWriteTimeUtc(b));
+            Assert.True(File.ReadAllBytes(b).AsSpan().SequenceEqual(data));
+            FileOperations.DeleteTree(b);
+            Assert.False(File.Exists(b));
+            File.WriteAllText(b, "the name is free at once");
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void ABinRecordIsReadBackAndARefusedRenameLeavesNothing()
+    {
+        string dir = Directory.CreateTempSubdirectory("wander-bin").FullName;
+        try
+        {
+            string bin = Directory.CreateDirectory(Path.Combine(dir, "bin")).FullName, file = Path.Combine(dir, "été 1.txt");
+            File.WriteAllText(file, "hello");
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.False(FastRecycle.Store(file, 5, bin));
+            Assert.Empty(Directory.GetFileSystemEntries(bin)); Assert.True(File.Exists(file));
+
+            Assert.True(FastRecycle.Store(file, 5, bin));
+            Assert.False(File.Exists(file));
+            string info = Assert.Single(Directory.GetFiles(bin, "$I*.txt")), data = info.Replace("$I", "$R");
+            Assert.Equal("hello", File.ReadAllText(data));
+            var r = RecycleBinStore.ReadRecord(info)!.Value;
+            Assert.Equal((file, 5L), (r.Path, r.Size));
+            Assert.InRange((DateTime.Now - r.Deleted).TotalSeconds, -5, 60);
+        }
+        finally { Directory.Delete(dir, true); }
     }
 }
