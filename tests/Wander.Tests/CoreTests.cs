@@ -887,3 +887,99 @@ public class RunningProgramsTests
         Assert.NotNull(Wander.Core.RunningPrograms.WhyNotClosable(4, @"C:\anything.exe"));
     }
 }
+
+public class SearchReferenceTests
+{
+    [Fact]
+    public void Search_finds_and_ranks_like_a_plain_scan()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "wander-search-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var rnd = new Random(5);
+            string[] parts = { "Report", "report", "été", "ETE", "a", "note_2", "(x)", "[y]", "data-final", "photo", new string('z', 90), "résumé", "#1", "img10", "img2", "in", "re" };
+            string[] exts = { "", ".txt", ".TXT", ".jpg", ".png", ".log", ".tar.gz" };
+            Directory.CreateDirectory(Path.Combine(root, "empty folder"));
+            var dirs = new List<string> { root };
+            for (int i = 0; i < 40; i++)
+            {
+                var d = Path.Combine(dirs[rnd.Next(dirs.Count)], parts[rnd.Next(parts.Length - 3)] + " " + i);
+                if (d.Length > 200) continue;
+                Directory.CreateDirectory(d); dirs.Add(d);
+            }
+            // More than one block of the index (8192 names), so that blocks are merged.
+            for (int i = 0; i < 9000; i++)
+            {
+                var name = parts[rnd.Next(parts.Length)] + (rnd.Next(2) == 0 ? " " : "_") + parts[rnd.Next(parts.Length)] + (rnd.Next(3) == 0 ? "" : " " + rnd.Next(50)) + exts[rnd.Next(exts.Length)];
+                var f = Path.Combine(dirs[rnd.Next(dirs.Count)], name);
+                if (f.Length < 250) File.WriteAllText(f, i % 7 == 0 ? "content" : "");
+            }
+            File.WriteAllText(Path.Combine(root, "report.txt"), "");
+            var index = new SearchIndex(root);
+            index.BuildAsync(default).Wait();
+
+            var all = new DirectoryInfo(root).GetFileSystemInfos("*", SearchOption.AllDirectories);
+            Assert.Equal(all.Length, index.Count);
+            foreach (var text in new[] { "report", "re", "été", "ete", "REPORT img", "data-final", "(x)", "zzzz", "nothing here", "re*rt", "*.txt", "ph?to 1", "ext:png", "type:folder a", "size:>0 re", "report ext:gz", "\"report a\"" })
+                foreach (int max in new[] { 1, 20, 100_000 })
+                {
+                    var q = SearchQuery.Parse(text);
+                    var expected = all.Where(f =>
+                    {
+                        var n = f.Name.ToLowerInvariant();
+                        return q.Words.All(w => w.IndexOfAny(new[] { '*', '?' }) >= 0 ? SearchIndex.Glob(n, w) : n.Contains(w, StringComparison.Ordinal))
+                            && q.Accepts(n, f is DirectoryInfo, f is FileInfo fi ? fi.Length : 0, f.LastWriteTime);
+                    })
+                    .OrderBy(f => Rank(f.Name.ToLowerInvariant(), q.Words.Count > 0 ? q.Words[0] : ""))
+                    .ThenBy(f => Math.Min(f.Name.Length, 500))
+                    .ThenBy(f => f.FullName.Count(c => c == '\\'))
+                    .ThenBy(f => f.Name.ToLowerInvariant(), StringComparer.Ordinal)
+                    .ThenBy(f => Path.GetDirectoryName(f.FullName), StringComparer.Ordinal)
+                    .Take(max).Select(f => f.FullName).ToList();
+                    var got = index.Search(q, max, default).Select(h => Path.Combine(h.Dir, h.Name)).ToList();
+                    Assert.True(expected.SequenceEqual(got), $"'{text}' max {max}: expected {expected.Count}, got {got.Count}, first {expected.FirstOrDefault()} / {got.FirstOrDefault()}");
+                }
+        }
+        finally { try { Directory.Delete(root, true); } catch { } }
+    }
+
+    private static int Rank(string name, string word)
+    {
+        if (word.Length == 0) return 3;
+        if (name == word || (name.StartsWith(word, StringComparison.Ordinal) && name.LastIndexOf('.') == word.Length)) return 0;
+        if (name.StartsWith(word, StringComparison.Ordinal)) return 1;
+        for (int i = 1; i + word.Length <= name.Length; i++)
+            if (!char.IsLetterOrDigit(name[i - 1]) && string.CompareOrdinal(name, i, word, 0, word.Length) == 0) return 2;
+        return 3;
+    }
+}
+
+public class SortingReferenceTests
+{
+    [Fact]
+    public void Big_and_grouped_sorts_match_a_plain_sort()
+    {
+        var rnd = new Random(9);
+        string[] parts = { "file", "File", "été", "a b", "(x)", "#", "Zed", new string('n', 80), "img" };
+        string[] exts = { "", ".txt", ".JPG", ".jpg", ".log", ".tar.gz" };
+        foreach (int count in new[] { 0, 1, 500, 70_001 })
+        {
+            var items = Enumerable.Range(0, count).Select(i =>
+            {
+                bool dir = rnd.Next(8) == 0;
+                return new FileItem("C:\\x", parts[rnd.Next(parts.Length)] + " " + i + exts[rnd.Next(exts.Length)], dir)
+                { Size = dir ? -1 : rnd.Next(4) == 0 ? 0 : rnd.Next(1, 3_000_000), Modified = DateTime.Now.AddDays(-rnd.Next(500)), Created = DateTime.Now.AddDays(-rnd.Next(500)) };
+            }).ToList();
+            foreach (var column in new[] { "name", "size", "date", "type" })
+                foreach (var group in Grouping.Modes)
+                    foreach (var descending in new[] { false, true })
+                    {
+                        var expected = new List<FileItem>(items);
+                        expected.Sort(Sorting.Comparer(column, descending, group));
+                        var got = new List<FileItem>(items);
+                        Sorting.Sort(got, column, descending, group);
+                        Assert.True(expected.SequenceEqual(got), $"{count} {column} {group} {descending}");
+                    }
+        }
+    }
+}

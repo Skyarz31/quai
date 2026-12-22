@@ -72,6 +72,8 @@ public sealed class Sidebar : Grid
         _dropLine.SetResourceReference(Border.BackgroundProperty, "TAccentBrush");
         Children.Add(_dropLine);
         Build();
+        IconCache.PrefetchPaths(_nodes.Where(n => n.Glyph == null && n.Kind == NavKind.Folder && n.Section is "user" or "fav" or "cloud")
+            .Select(n => n.Path == FolderReader.ThisPc ? Environment.GetFolderPath(Environment.SpecialFolder.System) : n.Path).ToList());
         AppSettings.Changed += () => { };
         NavRow.ChevronClicked += OnChevron;
         _ = LoadDrivesAsync();

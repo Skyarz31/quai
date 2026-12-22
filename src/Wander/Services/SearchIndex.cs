@@ -18,13 +18,27 @@ public readonly record struct SearchHit(string Dir, string Name, bool IsDir, lon
 /// </summary>
 public sealed class SearchIndex
 {
-    private const int BlockSize = 1 << 16;
-    private struct Entry { public string Lower; public string Name; public int Dir; public bool IsDir; public long Size; public long Ticks; }
+    private const int BlockSize = 1 << 13;
+    private struct Entry { public string Name; public int Dir; public bool IsDir; public long Size; public long Ticks; }
+
+    /// <summary>Entries with their lower-case names end to end in one buffer ('\0' between them): a whole block is scanned in one vectorised pass.</summary>
+    private sealed class Block
+    {
+        public readonly Entry[] Items = new Entry[BlockSize];
+        public readonly int[] Start = new int[BlockSize + 1];
+        public char[] Text = new char[BlockSize * 16];
+        public int N;
+    }
+    private readonly record struct View(Entry[] Items, int[] Start, char[] Text, int N)
+    {
+        public ReadOnlySpan<char> Lower(int i) => Text.AsSpan(Start[i], Start[i + 1] - Start[i] - 1);
+    }
 
     private readonly object _gate = new();
-    private Entry[][] _blocks = new Entry[16][];
+    private readonly List<Block> _blocks = new();
     private int _count;
     private readonly List<string> _dirs = new();
+    private readonly List<int> _depths = new();
     public string Root { get; }
     public DateTime Built { get; private set; }
     public bool Complete { get; private set; }
@@ -32,21 +46,10 @@ public sealed class SearchIndex
 
     public SearchIndex(string root) { Root = root; }
 
-    private void Add(Entry e)
-    {
-        lock (_gate)
-        {
-            int b = _count / BlockSize;
-            if (b >= _blocks.Length) Array.Resize(ref _blocks, _blocks.Length * 2);
-            _blocks[b] ??= new Entry[BlockSize];
-            _blocks[b][_count % BlockSize] = e;
-            _count++;
-        }
-    }
-
     private int AddDir(string dir)
     {
-        lock (_gate) { _dirs.Add(dir); return _dirs.Count - 1; }
+        int depth = dir.AsSpan().TrimEnd('\\').Count('\\');
+        lock (_gate) { _dirs.Add(dir); _depths.Add(depth); return _dirs.Count - 1; }
     }
 
     private void AddRange(List<Entry> batch)
@@ -56,10 +59,15 @@ public sealed class SearchIndex
         {
             foreach (var e in batch)
             {
-                int b = _count / BlockSize;
-                if (b >= _blocks.Length) Array.Resize(ref _blocks, _blocks.Length * 2);
-                _blocks[b] ??= new Entry[BlockSize];
-                _blocks[b][_count % BlockSize] = e;
+                if (_blocks.Count == 0 || _blocks[^1].N == BlockSize) _blocks.Add(new Block());
+                var b = _blocks[^1];
+                int at = b.Start[b.N], end = at + e.Name.Length + 1;
+                if (end > b.Text.Length) Array.Resize(ref b.Text, Math.Max(end, b.Text.Length * 2));
+                e.Name.AsSpan().ToLowerInvariant(b.Text.AsSpan(at));
+                b.Text[end - 1] = '\0';
+                b.Items[b.N] = e;
+                b.Start[++b.N] = end;
+                if (b.N == BlockSize) Array.Resize(ref b.Text, end);      // full: give the slack back
                 _count++;
             }
         }
@@ -91,7 +99,7 @@ public sealed class SearchIndex
                         foreach (var e in new FileSystemEnumerable<(string Name, bool Dir, bool Link, long Len, long Ticks)>(PathUtil.ToLong(item.Path),
                             (ref FileSystemEntry fe) => (fe.FileName.ToString(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0, fe.IsDirectory ? 0 : fe.Length, fe.LastWriteTimeUtc.UtcTicks), opt))
                         {
-                            batch.Add(new Entry { Lower = e.Name.ToLowerInvariant(), Name = e.Name, Dir = item.Id, IsDir = e.Dir, Size = e.Len, Ticks = e.Ticks });
+                            batch.Add(new Entry { Name = e.Name, Dir = item.Id, IsDir = e.Dir, Size = e.Len, Ticks = e.Ticks });
                             if (e.Dir && !e.Link)             // links are listed but never followed (no loops, no duplicates)
                             {
                                 string full = Path.Combine(item.Path, e.Name);
@@ -114,6 +122,7 @@ public sealed class SearchIndex
             int workers = Math.Clamp(Environment.ProcessorCount * 2, 4, 16);
             var tasks = Enumerable.Range(0, workers).Select(_ => Task.Factory.StartNew(Worker, ct, TaskCreationOptions.LongRunning, TaskScheduler.Default)).ToArray();
             Task.WaitAll(tasks);
+            lock (_gate) if (_blocks.Count > 0) Array.Resize(ref _blocks[^1].Text, _blocks[^1].Start[_blocks[^1].N]);
             Built = DateTime.UtcNow;
             Complete = true;
         }, ct);
@@ -124,42 +133,119 @@ public sealed class SearchIndex
     /// <summary>Convenience overload: parses the text of the search box.</summary>
     public List<SearchHit> Search(string query, int max, CancellationToken ct) => Search(SearchQuery.Parse(query), max, ct);
 
-    /// <summary>Names matching every word (case-insensitive, <c>*</c> and <c>?</c> are wildcards) and every filter of the query.</summary>
+    /// <summary>
+    /// Names matching every word (case-insensitive, <c>*</c> and <c>?</c> are wildcards) and every filter of the query. Best first: the whole
+    /// name, then the start of the name, the start of a word, inside; then the shorter name, the less deep folder, the alphabet.
+    /// </summary>
     public List<SearchHit> Search(SearchQuery query, int max, CancellationToken ct)
     {
         var result = new List<SearchHit>();
-        if (query.Words.Count == 0 && !query.HasFilters) return result;
-        var hits = new List<(int Score, Entry E)>();
-        foreach (var e in Candidates(query, ct))
+        if (max <= 0 || (query.Words.Count == 0 && !query.HasFilters)) return result;
+        var (views, dirs, depths) = Snapshot();
+        string first = query.Words.Count > 0 ? query.Words[0] : "";
+        var best = new List<Hit>[views.Length];
+        // Every match is ranked, but each block only keeps its best ones: nothing is left out and nothing big gets sorted.
+        Parallel.For(0, views.Length, new ParallelOptions { CancellationToken = ct }, b =>
         {
-            int score = query.Words.Count > 0 && e.Lower.StartsWith(query.Words[0], StringComparison.Ordinal) ? 0 : 1000;
-            score += Math.Min(e.Lower.Length, 500);
-            hits.Add((score, e));
-            if (hits.Count > 200_000) break;
-        }
-        hits.Sort((a, b) => a.Score != b.Score ? a.Score.CompareTo(b.Score) : string.CompareOrdinal(a.E.Lower, b.E.Lower));
-        string[] dirs; lock (_gate) dirs = _dirs.ToArray();
-        foreach (var (_, e) in hits.Take(max)) result.Add(ToHit(e, dirs));
+            var v = views[b];
+            var top = new List<Hit>();
+            Hit worst = default; bool full = false;
+            foreach (int i in Matches(v, query))
+            {
+                var name = v.Lower(i);
+                long score = ((long)Class(name, first) << 40) | ((long)Math.Min(name.Length, 500) << 20) | (uint)Math.Min(depths[v.Items[i].Dir], 0xFFFFF);
+                var hit = new Hit(score, b, i);
+                if (full && Order(views, dirs, hit, worst) >= 0) continue;
+                top.Add(hit);
+                if (top.Count >= max * 2) { Trim(top); worst = top[^1]; full = true; }
+            }
+            Trim(top);
+            best[b] = top;
+        });
+        var all = best.SelectMany(x => x).ToList();
+        Trim(all);
+        foreach (var h in all) result.Add(ToHit(views[h.Block].Items[h.Index], dirs));
         return result;
+
+        void Trim(List<Hit> list)
+        {
+            list.Sort((x, y) => Order(views, dirs, x, y));
+            if (list.Count > max) list.RemoveRange(max, list.Count - max);
+        }
+    }
+
+    private readonly record struct Hit(long Score, int Block, int Index);
+
+    private static int Order(View[] views, string[] dirs, Hit x, Hit y)
+    {
+        if (x.Score != y.Score) return x.Score.CompareTo(y.Score);
+        int c = views[x.Block].Lower(x.Index).SequenceCompareTo(views[y.Block].Lower(y.Index));
+        return c != 0 ? c : string.CompareOrdinal(dirs[views[x.Block].Items[x.Index].Dir], dirs[views[y.Block].Items[y.Index].Dir]);
+    }
+
+    /// <summary>0: the name (with or without extension) is the word; 1: starts with it; 2: one of its words does; 3: anywhere.</summary>
+    private static int Class(ReadOnlySpan<char> name, string word)
+    {
+        if (word.Length == 0) return 3;
+        if (name.StartsWith(word, StringComparison.Ordinal))
+            return name.Length == word.Length || name.LastIndexOf('.') == word.Length ? 0 : 1;
+        for (int from = 1; ;)
+        {
+            int at = name.Slice(from).IndexOf(word, StringComparison.Ordinal);
+            if (at < 0) return 3;
+            from += at;
+            if (!char.IsLetterOrDigit(name[from - 1])) return 2;
+            from++;
+        }
+    }
+
+    private (View[] Views, string[] Dirs, int[] Depths) Snapshot()
+    {
+        lock (_gate) return (_blocks.Select(b => new View(b.Items, b.Start, b.Text, b.N)).ToArray(), _dirs.ToArray(), _depths.ToArray());
     }
 
     private SearchHit ToHit(Entry e, string[] dirs, string? snippet = null) =>
         new(e.Dir < dirs.Length ? dirs[e.Dir] : Root, e.Name, e.IsDir, e.Size, e.Ticks == 0 ? default : new DateTime(e.Ticks, DateTimeKind.Utc).ToLocalTime(), snippet);
 
-    private IEnumerable<Entry> Candidates(SearchQuery query, CancellationToken ct)
+    /// <summary>Indexes, in one block, of the entries that pass the words and the filters.</summary>
+    private static IEnumerable<int> Matches(View v, SearchQuery query)
     {
-        Entry[][] blocks; int count;
-        lock (_gate) { blocks = _blocks; count = _count; }
-        var matchers = query.Words.Select(t => t.IndexOfAny(new[] { '*', '?' }) >= 0 ? new Func<string, bool>(s => Glob(s, t)) : (s => s.Contains(t, StringComparison.Ordinal))).ToArray();
-        for (int i = 0; i < count; i++)
+        // The longest plain word is looked for in the whole buffer at once: only the names holding it are examined.
+        string? lead = null;
+        foreach (var w in query.Words)
+            if (w.IndexOfAny(Wildcards) < 0 && !w.Contains('\0') && w.Length > (lead?.Length ?? 0)) lead = w;
+        bool dated = query.From != null || query.To != null;
+        for (int i = 0; i < v.N; i++)
         {
-            if ((i & 0xFFFF) == 0) ct.ThrowIfCancellationRequested();
-            var e = blocks[i / BlockSize][i % BlockSize];
-            bool ok = true;
-            foreach (var m in matchers) if (!m(e.Lower)) { ok = false; break; }
-            if (!ok) continue;
-            if (query.HasFilters && !query.Accepts(e.Lower, e.IsDir, e.Size, e.Ticks == 0 ? default : new DateTime(e.Ticks, DateTimeKind.Utc).ToLocalTime())) continue;
-            yield return e;
+            if (lead != null)
+            {
+                int found = ((ReadOnlySpan<char>)v.Text).Slice(v.Start[i], v.Start[v.N] - v.Start[i]).IndexOf(lead, StringComparison.Ordinal);
+                if (found < 0) yield break;
+                int at = Array.BinarySearch(v.Start, i, v.N - i, v.Start[i] + found);
+                i = at >= 0 ? at : ~at - 1;
+            }
+            if (Passes(v, i, query, dated)) yield return i;
+        }
+    }
+
+    private static readonly char[] Wildcards = { '*', '?' };
+
+    private static bool Passes(View v, int i, SearchQuery query, bool dated)
+    {
+        var name = v.Lower(i);
+        foreach (var w in query.Words)
+            if (w.IndexOfAny(Wildcards) >= 0 ? !Glob(name, w) : name.IndexOf(w, StringComparison.Ordinal) < 0) return false;
+        if (!query.HasFilters) return true;
+        ref readonly var e = ref v.Items[i];
+        return query.Accepts(name, e.IsDir, e.Size, !dated || e.Ticks == 0 ? default : new DateTime(e.Ticks, DateTimeKind.Utc).ToLocalTime());
+    }
+
+    private static IEnumerable<Entry> Candidates(View[] views, SearchQuery query, CancellationToken ct)
+    {
+        foreach (var v in views)
+        {
+            ct.ThrowIfCancellationRequested();
+            foreach (int i in Matches(v, query)) yield return v.Items[i];
         }
     }
 
@@ -177,9 +263,9 @@ public sealed class SearchIndex
     public void SearchContent(SearchQuery query, int max, CancellationToken ct, Action<SearchHit> report)
     {
         string needle = query.Content!;
-        string[] dirs; lock (_gate) dirs = _dirs.ToArray();
+        var (views, dirs, _) = Snapshot();
         int found = 0;
-        Parallel.ForEach(Candidates(query, ct).Where(e => !e.IsDir && e.Size <= MaxContentSize && TextExt.Contains(Path.GetExtension(e.Name).TrimStart('.'))),
+        Parallel.ForEach(Candidates(views, query, ct).Where(e => !e.IsDir && e.Size <= MaxContentSize && TextExt.Contains(Path.GetExtension(e.Name).TrimStart('.'))),
             new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = ct }, (e, state) =>
         {
             string path = Path.Combine(e.Dir < dirs.Length ? dirs[e.Dir] : Root, e.Name);
@@ -213,7 +299,7 @@ public sealed class SearchIndex
     }
 
     /// <summary>Wildcard match on the whole name with "*" and "?" (also used by the tests).</summary>
-    public static bool Glob(string text, string pattern)
+    public static bool Glob(ReadOnlySpan<char> text, string pattern)
     {
         int t = 0, p = 0, star = -1, mark = 0;
         while (t < text.Length)

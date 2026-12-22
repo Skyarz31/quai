@@ -199,14 +199,19 @@ public static class FileOperations
         job.TotalItems = job.Sources.Count;
         var scan = !needBytes ? Task.CompletedTask : Task.Run(() =>
         {
-            long bytes = 0; int items = 0, sinceReport = 0;
+            long bytes = 0; int items = 0, reported = 0;
+            object gate = new();
             foreach (var s in job.Sources)
             {
                 job.Token.ThrowIfCancellationRequested();
-                Scan(s, ref bytes, ref items, job.Token, () =>
+                Scan(s, job.Token, (n, size) =>
                 {
-                    if (++sinceReport < 256) return;
-                    sinceReport = 0; job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
+                    lock (gate)
+                    {
+                        items += n; bytes += size;
+                        if (items - reported < 256) return;
+                        reported = items; job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
+                    }
                 });
             }
             job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
@@ -233,33 +238,30 @@ public static class FileOperations
         job.TotalItems = Math.Max(job.TotalItems, job.DoneItems);
     }
 
-    private static void Scan(string path, ref long bytes, ref int items, CancellationToken ct, Action tick)
+    /// <param name="add">Receives the items and bytes of each folder, from several threads.</param>
+    private static void Scan(string path, CancellationToken ct, Action<int, long> add)
     {
         try
         {
-            var attrs = File.GetAttributes(PathUtil.ToLong(path));
-            if ((attrs & FileAttributes.Directory) != 0)
+            string lp = PathUtil.ToLong(path);
+            var attrs = File.GetAttributes(lp);
+            if ((attrs & FileAttributes.Directory) == 0) { add(1, new FileInfo(lp).Length); return; }
+            add(1, 0);
+            if ((attrs & FileAttributes.ReparsePoint) != 0) return;
+            var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
+            TreeWalk.Run<string>(path, (dir, below) =>
             {
-                items++;
-                if ((attrs & FileAttributes.ReparsePoint) != 0) return;
-                var stack = new Stack<string>();
-                stack.Push(path);
-                var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
-                while (stack.Count > 0)
+                int items = 0; long bytes = 0;
+                var dirs = new List<string>();
+                foreach (var (sub, length) in new System.IO.Enumeration.FileSystemEnumerable<(string? Dir, long Len)>(PathUtil.ToLong(dir), (ref System.IO.Enumeration.FileSystemEntry e) =>
+                    !e.IsDirectory ? (null, e.Length) : ((e.Attributes & FileAttributes.ReparsePoint) == 0 ? e.ToFullPath() : null, 0), opt))
                 {
-                    string dir = stack.Pop();
-                    ct.ThrowIfCancellationRequested();
-                    foreach (var e in new System.IO.Enumeration.FileSystemEnumerable<(string Path, bool Dir, bool Reparse, long Len)>(PathUtil.ToLong(dir),
-                        (ref System.IO.Enumeration.FileSystemEntry fe) => (fe.ToFullPath(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0, fe.IsDirectory ? 0 : fe.Length), opt))
-                    {
-                        items++;
-                        if (e.Dir) { if (!e.Reparse) stack.Push(e.Path); }
-                        else bytes += e.Len;
-                        tick();
-                    }
+                    items++; bytes += length;
+                    if (sub != null) dirs.Add(sub);
                 }
-            }
-            else { bytes += new FileInfo(PathUtil.ToLong(path)).Length; items++; }
+                add(items, bytes);
+                if (dirs.Count > 0) below(dirs);
+            }, TreeWalk.WorkersFor(path), ct);
         }
         catch (OperationCanceledException) { throw; }
         catch { /* unreadable: the error will be reported when copying */ }
@@ -424,28 +426,64 @@ public static class FileOperations
         catch { return new ConflictAnswer(ConflictChoice.Replace, false); }
     }
 
-    /// <summary>SHA-256 of both files must match. Checked before a replaced file is swapped in and before a move deletes its source.</summary>
+    /// <summary>
+    /// Every byte of both files must match (as sure as two SHA-256, without computing them). Checked before a replaced file is swapped in
+    /// and before a move deletes its source. Several pieces at once between SSDs; a hard disk is read in order.
+    /// </summary>
     internal static bool SameContent(OperationJob job, string a, string b)
     {
-        using var sa = new FileStream(PathUtil.ToLong(a), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
-        using var sb = new FileStream(PathUtil.ToLong(b), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
-        if (sa.Length != sb.Length) return false;
-        using var ha = System.Security.Cryptography.SHA256.Create();
-        using var hb = System.Security.Cryptography.SHA256.Create();
-        var ba = new byte[1 << 20]; var bb = new byte[1 << 20];
-        long total = sa.Length, done = 0;
-        while (done < total)
+        const int piece = 1 << 20;
+        const FileShare share = FileShare.ReadWrite | FileShare.Delete;
+        string la = PathUtil.ToLong(a), lb = PathUtil.ToLong(b);
+        int workers = FastCopy.IsSolidState(a) && FastCopy.IsSolidState(b) ? Math.Clamp(Environment.ProcessorCount, 2, 16) : 1;
+        using var firstA = File.OpenHandle(la, FileMode.Open, FileAccess.Read, share, FileOptions.SequentialScan);
+        using var firstB = File.OpenHandle(lb, FileMode.Open, FileAccess.Read, share, FileOptions.SequentialScan);
+        long total = RandomAccess.GetLength(firstA), next = 0;
+        if (total != RandomAccess.GetLength(firstB)) return false;
+        workers = (int)Math.Clamp((total + piece - 1) / piece, 1, workers);
+        bool same = true;
+
+        void Compare(bool first)
         {
-            job.Token.ThrowIfCancellationRequested();
-            WaitIfPaused(job);
-            int na = sa.Read(ba, 0, ba.Length), nb = sb.Read(bb, 0, bb.Length);
-            if (na != nb) return false;
-            if (na == 0) break;
-            ha.TransformBlock(ba, 0, na, null, 0); hb.TransformBlock(bb, 0, nb, null, 0);
-            done += na;
+            // its own handles: Windows serves the requests made on one handle one after the other
+            using var ownA = first ? null : File.OpenHandle(la, FileMode.Open, FileAccess.Read, share, FileOptions.SequentialScan);
+            using var ownB = first ? null : File.OpenHandle(lb, FileMode.Open, FileAccess.Read, share, FileOptions.SequentialScan);
+            var ha = ownA ?? firstA; var hb = ownB ?? firstB;
+            byte[] ba = System.Buffers.ArrayPool<byte>.Shared.Rent(piece), bb = System.Buffers.ArrayPool<byte>.Shared.Rent(piece);
+            try
+            {
+                while (Volatile.Read(ref same))
+                {
+                    WaitIfPaused(job);
+                    long at = Interlocked.Add(ref next, piece) - piece;
+                    if (at >= total) return;
+                    int want = (int)Math.Min(piece, total - at);
+                    if (!Fill(ha, ba, want, at) || !Fill(hb, bb, want, at) || !ba.AsSpan(0, want).SequenceEqual(bb.AsSpan(0, want))) Volatile.Write(ref same, false);
+                }
+            }
+            finally { System.Buffers.ArrayPool<byte>.Shared.Return(ba); System.Buffers.ArrayPool<byte>.Shared.Return(bb); }
         }
-        ha.TransformFinalBlock(Array.Empty<byte>(), 0, 0); hb.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
-        return ha.Hash!.AsSpan().SequenceEqual(hb.Hash!);
+
+        // false: the file became shorter meanwhile
+        static bool Fill(Microsoft.Win32.SafeHandles.SafeFileHandle h, byte[] buffer, int want, long at)
+        {
+            for (int got = 0; got < want;)
+            {
+                int n = RandomAccess.Read(h, buffer.AsSpan(got, want - got), at + got);
+                if (n == 0) return false;
+                got += n;
+            }
+            return true;
+        }
+
+        if (workers == 1) { Compare(true); return same; }
+        try { Parallel.For(0, workers, new ParallelOptions { MaxDegreeOfParallelism = workers }, i => Compare(i == 0)); }
+        catch (AggregateException ex)
+        {
+            var first = ex.InnerExceptions.FirstOrDefault(e => e is OperationCanceledException) ?? ex.InnerExceptions[0];
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(first).Throw();
+        }
+        return same;
     }
 
     private static ConflictAnswer Resolve(OperationJob job, string src, string dest)
@@ -608,21 +646,20 @@ public static class FileOperations
         var files = new List<string>();
         if ((attrs & FileAttributes.ReparsePoint) == 0)
         {
-            var stack = new Stack<string>();
-            stack.Push(lp);
             var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
-            while (stack.Count > 0)
+            TreeWalk.Run<string>(lp, (dir, below) =>
             {
-                string dir = stack.Pop();
-                ct.ThrowIfCancellationRequested();
+                List<string> subs = new(), links = new(), own = new();
                 foreach (var e in new System.IO.Enumeration.FileSystemEnumerable<(string Path, bool Dir, bool Reparse)>(dir,
                     (ref System.IO.Enumeration.FileSystemEntry fe) => (fe.ToFullPath(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0), opt))
                 {
-                    if (e.Dir && !e.Reparse) { stack.Push(e.Path); dirs.Add(e.Path); }
-                    else if (e.Dir) dirs.Add(e.Path);          // a link to a folder: removed as an (empty) folder, its target untouched
-                    else files.Add(e.Path);
+                    if (!e.Dir) own.Add(e.Path);
+                    else if (e.Reparse) links.Add(e.Path);     // a link to a folder: removed as an (empty) folder, its target untouched
+                    else subs.Add(e.Path);
                 }
-            }
+                lock (files) { files.AddRange(own); dirs.AddRange(subs); dirs.AddRange(links); }
+                if (subs.Count > 0) below(subs);
+            }, TreeWalk.WorkersFor(lp), ct);
         }
         found?.Invoke(files.Count + dirs.Count + 1);
 

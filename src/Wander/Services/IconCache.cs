@@ -40,6 +40,8 @@ public static class IconCache
     // LIFO queue: what just appeared on screen goes first.
     private static readonly Stack<(FileItem Item, int Size, bool Thumb)> Queue = new();
     private static readonly object Gate = new();
+    // A new row asks up to four times for the same picture: it is loaded once, however many times it sits in the stack.
+    private static readonly HashSet<(FileItem, string, int, bool)> Waiting = new(), Loading = new();
     private static int _workers;
 
     /// <summary>Icon available right away (folder, known extension), otherwise a generic icon.</summary>
@@ -146,8 +148,11 @@ public static class IconCache
         if (!perFile && !thumb) return;
         lock (Gate)
         {
-            Queue.Push((f, size, thumb));
-            if (_workers < 2)
+            var key = (f, f.FullPath, size, thumb);   // the path: a renamed item is a new request
+            if (Loading.Contains(key)) return;
+            Waiting.Add(key);
+            Queue.Push((f, size, thumb));   // pushed again even when already waiting: what was just asked for goes first
+            if (_workers < 4)
             {
                 _workers++;
                 var t = new Thread(Work) { IsBackground = true, Name = "Wander.Icons", Priority = ThreadPriority.BelowNormal };
@@ -162,10 +167,15 @@ public static class IconCache
         while (true)
         {
             (FileItem Item, int Size, bool Thumb) job;
+            (FileItem, string, int, bool) key;
             lock (Gate)
             {
                 if (Queue.Count == 0) { _workers--; return; }
                 job = Queue.Pop();
+                key = (job.Item, job.Item.FullPath, job.Size, job.Thumb);
+                if (!Waiting.Remove(key)) continue;   // an older copy of a request already served
+                if (job.Thumb && job.Item.Visual == null) continue;   // scrolled away meanwhile: asked again if it comes back
+                Loading.Add(key);
             }
             try
             {
@@ -184,11 +194,39 @@ public static class IconCache
                 }
             }
             catch { /* a missing icon is never an error */ }
+            finally { lock (Gate) Loading.Remove(key); }
         }
     }
 
+    private static readonly ConcurrentDictionary<string, System.Threading.Tasks.TaskCompletionSource<ImageSource?>> Ahead = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Loads the icons of these paths on a side thread, for <see cref="ForPath"/> to pick up: the shell takes about 10 ms per
+    /// folder, and the sidebar asks for them in the middle of the first layout of the window.</summary>
+    public static void PrefetchPaths(IEnumerable<string> paths)
+    {
+        var jobs = new List<(string Path, System.Threading.Tasks.TaskCompletionSource<ImageSource?> Done)>();
+        foreach (var path in paths)
+        {
+            var done = new System.Threading.Tasks.TaskCompletionSource<ImageSource?>();
+            if (Ahead.TryAdd(path, done)) jobs.Add((path, done));
+        }
+        var t = new Thread(() =>
+        {
+            foreach (var (path, done) in jobs)
+            {
+                try { done.SetResult(LoadPath(path)); }
+                catch { done.SetResult(null); }
+            }
+        }) { IsBackground = true, Name = "Wander.SidebarIcons" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
+    private static ImageSource? LoadPath(string path) => Load(path, NativeMethods.SHGFI_ICON, 0, false);
+
     /// <summary>Icon of a specific path (sidebar, tabs).</summary>
-    public static ImageSource? ForPath(string path) => Load(path, NativeMethods.SHGFI_ICON, 0, false);
+    public static ImageSource? ForPath(string path) =>
+        Ahead.TryRemove(path, out var ahead) && ahead.Task.Result is { } ready ? ready : LoadPath(path);
 
     private static ImageSource? Load(string path, uint flags, uint attrs, bool _)
     {

@@ -56,8 +56,10 @@ public static class Grouping
     public static int Compare(FileItem x, FileItem y, string mode)
     {
         var now = DateTime.Now;
-        var (rx, lx) = Of(x, mode, now);
-        var (ry, ly) = Of(y, mode, now);
-        return rx != ry ? rx.CompareTo(ry) : string.Compare(lx, ly, CultureInfo.CurrentCulture, CompareOptions.IgnoreCase);
+        return Compare(Of(x, mode, now), Of(y, mode, now));
     }
+
+    /// <summary>Order of two groups: rank, then label.</summary>
+    public static int Compare((int Rank, string Label) x, (int Rank, string Label) y) =>
+        x.Rank != y.Rank ? x.Rank.CompareTo(y.Rank) : string.Compare(x.Label, y.Label, CultureInfo.CurrentCulture, CompareOptions.IgnoreCase);
 }

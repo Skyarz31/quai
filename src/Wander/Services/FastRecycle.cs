@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Enumeration;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -138,16 +137,9 @@ internal static class FastRecycle
         return total;
     }
 
+    /// <summary>A folder that cannot be read is an error here: Windows decides.</summary>
     private static long FolderSize(string dir, CancellationToken ct)
-    {
-        long total = 0;
-        var opt = new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0, RecurseSubdirectories = true, BufferSize = 64 * 1024 };
-        var en = new FileSystemEnumerable<long>(dir, (ref FileSystemEntry e) => e.IsDirectory ? 0 : e.Length, opt)
-        { ShouldRecursePredicate = (ref FileSystemEntry e) => (e.Attributes & FileAttributes.ReparsePoint) == 0 };
-        int n = 0;
-        foreach (long size in en) { total += size; if ((++n & 0xFFF) == 0) ct.ThrowIfCancellationRequested(); }
-        return total;
-    }
+        => TreeWalk.Size(dir, new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0, BufferSize = 64 * 1024 }, ct);
 
     private static bool HasPolicy()
     {

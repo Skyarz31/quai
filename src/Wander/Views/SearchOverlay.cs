@@ -197,7 +197,16 @@ public sealed class SearchOverlay : Grid
             int sel = _list.SelectedIndex;
             _list.ItemsSource = hits;
             if (hits.Count > 0) _list.SelectedIndex = live && sel >= 0 && sel < hits.Count ? sel : 0;
-            _status.Text = $"{Format.Count(hits.Count, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
+            void Status(int n) => _status.Text = $"{Format.Count(n, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
+            Status(hits.Count);
+
+            // The list of names can be older than the disk: what has been deleted or renamed since is taken out.
+            var there = await Task.Run(() => hits.FindAll(h => Path.Exists(PathUtil.ToLong(Path.Combine(h.Dir, h.Name)))), cts.Token);
+            if (cts.IsCancellationRequested || there.Count == hits.Count) return;
+            var current = _list.SelectedItem;
+            _list.ItemsSource = there;
+            Status(there.Count);
+            _list.SelectedIndex = current is SearchHit kept && there.IndexOf(kept) is var k and >= 0 ? k : there.Count > 0 ? 0 : -1;
         }
         catch (OperationCanceledException) { }
     }

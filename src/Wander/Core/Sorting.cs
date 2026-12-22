@@ -1,5 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Numerics;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 
 namespace Wander.Core;
 
@@ -70,8 +73,56 @@ public static class Sorting
 
     private static int Chain(int primary, FileItem x, FileItem y) => primary != 0 ? primary : NaturalCompare(x.Name, y.Name);
 
-    public static void Sort(List<FileItem> items, string column, bool descending, string group = "none") =>
-        items.Sort(Comparer(column, descending, group));
+    /// <summary>Below this, one thread is as fast.</summary>
+    private const int ParallelFrom = 20_000;
+
+    public static void Sort(List<FileItem> items, string column, bool descending, string group = "none")
+    {
+        var inner = Column(column, descending);
+        var all = CollectionsMarshal.AsSpan(items);
+        if (!Grouping.IsActive(group)) { Sort(all.ToArray(), inner).CopyTo(all); return; }
+
+        // The group of each item is worked out once, not at every comparison (a text is built each time).
+        var now = DateTime.Now;
+        var groups = new Dictionary<(int Rank, string Label), List<FileItem>>();
+        foreach (var f in items)
+        {
+            var key = Grouping.Of(f, group, now);
+            if (!groups.TryGetValue(key, out var members)) groups[key] = members = new();
+            members.Add(f);
+        }
+        var keys = new List<(int Rank, string Label)>(groups.Keys);
+        keys.Sort(Grouping.Compare);
+        int at = 0;
+        foreach (var key in keys)
+        {
+            var sorted = Sort(groups[key].ToArray(), inner);
+            sorted.CopyTo(all.Slice(at));
+            at += sorted.Length;
+        }
+    }
+
+    /// <summary>Sorts a big array in slices on several cores, then merges them two by two. Returns the sorted array.</summary>
+    private static FileItem[] Sort(FileItem[] items, Comparison<FileItem> cmp)
+    {
+        int slices = items.Length < ParallelFrom ? 1 : (int)BitOperations.RoundUpToPowerOf2((uint)Math.Clamp(Environment.ProcessorCount, 2, 16));
+        if (slices == 1) { Array.Sort(items, cmp); return items; }
+        var comparer = Comparer<FileItem>.Create(cmp);
+        int Edge(int i) => (int)((long)items.Length * i / slices);
+        Parallel.For(0, slices, i => Array.Sort(items, Edge(i), Edge(i + 1) - Edge(i), comparer));
+        var other = new FileItem[items.Length];
+        for (int width = 1; width < slices; width *= 2)
+        {
+            Parallel.For(0, slices / (width * 2), i =>
+            {
+                int lo = Edge(i * width * 2), mid = Edge(i * width * 2 + width), hi = Edge((i + 1) * width * 2);
+                for (int a = lo, b = mid, k = lo; k < hi; k++)
+                    other[k] = b >= hi || (a < mid && cmp(items[a], items[b]) <= 0) ? items[a++] : items[b++];
+            });
+            (items, other) = (other, items);
+        }
+        return items;
+    }
 
     /// <summary>Insertion position of an item in an already sorted list.</summary>
     public static int InsertIndex(IList<FileItem> sorted, FileItem item, Comparison<FileItem> cmp)

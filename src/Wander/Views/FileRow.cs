@@ -1,81 +1,98 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using Wander.Core;
 using System.IO;
 using Wander.Services;
 
 namespace Wander.Views;
 
-/// <summary>A row of the Details view. Its columns are those of the header (ColumnModel).</summary>
+/// <summary>
+/// A row of the Details view. Its columns are those of the header (ColumnModel). It places its few children itself and draws the texts of its
+/// columns directly: one control per text made up most of the time needed to show a folder.
+/// </summary>
 public sealed class FileRow : FileVisual
 {
-    private Grid? _nameGrid;
-    protected override void HostEdit(TextBox edit) { SetColumn(edit, 1); _nameGrid!.Children.Add(edit); }
+    private const double IconLeft = 12, NameLeft = 38, NameRight = 6, CellMargin = 8;
+    private readonly string[] _texts = new string[ColumnModel.Count];
+    private int _columnsSeen = -1;
+    private static int _columnsVersion;
+    static FileRow() { ColumnModel.Changed += () => _columnsVersion++; }
 
-    private readonly TextBlock[] _cells = new TextBlock[ColumnModel.Count];
-    private readonly ColumnDefinition[] _cols = new ColumnDefinition[ColumnModel.Count];
     public static double RowHeight => AppSettings.Current.Density == "compact" ? 26 : 30;
 
-    private static TextBlock Cell(bool right)
-    {
-        var t = new TextBlock
-        {
-            VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis,
-            Margin = new Thickness(8, 0, 8, 0), FontSize = 13,
-            TextAlignment = right ? TextAlignment.Right : TextAlignment.Left,
-            IsHitTestVisible = false,
-        };
-        t.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
-        return t;
-    }
+    /// <summary>Color of the drawn texts, kept in step with the theme.</summary>
+    private static readonly DependencyProperty InkProperty = DependencyProperty.Register("Ink", typeof(Brush), typeof(FileRow), new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    protected override void HostEdit(TextBox edit) => Children.Add(edit);
 
     public FileRow()
     {
-        for (int i = 0; i < ColumnModel.Count; i++) { _cols[i] = new ColumnDefinition(); ColumnDefinitions.Add(_cols[i]); }
-        ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });   // absorbs the room the name column does not take
-
-        var nameGrid = new Grid { Margin = new Thickness(12, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
-        nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
-        nameGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Icon.Width = 18; Icon.Height = 18; Icon.HorizontalAlignment = HorizontalAlignment.Left;
-        nameGrid.Children.Add(Icon);
-        SetColumn(NameText, 1);
-        nameGrid.Children.Add(NameText);
-        _nameGrid = nameGrid;
-        Children.Add(nameGrid);
-
-        SetColumnSpan(nameGrid, 1);
-
+        Children.Add(Icon);
+        Children.Add(NameText);
+        SetResourceReference(InkProperty, "TMutedBrush");
         ApplyColumns();
-        Loaded += (_, _) => { ColumnModel.Changed += ApplyColumns; ApplyColumns(); };
+        Loaded += (_, _) => { ColumnModel.Changed += ApplyColumns; if (_columnsSeen != _columnsVersion) ApplyColumns(); };
         Unloaded += (_, _) => ColumnModel.Changed -= ApplyColumns;
     }
 
     /// <summary>Where the row's real content ends: the room to its right is empty space, not part of the file.</summary>
-    public double ContentWidth => ColumnDefinitions.Count > 0 ? Math.Min(ActualWidth, ColumnDefinitions[ColumnDefinitions.Count - 1].Offset) : ActualWidth;
+    public double ContentWidth => Math.Min(ActualWidth, NameWidth(ActualWidth) + Fixed());
+
+    private static double Fixed()
+    {
+        double w = 0;
+        for (int i = 1; i < ColumnModel.Count; i++) if (ColumnModel.All[i].Shown) w += ColumnModel.All[i].Width;
+        return w;
+    }
+
+    /// <summary>The name takes the room the other columns leave, between its limits (the same rule as the header).</summary>
+    private static double NameWidth(double row) => Math.Max(ColumnModel.All[0].MinWidth, Math.Min(ColumnModel.NameMaxWidth, (row - Fixed()) * 1000 / 1001));
 
     private void ApplyColumns()
     {
+        _columnsSeen = _columnsVersion;
         Height = RowHeight;
-        _cols[0].Width = new GridLength(1000, GridUnitType.Star);
-        _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
-        _cols[0].MaxWidth = ColumnModel.NameMaxWidth;
+        if (Item != null) Refresh();
+        InvalidateMeasure();
+        InvalidateVisual();
+    }
+
+    private bool InNameColumn(UIElement e) => ReferenceEquals(e, NameText) || e is TextBox;
+
+    protected override Size MeasureOverride(Size room)
+    {
+        double width = double.IsInfinity(room.Width) ? ActualWidth : room.Width;
+        var name = new Size(Math.Max(0, NameWidth(width) - NameLeft - NameRight), room.Height);
+        foreach (UIElement e in Children) e.Measure(InNameColumn(e) ? name : room);
+        return new Size(0, 0);      // its height is set, and it takes the width it is given
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        double name = Math.Max(0, NameWidth(size.Width) - NameLeft - NameRight);
+        foreach (UIElement e in Children)
+            e.Arrange(ReferenceEquals(e, Icon) ? new Rect(IconLeft, 0, 18, size.Height) : InNameColumn(e) ? new Rect(NameLeft, 0, name, size.Height) : new Rect(size));
+        return size;
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        if (GetValue(InkProperty) is not Brush ink) return;
+        double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip, x = Math.Round(NameWidth(ActualWidth) * dip) / dip;
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
-            if (!c.Shown && _cells[i] == null) continue;   // cells exist only for columns that have been shown (a row costs less to build)
-            if (_cells[i] == null)
-            {
-                _cells[i] = Cell(c.RightAlign);
-                SetColumn(_cells[i], i);
-                Children.Insert(1, _cells[i]);   // above the name
-            }
-            _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
+            if (!c.Shown) continue;
+            if (!string.IsNullOrEmpty(_texts[i])) CellText.Draw(dc, _texts[i], ink, new Rect(x + CellMargin, 0, Math.Max(0, c.Width - 2 * CellMargin), ActualHeight), c.RightAlign, dip);
+            x += c.Width;
         }
-        if (Item != null) Refresh();
     }
+
+    protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi) { base.OnDpiChanged(oldDpi, newDpi); InvalidateVisual(); }
 
     private static string Attributes(FileAttributes a) =>
         ((a & FileAttributes.ReadOnly) != 0 ? "R" : "") + ((a & FileAttributes.Hidden) != 0 ? "H" : "") +
@@ -90,11 +107,12 @@ public sealed class FileRow : FileVisual
     {
         base.Refresh();
         var it = Item!;
+        bool changed = false;
         for (int i = 1; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            if (!c.Shown || _cells[i] == null) continue;
-            _cells[i].Text = c.Id switch
+            if (!c.Shown) continue;
+            string text = c.Id switch
             {
                 "date" => it.IsDrive ? "" : Format.Date(it.Modified),
                 "orig" => it.Bin?.Original is { } o ? System.IO.Path.GetDirectoryName(o) ?? "" : "",
@@ -106,7 +124,9 @@ public sealed class FileRow : FileVisual
                 "dims" => it.Dimensions ?? Dimensions(it),
                 _ => "",
             };
+            if (text != _texts[i]) { _texts[i] = text; changed = true; }
         }
+        if (changed) InvalidateVisual();
     }
 
     /// <summary>Image size is read lazily, only for visible rows of an image file, two files at a time.</summary>

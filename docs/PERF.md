@@ -110,3 +110,31 @@ The names of big files go at once; their space is given back a moment later.
 Wander starts reading the list when the search box opens, so it is usually ready by the time you have typed a word.
 
 **The limit.** When a file is not in memory, or once the memory set aside for writing is full, the disk sets the speed for every program.
+
+## Second round (v1.2.0, against v1.1.0)
+
+Medians, runs alternating between the two versions, files already in memory. 3 to 9 runs each.
+
+| What | Before | After | Factor |
+|---|---|---|---|
+| Search "dll" / "notepad" / no match (264,784 items, list ready) | 21.3 / 4.4 / 3.9 ms | 7.2 / 0.35 / 0.30 ms | **x3 / x13 / x13** |
+| Search `*.exe` / `size:>10mb` | 16.3 / 13.7 ms | 9.2 / 3.4 ms | x1.8 / x4 |
+| Sort 100,000 files by name / type | 17 / 68 ms | 4 / 13 ms | x4 / x5 |
+| Same, grouped by type / date | 414 / 128 ms | 39 / 11 ms | **x10 / x12** |
+| Folder size, `C:\Windows` (195,114 files, SSD) | 4155 ms | 701 ms | **x5.9** |
+| Folder size, 20,000 files (hard disk) | 26 ms | 6 ms | x4.3 |
+| Disk usage, `C:\Windows` / `C:\Program Files` (SSD) | 3989 / 174 ms | 782 / 88 ms | x5.1 / x2 |
+| Duplicates among 60 files of 8 MB (SSD) | 275 ms | 32 ms | **x8.7** |
+| Checking a 1 GB copy (SSD / hard disk) | 1010 / 1011 ms | 63 / 227 ms | **x16 / x4.5** |
+| 10,000-file folder to the bin (SSD / hard disk) | 187 / 44 ms | 146 / 19 ms | x1.3 / x2.4 |
+| 48 pictures in the Icons view | 1882 ms | 1365 ms | x1.4 |
+| 32 rows of a folder laid out | 17 to 22 ms | 11 ms | x1.5 to x2 |
+
+The search list takes 14 MB more memory for 264,784 items (71 → 85 MB).
+
+What did not get faster, and why:
+
+- **Copying a 1 GB file** (94 to 99 ms): moving that much memory alone takes 44 to 50 ms. Nine mixes of threads and piece sizes were no better.
+- **Copying or deleting 2,000 tiny files**: Windows spends the time creating and removing the files, with any number of threads from 4 up.
+- **Reading the list of `C:\Windows`** (about 0.85 s): walking the same folders without keeping anything takes 0.79 s.
+- Files not yet in memory were not measured: the disk decides then.

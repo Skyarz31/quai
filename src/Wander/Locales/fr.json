@@ -586,7 +586,7 @@
   "Use administrator rights without asking again": "Utiliser les droits administrateur sans redemander",
   "Use the Windows window": "Utiliser la fenêtre Windows",
   "Using administrator rights: {0}": "Avec les droits administrateur : {0}",
-  "Verify copies with a checksum": "Vérifier les copies par somme de contrôle",
+  "Verify copies byte by byte": "Vérifier les copies octet par octet",
   "Verifying {0}…": "Vérification de {0}…",
   "Version {0}": "Version {0}",
   "Version {0} is available.": "La version {0} est disponible.",

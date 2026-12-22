@@ -163,7 +163,7 @@ public static class SettingsDialog
         root.Children.Add(Card(Tr("Actions"),
             Row(Tr("Open items with a single click"), Tr("To select without opening, use Ctrl+click or the arrow keys."), Switch(s.SingleClick, on => { s.SingleClick = on; AppSettings.Notify(raise: false); })),
             Row(Tr("Ask before moving to the Recycle Bin"), Tr("Without it, Ctrl+Z still brings the files back."), Switch(s.ConfirmRecycle, on => { s.ConfirmRecycle = on; AppSettings.Notify(raise: false); })),
-            Row(Tr("Verify copies with a checksum"), Tr("Slower: every copy is read again and compared with the original."), Switch(s.VerifyCopies, on => { s.VerifyCopies = on; AppSettings.Notify(raise: false); }))));
+            Row(Tr("Verify copies byte by byte"), Tr("Slower: every copy is read again and compared with the original."), Switch(s.VerifyCopies, on => { s.VerifyCopies = on; AppSettings.Notify(raise: false); }))));
         return root;
     }
 

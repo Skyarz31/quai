@@ -131,19 +131,25 @@ public sealed class SearchQuery
     }
 
     /// <summary>Does an entry pass the filters (the words are matched separately, on the lower-case name)?</summary>
-    public bool Accepts(string lowerName, bool isDir, long size, DateTime modifiedLocal)
+    public bool Accepts(ReadOnlySpan<char> lowerName, bool isDir, long size, DateTime modifiedLocal)
     {
         if (FoldersOnly && !isDir) return false;
         if (FilesOnly && isDir) return false;
         if (Extensions.Count > 0)
         {
             int dot = lowerName.LastIndexOf('.');
-            if (dot < 0 || !Extensions.Contains(lowerName.Substring(dot + 1))) return false;
+            if (dot < 0 || !HasExtension(lowerName.Slice(dot + 1))) return false;
         }
         if (MinSize >= 0 && (isDir || size < MinSize)) return false;
         if (MaxSize >= 0 && (isDir || size > MaxSize)) return false;
         if (From != null && modifiedLocal < From) return false;
         if (To != null && modifiedLocal >= To) return false;
         return true;
+    }
+
+    private bool HasExtension(ReadOnlySpan<char> ext)
+    {
+        foreach (var x in Extensions) if (ext.Equals(x, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 }

@@ -954,3 +954,39 @@ public class FileProblemTests
         Assert.False(File.Exists(f));
     }
 }
+
+public class IconPrefetchTests
+{
+    [Fact]
+    public void A_prefetched_icon_is_handed_over_once_then_read_again()
+    {
+        string dir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        IconCache.PrefetchPaths(new[] { dir });
+        var first = IconCache.ForPath(dir);
+        var second = IconCache.ForPath(dir);
+        Assert.NotNull(first);
+        Assert.True(first!.IsFrozen);
+        Assert.NotNull(second);
+        Assert.NotSame(first, second);
+    }
+}
+
+public class CellTextTests
+{
+    [Fact]
+    public void A_short_text_is_drawn_whole_and_a_long_one_ends_with_an_ellipsis_inside_its_cell()
+    {
+        var whole = Wander.Views.CellText.Layout("22-12-26 04:26", 200)!.Value;
+        Assert.Equal(14, whole.Glyphs.Length);
+        var cut = Wander.Views.CellText.Layout("Chrome HTML Document", 80)!.Value;
+        Assert.True(cut.Width <= 80 && cut.Glyphs.Length < 20);
+        Assert.Equal(cut.Width, cut.Widths.Sum(), 6);
+    }
+
+    [Theory]
+    [InlineData("数据")]
+    [InlineData("عربي")]
+    [InlineData("🎉")]
+    [InlineData("e\u0301")]
+    public void Other_scripts_are_left_to_the_text_engine(string text) => Assert.Null(Wander.Views.CellText.Layout(text, 200));
+}

@@ -39,7 +39,7 @@ Measured on one PC, version 1.0.0, with files already in memory. For files that 
 - **Dual pane** `F3` (`Tab` switches pane, `F5`/`F6` copy/move to the other pane), pane comparison, and a **preview pane** `Alt+P`.
 - **Bulk rename** (`F2` on several items): find/replace, regular expressions, counter, pattern `{name}` `{n:3}` `{date}`, case, live preview, conflicts detected before anything is written.
 - **Undo / redo** `Ctrl+Z` / `Ctrl+Y`: copy, move, rename, create, Recycle Bin (real restore).
-- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts; optional checksum verification; operations interrupted by a crash can be resumed at the next start.
+- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts; optional byte by byte verification; operations interrupted by a crash can be resumed at the next start.
 - **Color labels**, **folder sizes**, **grouping** (type, date, size), optional columns (date created, dimensions, attributes), icon zoom (`Ctrl` + wheel), interface size.
 - **Back / Forward history**: right-click either button for the list of visited folders.
 - **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Wander\keys.json`), **portable mode** (create an empty `portable.txt` next to `Wander.exe`: settings then live in a `data` folder beside it).

@@ -51,57 +51,63 @@ public static class DiskUsage
     {
         root = Path.TrimEndingDirectorySeparator(root) + (root.EndsWith(':') ? "\\" : "");
         var node = new DuNode { Name = PathUtil.DisplayTitle(root), Path = root };
-        var largest = new List<BigFile>();
         var candidates = new List<(long, string)>();
-        long files = 0;
+        var top = new PriorityQueue<(string Path, long Size, long Ticks), long>();      // the smallest of the largest files comes out first
+        var nodes = new List<DuNode>();                                                 // a folder always comes before those below it
+        long files = 0, floor = -1, lastReport = 0;
         object gate = new();
+        var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, BufferSize = 64 * 1024 };
 
-        void Visit(DuNode n)
+        void Read(DuNode n, Action<List<DuNode>> add)
         {
-            ct.ThrowIfCancellationRequested();
-            var subdirs = new List<string>();
-            var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, RecurseSubdirectories = false, BufferSize = 64 * 1024 };
-            var en = new FileSystemEnumerable<(string Name, bool Dir, bool Reparse, long Len, long Ticks)>(PathUtil.ToLong(n.Path),
-                (ref FileSystemEntry e) => (e.FileName.ToString(), e.IsDirectory, (e.Attributes & FileAttributes.ReparsePoint) != 0, e.IsDirectory ? 0 : e.Length, e.LastWriteTimeUtc.UtcTicks), opt);
-            var local = new List<BigFile>();
-            foreach (var e in en)
+            lock (gate) nodes.Add(n);
+            long size = 0, limit = Volatile.Read(ref floor); int count = 0;
+            List<DuNode>? kids = null;
+            List<(string Path, long Size, long Ticks)>? kept = null;
+            try
             {
-                if (e.Dir) { if (!e.Reparse) subdirs.Add(e.Name); continue; }
-                n.OwnSize += e.Len; n.OwnFiles++;
-                string full = Path.Combine(n.Path, e.Name);
-                if (e.Len >= MinDuplicateSize) lock (gate) candidates.Add((e.Len, full));
-                if (local.Count < TopFiles || e.Len > local[^1].Size)
+                // only the files that may matter get a name: the others are just counted
+                foreach (var e in new FileSystemEnumerable<(string? Name, bool Dir, long Len, long Ticks)>(PathUtil.ToLong(n.Path), (ref FileSystemEntry e) =>
                 {
-                    local.Add(new BigFile(full, e.Len, new DateTime(e.Ticks, DateTimeKind.Utc).ToLocalTime()));
-                    if (local.Count > TopFiles * 2) { local.Sort((a, b) => b.Size.CompareTo(a.Size)); local.RemoveRange(TopFiles, local.Count - TopFiles); }
+                    if (e.IsDirectory) return ((e.Attributes & FileAttributes.ReparsePoint) != 0 ? null : e.FileName.ToString(), true, 0, 0);
+                    long len = e.Length;
+                    return len >= MinDuplicateSize || len > limit ? (e.FileName.ToString(), false, len, e.LastWriteTimeUtc.UtcTicks) : (null, false, len, 0);
+                }, opt))
+                {
+                    if (e.Dir) { if (e.Name != null) (kids ??= new()).Add(new DuNode { Name = e.Name, Path = Path.Combine(n.Path, e.Name), Parent = n }); continue; }
+                    size += e.Len; count++;
+                    if (e.Name != null) (kept ??= new()).Add((Path.Combine(n.Path, e.Name), e.Len, e.Ticks));
                 }
             }
-            lock (gate)
-            {
-                largest.AddRange(local);
-                if (largest.Count > TopFiles * 4) { largest.Sort((a, b) => b.Size.CompareTo(a.Size)); largest.RemoveRange(TopFiles, largest.Count - TopFiles); }
-            }
-            long f = Interlocked.Add(ref files, n.OwnFiles);
-            progress?.Invoke(f);
-            n.Size = n.OwnSize; n.Files = n.OwnFiles;
-            var kids = subdirs.Select(s => new DuNode { Name = s, Path = Path.Combine(n.Path, s), Parent = n }).ToList();
-            if (n.Parent == null)
-                Parallel.ForEach(kids, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2), CancellationToken = ct }, k => Safe(k));
-            else foreach (var k in kids) Safe(k);
-            foreach (var k in kids) { n.Children.Add(k); n.Size += k.Size; n.Files += k.Files; }
-            n.Children.Sort((a, b) => b.Size.CompareTo(a.Size));
+            catch (Exception ex) when (n.Parent != null && ex is not OperationCanceledException) { return; /* unreadable folder: counted as empty */ }
+            n.OwnSize = size; n.OwnFiles = count;
+            if (kids != null) n.Children.AddRange(kids);
+            if (kept != null)
+                lock (gate)
+                    foreach (var f in kept)
+                    {
+                        if (f.Size >= MinDuplicateSize) candidates.Add((f.Size, f.Path));
+                        if (top.Count < TopFiles) top.Enqueue(f, f.Size);
+                        else if (f.Size > top.Peek().Size) top.EnqueueDequeue(f, f.Size);
+                        if (top.Count == TopFiles) Volatile.Write(ref floor, top.Peek().Size);
+                    }
+            long total = Interlocked.Add(ref files, count), now = Environment.TickCount64, last = Volatile.Read(ref lastReport);
+            if (progress != null && now - last >= 30 && Interlocked.CompareExchange(ref lastReport, now, last) == last) progress(total);
+            if (kids != null) add(kids);
         }
 
-        void Safe(DuNode k)
+        TreeWalk.Run<DuNode>(node, Read, TreeWalk.WorkersFor(root), ct);
+        progress?.Invoke(files);
+
+        for (int i = nodes.Count - 1; i >= 0; i--)      // from the deepest up
         {
-            try { Visit(k); }
-            catch (OperationCanceledException) { throw; }
-            catch { /* unreadable folder: counted as empty */ }
+            var n = nodes[i];
+            n.Size += n.OwnSize; n.Files += n.OwnFiles;
+            if (n.Children.Count > 1) n.Children.Sort((a, b) => b.Size.CompareTo(a.Size));
+            if (n.Parent != null) { n.Parent.Size += n.Size; n.Parent.Files += n.Files; }
         }
-
-        Visit(node);
-        largest.Sort((a, b) => b.Size.CompareTo(a.Size));
-        if (largest.Count > TopFiles) largest.RemoveRange(TopFiles, largest.Count - TopFiles);
+        var largest = top.UnorderedItems.Select(x => new BigFile(x.Element.Path, x.Element.Size, new DateTime(x.Element.Ticks, DateTimeKind.Utc).ToLocalTime()))
+            .OrderByDescending(f => f.Size).ToList();
         return new DiskUsageResult { Root = node, Largest = largest, Candidates = candidates, Files = files };
     }
 
@@ -114,31 +120,23 @@ public static class DiskUsage
         var bySize = scan.Candidates.GroupBy(c => c.Size).Where(g => g.Count() > 1).ToList();
         var result = new List<DuplicateGroup>();
         int done = 0;
-        foreach (var sizeGroup in bySize)
+        // Several files at once: the work is mostly the hashing. A hard disk reads one file at a time.
+        var several = new ParallelOptions { MaxDegreeOfParallelism = FastCopy.IsSolidState(scan.Root.Path) ? Math.Clamp(Environment.ProcessorCount, 2, 16) : 1, CancellationToken = ct };
+
+        IEnumerable<List<string>> SameHash(List<string> paths, long limit)
         {
-            ct.ThrowIfCancellationRequested();
-            progress?.Invoke(++done, bySize.Count);
-            var heads = new Dictionary<string, List<string>>();
-            foreach (var (_, path) in sizeGroup)
-            {
-                string? h = Hash(path, 64 * 1024, ct);
-                if (h == null) continue;
-                if (!heads.TryGetValue(h, out var l)) heads[h] = l = new();
-                l.Add(path);
-            }
-            foreach (var headGroup in heads.Values.Where(l => l.Count > 1))
-            {
-                var full = new Dictionary<string, List<string>>();
-                foreach (var path in headGroup)
-                {
-                    string? h = Hash(path, long.MaxValue, ct);
-                    if (h == null) continue;
-                    if (!full.TryGetValue(h, out var l)) full[h] = l = new();
-                    l.Add(path);
-                }
-                foreach (var g in full.Values.Where(l => l.Count > 1)) result.Add(new DuplicateGroup(sizeGroup.Key, g));
-            }
+            var hashes = new string?[paths.Count];
+            Parallel.For(0, paths.Count, several, i => hashes[i] = Hash(paths[i], limit, ct));
+            return paths.Zip(hashes).Where(x => x.Second != null).GroupBy(x => x.Second, x => x.First).Select(g => g.ToList()).Where(l => l.Count > 1);
         }
+
+        Parallel.ForEach(bySize, several, sizeGroup =>
+        {
+            lock (result) progress?.Invoke(++done, bySize.Count);
+            foreach (var headGroup in SameHash(sizeGroup.Select(c => c.Path).ToList(), 64 * 1024))
+                foreach (var g in SameHash(headGroup, long.MaxValue))
+                    lock (result) result.Add(new DuplicateGroup(sizeGroup.Key, g));
+        });
         result.Sort((a, b) => b.Wasted.CompareTo(a.Wasted));
         return result;
     }

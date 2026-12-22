@@ -252,3 +252,154 @@ public sealed class WanderTests : IDisposable
     public void Every_launch_looks_for_the_open_window_under_the_same_name() =>
         Assert.Equal("Wander.78518892C5E7F006", SingleInstance.NameFor("Sample user"));   // a fixed value: it failed with a hash that changes in every process
 }
+
+/// <summary>Reading a tree with several threads: folder sizes, disk usage, the counts before a copy or a deletion.</summary>
+public class TreeWalkTests
+{
+    /// <summary>300 folders, 1,500 files of different sizes, a path past 260 characters, and a junction to a folder outside (not counted, not followed).</summary>
+    private static (long Bytes, int Files, int Folders) Build(string root, string outside)
+    {
+        long bytes = 0; int files = 0, folders = 0;
+        Directory.CreateDirectory(outside); File.WriteAllText(Path.Combine(outside, "keep.txt"), "keep me");
+        void Folder(string d, int depth)
+        {
+            Directory.CreateDirectory(PathUtil.ToLong(d)); folders++;
+            for (int i = 0; i < 5; i++) { int n = (files * 37) % 900 + 1; File.WriteAllBytes(PathUtil.ToLong(Path.Combine(d, $"f{i}.bin")), new byte[n]); bytes += n; files++; }
+            if (depth > 0) for (int i = 0; i < 6; i++) Folder(Path.Combine(d, "sub" + i), depth - 1);
+        }
+        Folder(root, 3);
+        string deep = root;
+        for (int i = 0; i < 6; i++) deep = Path.Combine(deep, new string((char)('a' + i), 60));
+        for (string d = deep; d != root; d = Path.GetDirectoryName(d)!) folders++;
+        Directory.CreateDirectory(@"\\?\" + deep); File.WriteAllBytes(@"\\?\" + Path.Combine(deep, "deep.bin"), new byte[1234]); bytes += 1234; files++;
+        using (var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{Path.Combine(root, "sub0", "link")}\" \"{outside}\"") { UseShellExecute = false, CreateNoWindow = true })!) p.WaitForExit();
+        Assert.True(File.Exists(Path.Combine(root, "sub0", "link", "keep.txt")));
+        return (bytes, files, folders);
+    }
+
+    [Fact]
+    public void Sizes_and_counts_are_exact_and_links_are_not_followed()
+    {
+        using var t = new TempDir();
+        string root = t.Combine("tree"), outside = t.Combine("outside");
+        var (bytes, files, folders) = Build(root, outside);
+        FolderSizes.Invalidate();
+        Assert.Equal(bytes, FolderSizes.Compute(root, default));
+
+        long last = 0;
+        var usage = DiskUsage.Scan(root, default, n => Interlocked.Exchange(ref last, n));
+        Assert.Equal((bytes, (long)files, (long)files, (long)files), (usage.Root.Size, usage.Root.Files, usage.Files, last));
+        void Check(DuNode n)
+        {
+            Assert.Equal(n.OwnSize + n.Children.Sum(c => c.Size), n.Size);
+            Assert.Equal(n.OwnFiles + n.Children.Sum(c => c.Files), n.Files);
+            Assert.Equal(n.Children.OrderByDescending(c => c.Size).Select(c => c.Size), n.Children.Select(c => c.Size));
+            foreach (var c in n.Children) { Assert.Same(n, c.Parent); Assert.Equal(Path.Combine(n.Path, c.Name), c.Path); Check(c); }
+        }
+        Check(usage.Root);
+
+        // the totals of a copy, then the deletion: every item announced, read-only ones included, the target of the link untouched
+        var job = new OperationJob(OpKind.Copy, new[] { root }, t.Combine("copy"));
+        FileOperations.Run(job);
+        Assert.Empty(job.Errors);
+        Assert.Equal((bytes, bytes, files + folders + 1), (job.TotalBytes, job.DoneBytes, job.TotalItems));
+        File.SetAttributes(Path.Combine(root, "sub1", "f0.bin"), FileAttributes.ReadOnly);
+        int found = 0, deleted = 0;
+        FileOperations.DeleteTree(root, default, n => found = n, () => Interlocked.Increment(ref deleted));
+        Assert.Equal((files + folders + 1, files + folders + 1), (found, deleted));
+        Assert.False(Directory.Exists(root));
+        Assert.Equal("keep me", File.ReadAllText(Path.Combine(outside, "keep.txt")));
+    }
+
+    [Fact]
+    public void The_largest_files_are_found_wherever_they_are()
+    {
+        using var t = new TempDir();
+        // more files than the list holds, the big one followed by middle ones in the same folder
+        for (int i = 0; i < 230; i++) File.WriteAllBytes(t.Combine($"a{i:000}.bin"), new byte[10]);
+        File.WriteAllBytes(t.Combine("b.bin"), new byte[9000]);
+        for (int i = 0; i < 50; i++) File.WriteAllBytes(t.Combine($"c{i:00}.bin"), new byte[1000 + i]);
+        var largest = DiskUsage.Scan(t.Path, default).Largest;
+        Assert.Equal(DiskUsage.TopFiles, largest.Count);
+        Assert.Equal(new long[] { 9000 }.Concat(Enumerable.Range(0, 50).Select(i => 1049L - i)), largest.Take(51).Select(f => f.Size));
+        Assert.Equal(File.GetLastWriteTime(t.Combine("b.bin")), largest[0].Modified);
+    }
+
+    [Fact]
+    public void A_canceled_count_deletes_nothing_and_an_error_reaches_the_caller()
+    {
+        using var t = new TempDir();
+        string root = t.Combine("tree");
+        var (_, files, _) = Build(root, t.Combine("outside"));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => FileOperations.DeleteTree(root, cts.Token));
+        Assert.ThrowsAny<OperationCanceledException>(() => DiskUsage.Scan(root, cts.Token));
+        Assert.Equal(files, DiskUsage.Scan(root, default).Files);
+
+        // canceled, then failing, in the middle of the visit: no thread is left reading when the call returns
+        int reading = 0, visited = 0;
+        void Visit(int depth, Action<System.Collections.Generic.List<int>> add, Action act)
+        {
+            Interlocked.Increment(ref reading);
+            try { if (Interlocked.Increment(ref visited) == 50) act(); Thread.Yield(); if (depth < 9) add(new System.Collections.Generic.List<int> { depth + 1, depth + 1 }); }
+            finally { Interlocked.Decrement(ref reading); }
+        }
+        using var later = new CancellationTokenSource();
+        Assert.ThrowsAny<OperationCanceledException>(() => TreeWalk.Run<int>(0, (d, add) => Visit(d, add, later.Cancel), 8, later.Token));
+        Assert.Equal(0, reading); Assert.InRange(visited, 50, 200);
+        visited = 0;
+        Assert.Throws<InvalidDataException>(() => TreeWalk.Run<int>(0, (d, add) => Visit(d, add, () => throw new InvalidDataException()), 8, default));
+        Assert.Equal(0, reading);
+        visited = 0;
+        TreeWalk.Run<int>(0, (d, add) => Visit(d, add, () => { }), 8, default);
+        Assert.Equal(1023, visited);
+        Assert.Throws<DirectoryNotFoundException>(() => FolderSizes.Compute(t.Combine("missing"), default));
+    }
+
+    [Fact]
+    public void Duplicates_are_grouped_the_same_with_several_threads()
+    {
+        using var t = new TempDir();
+        for (int i = 0; i < 40; i++)
+        {
+            // same size and same first 64 KB for all; the end differs from one group of four to the next
+            var data = new byte[200_000 + i % 2 * 1000]; data[^1] = (byte)(i / 4);
+            t.Write($"d{i % 7}/x{i}.bin", ""); File.WriteAllBytes(t.Combine($"d{i % 7}", $"x{i}.bin"), data);
+        }
+        var scan = DiskUsage.Scan(t.Path, default);
+        var steps = new System.Collections.Generic.List<int>();
+        var groups = DiskUsage.FindDuplicates(scan, default, (done, all) => { steps.Add(done); Assert.Equal(2, all); });
+        Assert.Equal(new[] { 1, 2 }, steps);
+        Assert.Equal(20, groups.Count);
+        Assert.All(groups, g => { Assert.Equal(2, g.Paths.Count); Assert.Equal(File.ReadAllBytes(g.Paths[0]), File.ReadAllBytes(g.Paths[1])); });
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => DiskUsage.FindDuplicates(scan, cts.Token));
+    }
+
+    [Fact]
+    public void Verification_sees_one_changed_byte_anywhere_and_can_be_canceled()
+    {
+        using var t = new TempDir();
+        var data = new byte[5_000_003]; new Random(3).NextBytes(data);
+        string a = t.Combine("a.bin"), b = t.Combine("b.bin");
+        File.WriteAllBytes(a, data); File.WriteAllBytes(b, data);
+        var job = new OperationJob(OpKind.Copy, new[] { a }, t.Path);
+        Assert.True(FileOperations.SameContent(job, a, b));
+        foreach (int at in new[] { 0, (1 << 20) - 1, 1 << 20, 3_000_000, data.Length - 1 })
+        {
+            using (var f = File.OpenWrite(b)) { f.Position = at; f.WriteByte((byte)~data[at]); }
+            Assert.False(FileOperations.SameContent(job, a, b));
+            using (var f = File.OpenWrite(b)) { f.Position = at; f.WriteByte(data[at]); }
+        }
+        Assert.True(FileOperations.SameContent(job, a, b));
+        File.WriteAllBytes(b, data[..^1]);
+        Assert.False(FileOperations.SameContent(job, a, b));
+        File.WriteAllBytes(a, Array.Empty<byte>()); File.WriteAllBytes(b, Array.Empty<byte>());
+        Assert.True(FileOperations.SameContent(job, a, b));
+        File.WriteAllBytes(a, data); File.WriteAllBytes(b, data);
+        job.Cancel();
+        Assert.ThrowsAny<OperationCanceledException>(() => FileOperations.SameContent(job, a, b));
+    }
+}

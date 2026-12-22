@@ -81,13 +81,18 @@ public abstract class FileVisual : Grid, IRenameTarget
     private Action? _cancel;
     private bool _finishing;
 
+    // Settings and labels can change while a row is out of the window: only then is it filled again when it comes back.
+    private int _seen;
+    private static int _version;
+    static FileVisual() { AppSettings.Changed += () => _version++; LabelStore.Changed += () => _version++; }
+
     protected FileVisual()
     {
         Background = Brushes.Transparent;
         RenderOptions.SetBitmapScalingMode(Icon, BitmapScalingMode.HighQuality);
         Icon.IsHitTestVisible = false;
         DataContextChanged += (_, e) => Rebind(e.OldValue as FileItem, e.NewValue as FileItem);
-        Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; LabelStore.Changed += OnSettingsChanged; if (Item != null) Refresh(); };
+        Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; LabelStore.Changed += OnSettingsChanged; if (Item != null && _seen != _version) Refresh(); };
         Unloaded += (_, _) => { AppSettings.Changed -= OnSettingsChanged; LabelStore.Changed -= OnSettingsChanged; };
     }
 
@@ -172,6 +177,7 @@ public abstract class FileVisual : Grid, IRenameTarget
     /// <summary>Fills the controls from the current item.</summary>
     protected virtual void Refresh()
     {
+        _seen = _version;
         var it = Item!;
         NameText.Text = it.DisplayName(AppSettings.Current.ShowExtensions);
         Opacity = it.IsHidden ? 0.55 : 1.0;
