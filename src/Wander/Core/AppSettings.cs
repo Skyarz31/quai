@@ -103,12 +103,8 @@ public sealed class AppSettings
     public static void Load()
     {
         if (!ReadOnly) Wander.Services.FormerName.CopyData();
-        try
-        {
-            if (File.Exists(FilePath))
-                Current = JsonSerializer.Deserialize(File.ReadAllText(FilePath), SettingsJson.Default.AppSettings) ?? new AppSettings();
-        }
-        catch { Current = new AppSettings(); }
+        Current = SafeFile.Read(FilePath, t => JsonSerializer.Deserialize(t, SettingsJson.Default.AppSettings), out var result) ?? new AppSettings();
+        LoadResult = result;
         if (Current.Palette != "v2") // old settings: theme auto|light|dark + palette vice|classic
         {
             Current.Theme = Current.Palette == "classic" ? (Current.Theme == "auto" ? "system" : Current.Theme) : "vice";
@@ -123,13 +119,16 @@ public sealed class AppSettings
     /// <summary>True in test mode (--secondary / --bench): nothing is written to the user's settings.</summary>
     public static bool ReadOnly;
 
+    /// <summary>How the last <see cref="Load"/> went. When the file could not be read at all, nothing is saved: it may still be good.</summary>
+    internal static SafeFile.Result LoadResult { get; private set; } = SafeFile.Result.None;
+
     public static void Save()
     {
-        if (ReadOnly) return;
+        if (ReadOnly || LoadResult == SafeFile.Result.Locked) return;
         try
         {
             Directory.CreateDirectory(Dir);
-            File.WriteAllText(FilePath, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
+            SafeFile.Write(FilePath, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
         }
         catch { /* a lost setting must never crash the application */ }
     }

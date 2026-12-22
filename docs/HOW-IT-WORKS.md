@@ -35,7 +35,7 @@ See the [measurements](PERF.md).
 
 A disk needs time to write a big file: about 50 seconds for 10 GB on a hard disk. Wander does not make you wait for it.
 
-**Copying.** The copy is made in memory, and you can use it at once. Windows writes it to the disk in the background. The original is still there, so nothing can be lost.
+**Copying.** The copy is made in memory, and you can use it at once. Windows writes it to the disk in the background. The original is still there: if the power goes off in the meantime, check the copy or make it again.
 
 **Moving to another drive.** Here the original has to go, so Wander is careful:
 
@@ -61,7 +61,7 @@ A disk needs time to write a big file: about 50 seconds for 10 GB on a hard disk
 
 | What | Where |
 |---|---|
-| Settings | `%APPDATA%\Wander` |
+| Settings, and their previous version in case the file is damaged | `%APPDATA%\Wander` |
 | Default for folders, Win+E, start with Windows | your account's registry (`HKCU`), previous values restored when turned off |
 | Moves that are not finished yet | `%APPDATA%\Wander\moving`, emptied when they are |
 | Administrator companion | `C:\Program Files\Wander` and one scheduled task |

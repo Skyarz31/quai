@@ -76,7 +76,7 @@ public sealed partial class MainWindow
         }
         foreach (var (name, path) in new[] { (Tr("Desktop"), Known.Desktop), (Tr("Downloads"), Known.Downloads), (Tr("Documents"), Known.Documents), (Tr("Pictures"), Known.Pictures), (Tr("Music"), Known.Music), (Tr("Videos"), Known.Videos), (Tr("Home folder"), Known.Home) })
             if (!string.IsNullOrEmpty(path) && Directory.Exists(path)) { string p = path; C(Tr("Go to: {0}", name), "Navigation", "", () => Navigate(p), "\uE8DA"); }
-        foreach (var f in AppSettings.Current.Favorites.Where(Directory.Exists)) { string p = f; C(Tr("Go to favorite: {0}", PathUtil.DisplayTitle(f)), "Favorites", "", () => Navigate(p), "\uE734"); }
+        foreach (var f in AppSettings.Current.Favorites.Where(Reach.MayExist)) { string p = f; C(Tr("Go to favorite: {0}", PathUtil.DisplayTitle(f)), "Favorites", "", () => Navigate(p), "\uE734"); }
         foreach (var d in DriveInfo.GetDrives()) { string p = d.Name; C(Tr("Go to drive {0}", d.Name.TrimEnd('\\')), "Drives", "", () => Navigate(p), "\uEDA2"); }
 
         C("New tab", "Tabs", "Ctrl+T", () => OpenInNewTab(_view.Path), "\uE710");

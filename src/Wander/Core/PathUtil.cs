@@ -19,6 +19,7 @@ public static class PathUtil
     public static string? ValidateName(string name)
     {
         if (string.IsNullOrWhiteSpace(name)) return Tr("The name cannot be empty.");
+        if (name.Length > 255) return Tr("This name is too long (255 characters at most).");
         if (name.IndexOfAny(Invalid) >= 0) return Tr("A name cannot contain: \\ / : * ? \" < > |");
         if (name.EndsWith('.') || name.EndsWith(' ')) return Tr("A name cannot end with a dot or a space.");
         if (name is "." or "..") return Tr("This name is not valid.");
@@ -30,13 +31,14 @@ public static class PathUtil
     }
 
     /// <summary>First free name in <paramref name="dir"/>: "base", "base (2)", "base (3)"…</summary>
-    public static string UniqueName(string dir, string name, bool isDir, string suffix = "")
+    /// <param name="taken">Full paths that are not free although nothing exists there yet.</param>
+    public static string UniqueName(string dir, string name, bool isDir, string suffix = "", Func<string, bool>? taken = null)
     {
         string stem = isDir ? name : Path.GetFileNameWithoutExtension(name);
         string ext = isDir ? "" : Path.GetExtension(name);
         string candidate = stem + suffix + ext;
         int i = 2;
-        while (Exists(Path.Combine(dir, candidate)))
+        while (taken != null && taken(Path.Combine(dir, candidate)) || Exists(Path.Combine(dir, candidate)))      // "taken" first: a file that is no longer taken exists
             candidate = $"{stem}{suffix} ({i++}){ext}";
         return candidate;
     }

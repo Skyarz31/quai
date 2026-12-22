@@ -33,29 +33,6 @@ internal static class NativeMethods
     [DllImport("gdi32.dll")]
     public static extern bool DeleteObject(IntPtr h);
 
-    // ---------- Corbeille ----------
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct SHFILEOPSTRUCT
-    {
-        public IntPtr hwnd;
-        public uint wFunc;
-        [MarshalAs(UnmanagedType.LPWStr)] public string pFrom;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? pTo;
-        public ushort fFlags;
-        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
-        public IntPtr hNameMappings;
-        [MarshalAs(UnmanagedType.LPWStr)] public string? lpszProgressTitle;
-    }
-
-    public const uint FO_DELETE = 3;
-    public const ushort FOF_SILENT = 0x4;
-    public const ushort FOF_NOCONFIRMATION = 0x10;
-    public const ushort FOF_ALLOWUNDO = 0x40;
-    public const ushort FOF_NOERRORUI = 0x400;
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    public static extern int SHFileOperationW(ref SHFILEOPSTRUCT op);
-
     // ---------- Copy with progress ----------
     public delegate uint CopyProgressRoutine(long total, long transferred, long streamSize, long streamTransferred,
         uint streamNumber, uint reason, IntPtr src, IntPtr dst, IntPtr data);

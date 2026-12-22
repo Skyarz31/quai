@@ -24,7 +24,7 @@ namespace Wander.Views;
 /// </summary>
 public sealed partial class FolderView : Grid
 {
-    private readonly ListBox _list = new();
+    private readonly FileList _list = new();
     private readonly FileHeader _header;
     private readonly BulkCollection _items = new();
     private readonly List<FileItem> _all = new();
@@ -185,7 +185,9 @@ public sealed partial class FolderView : Grid
         LoadSort(path);
         _header.Update();
         _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
-        ConfigureWatcher(path);
+        StopWatching();
+        bool remote = Reach.IsRemote(path);
+        if (!remote) Watch(path, MakeWatcher(path));
         ResetCloud();
         _loadClock.Restart();
         LastFirstPaintMs = 0;
@@ -200,6 +202,13 @@ public sealed partial class FolderView : Grid
             try
             {
                 string sortCol = SortColumn; bool sortDesc = SortDescending;
+                if (remote && !FolderReader.IsVirtual(path))
+                {
+                    // everything that asks the other computer happens here: it may be off, and take 40 s to say so
+                    if (!Directory.Exists(path)) throw new DirectoryNotFoundException();
+                    var w = MakeWatcher(path);
+                    Dispatcher.BeginInvoke(() => { if (cts.IsCancellationRequested) w?.Dispose(); else Watch(path, w); });
+                }
                 FolderReader.Read(path, s.ShowHidden, sortCol, sortDesc, cts.Token, (items, final) =>
                 {
                     if (cts.IsCancellationRequested) return;
@@ -317,7 +326,7 @@ public sealed partial class FolderView : Grid
         }
         else if (_keepSelection != null && _keepSelection.Count > 0)
         {
-            foreach (var it in _items) if (_keepSelection.Contains(it.Name)) _list.SelectedItems.Add(it);
+            _list.Select(_items.Where(it => _keepSelection.Contains(it.Name)).ToList());
         }
         _selectName = null; _keepSelection = null;
     }
@@ -383,7 +392,7 @@ public sealed partial class FolderView : Grid
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
         Sorting.Sort(_all, SortColumn, SortDescending, Group);
         ReplaceShown();
-        foreach (var it in _items) if (keep.Contains(it.Name)) _list.SelectedItems.Add(it);
+        if (keep.Count > 0) _list.Select(_items.Where(it => keep.Contains(it.Name)).ToList());
         _header.Update();
     }
 
@@ -562,22 +571,16 @@ public sealed partial class FolderView : Grid
     public void InvertSelection()
     {
         var sel = new HashSet<FileItem>(Selected);
-        _list.UnselectAll();
-        foreach (var i in _items) if (!sel.Contains(i)) _list.SelectedItems.Add(i);
+        _list.Select(_items.Where(i => !sel.Contains(i)).ToList());
     }
 
     /// <summary>Adds (or removes) every shown item matching <paramref name="match"/> to the selection.</summary>
     public int SelectWhere(Func<FileItem, bool> match, bool select)
     {
-        int n = 0;
-        foreach (var i in _items.ToList())
-        {
-            if (!match(i)) continue;
-            n++;
-            if (select) { if (!_list.SelectedItems.Contains(i)) _list.SelectedItems.Add(i); }
-            else _list.SelectedItems.Remove(i);
-        }
-        return n;
+        var hit = _items.Where(match).ToHashSet();
+        var before = Selected.ToHashSet();
+        _list.Select(_items.Where(i => select ? hit.Contains(i) || before.Contains(i) : before.Contains(i) && !hit.Contains(i)).ToList());
+        return hit.Count;
     }
 
     public System.Collections.Generic.IList<FileItem> ShownItems => _items;
@@ -874,6 +877,7 @@ public sealed partial class FolderView : Grid
             if (new Rect(origin, new Size(cw, c.ActualHeight)).IntersectsWith(rect)) hit.Add(it);
         }
         var current = new HashSet<FileItem>(Selected);
+        if (current.Count(it => !hit.Contains(it)) + hit.Count(it => !current.Contains(it)) > 50) { _list.Select(_items.Where(hit.Contains).ToList()); return; }
         foreach (var it in current) if (!hit.Contains(it)) _list.SelectedItems.Remove(it);
         foreach (var it in hit) if (!current.Contains(it)) _list.SelectedItems.Add(it);
     }
@@ -999,8 +1003,7 @@ public sealed partial class FolderView : Grid
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && cur >= 0)
         {
             int a = Math.Min(cur, next), b = Math.Max(cur, next);
-            _list.UnselectAll();
-            for (int i = a; i <= b; i++) _list.SelectedItems.Add(_items[i]);
+            _list.Select(_items.Skip(a).Take(b - a + 1).ToList());
         }
         else
         {
@@ -1109,7 +1112,7 @@ public sealed partial class FolderView : Grid
     //  Folder tracking (FileSystemWatcher): incremental updates
     // =====================================================================================================
 
-    private void ConfigureWatcher(string path)
+    private void StopWatching()
     {
         if (_watcher != null)
         {
@@ -1118,7 +1121,17 @@ public sealed partial class FolderView : Grid
             _watcher = null;
         }
         lock (_pendingLock) _pending.Clear();
-        if (FolderReader.IsVirtual(path) || !Directory.Exists(path)) return;
+    }
+
+    private void Watch(string path, FileSystemWatcher? w)
+    {
+        if (w == null || path != _path || _watcher != null) { w?.Dispose(); return; }
+        _watcher = w;
+    }
+
+    private FileSystemWatcher? MakeWatcher(string path)
+    {
+        if (FolderReader.IsVirtual(path) || !Directory.Exists(path)) return null;
         try
         {
             var w = new FileSystemWatcher(path)
@@ -1131,11 +1144,11 @@ public sealed partial class FolderView : Grid
             w.Deleted += (_, e) => Enqueue(e.Name);
             w.Changed += (_, e) => Enqueue(e.Name);
             w.Renamed += (_, e) => { Enqueue(e.OldName); Enqueue(e.Name); };
-            w.Error += (_, _) => Dispatcher.BeginInvoke(() => { if (_loaded) Refresh(); });
+            w.Error += (_, _) => Dispatcher.BeginInvoke(() => { if (_loaded && ReferenceEquals(w, _watcher)) Refresh(); });
             w.EnableRaisingEvents = true;
-            _watcher = w;
+            return w;
         }
-        catch { /* network folder or insufficient rights: no tracking, manual refresh still works */ }
+        catch { return null; /* network folder or insufficient rights: no tracking, manual refresh still works */ }
     }
 
     private void Enqueue(string? name)

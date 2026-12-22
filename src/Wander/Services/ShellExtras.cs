@@ -122,45 +122,84 @@ public static class ShellExtras
 
     // ---------- ZIP ----------
     /// <summary>Compresses the items into a .zip in the destination folder (never overwrites). Returns the zip path.</summary>
-    public static Task<string> ZipAsync(IReadOnlyList<string> paths, string destDir)
+    /// <param name="missed">Receives what could not be read, and is therefore not in the archive.</param>
+    public static Task<string> ZipAsync(IReadOnlyList<string> paths, string destDir, List<string>? missed = null)
     {
         return Task.Run(() =>
         {
             string baseName = paths.Count == 1 ? Path.GetFileNameWithoutExtension(paths[0].TrimEnd('\\')) : "Archive";
             if (paths.Count == 1 && Directory.Exists(paths[0])) baseName = Path.GetFileName(paths[0].TrimEnd('\\'));
             string zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));
-            using (var fs = new FileStream(PathUtil.ToLong(zip), FileMode.CreateNew))
-            using (var za = new ZipArchive(fs, ZipArchiveMode.Create))
+            missed ??= new();
+            try
             {
+                using var fs = new FileStream(PathUtil.ToLong(zip), FileMode.CreateNew);
+                using var za = new ZipArchive(fs, ZipArchiveMode.Create);
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in paths)
                 {
-                    string trimmed = p.TrimEnd('\\');
-                    string root = Path.GetDirectoryName(trimmed) ?? "";
-                    if (Directory.Exists(p)) AddDir(za, trimmed, root, zip);
-                    else AddFile(za, trimmed, root, zip);
+                    string item = p.TrimEnd('\\'), name = Path.GetFileName(item);
+                    bool dir = Directory.Exists(p);
+                    // two items of the same name (from a search): two names in the archive, or it could not be extracted
+                    string stem = dir ? name : Path.GetFileNameWithoutExtension(name), ext = dir ? "" : Path.GetExtension(name), entry = name;
+                    for (int n = 2; !names.Add(entry); n++) entry = $"{stem} ({n}){ext}";
+                    if (dir) AddDir(za, item, entry, zip, missed, new List<string>());
+                    else AddFile(za, item, entry, zip, missed);
                 }
             }
+            catch { try { File.Delete(PathUtil.ToLong(zip)); } catch { } throw; }      // disk full…: no half archive left behind
             return zip;
         });
     }
 
-    private static void AddFile(ZipArchive za, string file, string root, string zipPath)
+    private static void AddFile(ZipArchive za, string file, string entry, string zipPath, List<string> missed)
     {
         if (string.Equals(file, zipPath, StringComparison.OrdinalIgnoreCase)) return;
-        string entry = Path.GetRelativePath(root, file).Replace('\\', '/');
-        try { za.CreateEntryFromFile(PathUtil.ToLong(file), entry, CompressionLevel.Optimal); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        FileStream from;
+        // a document open in another program can be read, unless that program forbids it
+        try { from = new FileStream(PathUtil.ToLong(file), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { missed.Add(file); return; }
+        using (from)
+        {
+            var e = za.CreateEntry(entry, CompressionLevel.Optimal);
+            try { var d = File.GetLastWriteTime(PathUtil.ToLong(file)); if (d.Year is >= 1980 and <= 2107) e.LastWriteTime = d; } catch { }
+            using var to = e.Open();
+            var buffer = new byte[1 << 20];
+            while (true)
+            {
+                int n;
+                try { n = from.Read(buffer, 0, buffer.Length); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { missed.Add(file); return; }      // damaged disk, network gone, locked part
+                if (n == 0) return;
+                to.Write(buffer, 0, n);
+            }
+        }
     }
 
-    private static void AddDir(ZipArchive za, string dir, string root, string zipPath)
+    /// <param name="links">The real folders reached through links on the way: a link that leads back to one of them would never end.</param>
+    private static void AddDir(ZipArchive za, string dir, string entry, string zipPath, List<string> missed, List<string> links)
     {
-        string rel = Path.GetRelativePath(root, dir).Replace('\\', '/') + "/";
-        za.CreateEntry(rel);
-        var opt = new EnumerationOptions { RecurseSubdirectories = true, IgnoreInaccessible = true, AttributesToSkip = 0 };
-        foreach (var e in new DirectoryInfo(PathUtil.ToLong(dir)).EnumerateFileSystemInfos("*", opt))
+        za.CreateEntry(entry + "/");
+        FileSystemInfo[] items;
+        for (int i = 0; ; i++)
         {
-            string full = e.FullName.StartsWith(@"\\?\") ? e.FullName.Substring(4) : e.FullName;
-            if (e is DirectoryInfo) za.CreateEntry(Path.GetRelativePath(root, full).Replace('\\', '/') + "/");
-            else AddFile(za, full, root, zipPath);
+            try { items = new DirectoryInfo(PathUtil.ToLong(dir)).GetFileSystemInfos("*", new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = 0 }); break; }
+            catch (IOException) when (i < 3) { System.Threading.Thread.Sleep(50); }        // held for an instant by another program
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { missed.Add(dir); return; }
+        }
+        foreach (var e in items)
+        {
+            string full = Path.Combine(dir, e.Name), name = entry + "/" + e.Name;
+            if (e is not DirectoryInfo) { AddFile(za, full, name, zipPath, missed); continue; }
+            var below = links;
+            if ((e.Attributes & FileAttributes.ReparsePoint) != 0 && e.LinkTarget != null)
+            {
+                string? real = SameItem.RealPath(full);
+                if (real == null) { missed.Add(full); continue; }
+                if (links.Contains(real, StringComparer.OrdinalIgnoreCase) || SameItem.IsInside(full, dir)) continue;       // its content is already in the archive
+                below = new List<string>(links) { real };
+            }
+            AddDir(za, full, name, zipPath, missed, below);
         }
     }
 

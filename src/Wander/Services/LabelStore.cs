@@ -27,6 +27,7 @@ public static class LabelStore
     };
 
     private static Dictionary<string, int>? _map;
+    private static bool _unreadable;      // never write over labels that could not be read
     private static readonly object Gate = new();
     public static event Action? Changed;
     public static string FilePath => Path.Combine(Wander.Core.AppSettings.Dir, "labels.json");
@@ -40,13 +41,9 @@ public static class LabelStore
         lock (Gate)
         {
             if (_map != null) return _map;
-            try
-            {
-                if (File.Exists(File_))
-                    _map = new Dictionary<string, int>(JsonSerializer.Deserialize(File.ReadAllText(File_), LabelsJson.Default.DictionaryStringInt32) ?? new(), StringComparer.OrdinalIgnoreCase);
-            }
-            catch { }
-            return _map ??= new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var read = Wander.Core.SafeFile.Read(File_, t => JsonSerializer.Deserialize(t, LabelsJson.Default.DictionaryStringInt32), out var result);
+            _unreadable = result == Wander.Core.SafeFile.Result.Locked;
+            return _map = new Dictionary<string, int>(read ?? new(), StringComparer.OrdinalIgnoreCase);
         }
     }
 
@@ -95,11 +92,11 @@ public static class LabelStore
     {
         try
         {
-            if (Wander.Core.AppSettings.ReadOnly && OverridePath == null) return;
+            if (Wander.Core.AppSettings.ReadOnly && OverridePath == null || _unreadable) return;
             Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
             Dictionary<string, int> copy;
             lock (Gate) copy = new(Map());
-            File.WriteAllText(File_, JsonSerializer.Serialize(copy, LabelsJson.Default.DictionaryStringInt32));
+            Wander.Core.SafeFile.Write(File_, JsonSerializer.Serialize(copy, LabelsJson.Default.DictionaryStringInt32));
         }
         catch { }
     }

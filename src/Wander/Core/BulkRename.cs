@@ -107,41 +107,73 @@ public static class BulkRename
     };
 
     /// <summary>
-    /// Applies the plan in two steps (temporary name, then final name) so that swaps and chains (a→b, b→c) do not trip over each other.
-    /// If anything fails along the way, everything done so far is undone. Returns the (old path, new path) pairs that succeeded.
+    /// Applies the plan. Each item goes straight to its new name, in an order that frees every name before it is needed (b→c, then a→b), so that a
+    /// program or a PC that stops in the middle leaves only old names and new names. Only a swap (a→b and b→a) needs a temporary name, for one item,
+    /// and that name still contains the old one. If anything fails, what was done is undone. Returns the (old path, new path) pairs in effect.
     /// </summary>
     public static List<(string From, string To)> Apply(IEnumerable<RenamePlan> plan, out string? error)
     {
         error = null;
-        var todo = plan.Where(p => p.Problem == null && p.NewName != p.Entry.OldName).ToList();
-        var stage1 = new List<(string Orig, string Temp, string Final)>();
+        var todo = plan.Where(p => p.Problem == null && p.NewName != p.Entry.OldName)
+            .Select(p => new Item(Path.Combine(p.Entry.Dir, p.Entry.OldName), Path.Combine(p.Entry.Dir, p.NewName), p.Entry.IsDir)).ToList();
+        var byOld = new Dictionary<string, Item>(StringComparer.OrdinalIgnoreCase);
+        foreach (var i in todo) byOld[i.From] = i;
+        var steps = new List<(string From, string To, bool IsDir)>();         // everything done to the disk, to undo it in reverse
+        var parked = new Stack<Item>();
         try
         {
-            foreach (var p in todo)
+            foreach (var first in todo)
             {
-                string orig = Path.Combine(p.Entry.Dir, p.Entry.OldName);
-                string temp = Path.Combine(p.Entry.Dir, ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 10));
-                Move(orig, temp, p.Entry.IsDir);
-                stage1.Add((orig, temp, Path.Combine(p.Entry.Dir, p.NewName)));
+                // follow who holds the wanted name, then rename from the end of that chain back to the start
+                var chain = new Stack<Item>();
+                for (var i = first; !i.Done;)
+                {
+                    chain.Push(i); i.Done = true;
+                    if (!byOld.TryGetValue(i.To, out var holder) || ReferenceEquals(holder, i)) break;
+                    if (holder.Done)
+                    {
+                        if (chain.Contains(holder))       // a circle: this one waits under another name
+                        {
+                            string temp = TempName(holder.From);
+                            Step(holder.From, temp, holder.IsDir);
+                            holder.Now = temp; parked.Push(holder);
+                        }
+                        break;
+                    }
+                    i = holder;
+                }
+                while (chain.Count > 0) { var i = chain.Pop(); if (i.Now == i.From) Step(i.From, i.To, i.IsDir); }
+                while (parked.Count > 0) { var i = parked.Pop(); Step(i.Now, i.To, i.IsDir); }
             }
         }
         catch (Exception ex)
         {
             error = ex.Message;
-            foreach (var s in stage1) { try { Move(s.Temp, s.Orig, Directory.Exists(PathUtil.ToLong(s.Temp))); } catch { } }
-            return new();
-        }
-        var done = new List<(string, string)>();
-        foreach (var s in stage1)
-        {
-            try { Move(s.Temp, s.Final, Directory.Exists(PathUtil.ToLong(s.Temp))); done.Add((s.Orig, s.Final)); }
-            catch (Exception ex)
+            for (int n = steps.Count - 1; n >= 0; n--)
             {
-                error = ex.Message;
-                try { Move(s.Temp, s.Orig, Directory.Exists(PathUtil.ToLong(s.Temp))); } catch { }
+                try { Move(steps[n].To, steps[n].From, steps[n].IsDir); steps.RemoveAt(n); }
+                catch { /* stays under its new name: still in the list, so it can be undone later */ }
             }
+            return steps.Where(s => byOld.ContainsKey(s.From)).Select(s => (s.From, s.To)).ToList();
         }
-        return done;
+        return todo.Select(i => (i.From, i.To)).ToList();
+
+        void Step(string from, string to, bool isDir) { Move(from, to, isDir); steps.Add((from, to, isDir)); }
+    }
+
+    private sealed class Item
+    {
+        public Item(string from, string to, bool isDir) { From = Now = from; To = to; IsDir = isDir; }
+        public readonly string From, To;
+        public readonly bool IsDir;
+        public string Now;
+        public bool Done;
+    }
+
+    private static string TempName(string path)
+    {
+        string name = Path.GetFileName(path);
+        return Path.Combine(Path.GetDirectoryName(path)!, (name.Length > 235 ? name.Substring(0, 235) : name) + ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 8));
     }
 
     private static void Move(string from, string to, bool isDir)

@@ -364,7 +364,7 @@ public sealed partial class MainWindow : Window
     private void RestoreSession()
     {
         var s = AppSettings.Current;
-        var paths = s.Tabs.Where(p => FolderReader.IsVirtual(p) || Directory.Exists(p)).ToList();
+        var paths = s.Tabs.Where(Reach.MayExist).ToList();
         if (paths.Count == 0) paths.Add(Known.Home);
         foreach (var p in paths) _tabs.Tabs.Add(new TabState { Path = p });
         _tabL = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
@@ -388,6 +388,14 @@ public sealed partial class MainWindow : Window
             KeptOriginals.Enabled = true;
             KeptOriginals.PutBack += p => Dispatcher.BeginInvoke(() => Toast.Show(Tr("The copy of {0} was not finished: the original is back in its place.", System.IO.Path.GetFileName(p)), true));
             KeptOriginals.Resume();
+            string? settings = AppSettings.LoadResult switch
+            {
+                SafeFile.Result.FromBackup => Tr("Your settings file was damaged or missing: the previous version was put back."),
+                SafeFile.Result.Damaged => Tr("Your settings file was damaged and could not be recovered. It is kept as settings.json.damaged."),
+                SafeFile.Result.Locked => Tr("Your settings file is in use by another program. Nothing will be saved this time: restart Wander."),
+                _ => null,
+            };
+            if (settings != null) Dispatcher.BeginInvoke(new Action(() => Toast.Show(settings, true)), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         }
         Dispatcher.BeginInvoke(new Action(RecoverInterruptedOperations), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Dispatcher.BeginInvoke(new Action(() =>
@@ -403,7 +411,7 @@ public sealed partial class MainWindow : Window
         {
             string d0 = sp0.Contains('|') ? sp0.Substring(0, sp0.IndexOf('|')) : sp0;
             if (d0.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) d0 = ShellFolders.Resolve(d0) ?? d0;   // "Wander.exe shell:RecycleBinFolder"
-            if (FolderReader.IsVirtual(d0) || Directory.Exists(d0))
+            if (Reach.MayExist(d0))
             {
                 var nt = new TabState { Path = d0 };
                 _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1, nt);
@@ -471,7 +479,7 @@ public sealed partial class MainWindow : Window
         if (!FolderReader.IsVirtual(path))
         {
             if (path.Length == 2 && path[1] == ':') path += "\\";
-            if (!Directory.Exists(path))
+            if (!Reach.MayExist(path))
             {
                 // Like the Explorer address bar: a command (notepad, shell:startup, https://…) is launched.
                 var rt = RunCommand.Resolve(spec, _view.Path);
@@ -579,7 +587,7 @@ public sealed partial class MainWindow : Window
     /// <param name="select">The name of an item to select once the folder is read.</param>
     public void OpenInNewTab(string path, string? select = null)
     {
-        if (!FolderReader.IsVirtual(path) && !Directory.Exists(path)) return;
+        if (!Reach.MayExist(path)) return;
         var t = new TabState { Path = path };
         int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);

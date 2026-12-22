@@ -118,11 +118,11 @@ public sealed partial class MainWindow
     private void OpenWorkspace(Workspace ws)
     {
         var old = _tabs.Tabs.ToList();
-        foreach (var p in ws.Tabs.Where(p => FolderReader.IsVirtual(p) || Directory.Exists(p))) OpenInNewTab(p);
+        foreach (var p in ws.Tabs.Where(Reach.MayExist)) OpenInNewTab(p);
         if (_tabs.Tabs.Count == old.Count) { Toast.Show(Tr("None of the folders of this workspace exist any more."), true); return; }
         foreach (var t in old) CloseTab(t);
         if (_dual != ws.Dual) ToggleDualPane();
-        if (_dual && ws.Right.Length > 0 && Directory.Exists(ws.Right)) { SetActivePane(1); Navigate(ws.Right); SetActivePane(0); }
+        if (_dual && ws.Right.Length > 0 && Reach.MayExist(ws.Right)) { SetActivePane(1); Navigate(ws.Right); SetActivePane(0); }
     }
 
     private void DeleteWorkspace(Workspace ws)

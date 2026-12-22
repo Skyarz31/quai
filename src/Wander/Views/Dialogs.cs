@@ -45,13 +45,7 @@ public static class Dialogs
         var w = Create(owner, title, 460);
         var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
         stack.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14 });
-        if (names != null)
-        {
-            var list = names.ToList();
-            var box = new TextBlock { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Text = string.Join("\n", list.Take(6).Select(n => "• " + n)) + (list.Count > 6 ? "\n" + Tr("… and {0} more", list.Count - 6) : "") };
-            box.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
-            stack.Children.Add(box);
-        }
+        if (names != null) stack.Children.Add(NameList(names));
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
         var cancel = MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["WanderButton"], isDefault: danger, isCancel: true);
         var ok = MakeButton(confirmText, (Style)Application.Current.Resources[danger ? "DangerButton" : "AccentButton"], isDefault: !danger);
@@ -66,11 +60,20 @@ public static class Dialogs
         return result;
     }
 
-    public static void Info(Window? owner, string title, string message)
+    private static TextBlock NameList(IEnumerable<string> names)
+    {
+        var list = names.ToList();
+        var box = new TextBlock { Margin = new Thickness(0, 12, 0, 0), TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Text = string.Join("\n", list.Take(6).Select(n => "• " + n)) + (list.Count > 6 ? "\n" + Tr("… and {0} more", list.Count - 6) : "") };
+        box.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        return box;
+    }
+
+    public static void Info(Window? owner, string title, string message, IEnumerable<string>? names = null)
     {
         var w = Create(owner, title, 440);
         var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
         stack.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, FontSize = 14 });
+        if (names != null) stack.Children.Add(NameList(names));
         var ok = MakeButton("OK", (Style)Application.Current.Resources["AccentButton"], true, true);
         ok.HorizontalAlignment = HorizontalAlignment.Right; ok.Margin = new Thickness(0, 18, 0, 0);
         ok.Click += (_, _) => w.Close();

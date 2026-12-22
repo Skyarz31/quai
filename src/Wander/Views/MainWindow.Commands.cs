@@ -151,8 +151,10 @@ public sealed partial class MainWindow
     private async void ShowProblems(OperationJob job, List<Problem> problems)
     {
         var protectedOnes = problems.Where(p => p.AdminMayHelp).ToList();
+        List<string>? handled = null;
         if (protectedOnes.Count > 0 && await WithCompanionAsync(job, protectedOnes))
         {
+            handled = protectedOnes.Select(p => p.Path).ToList();
             problems = problems.Where(p => !p.AdminMayHelp).ToList();
             if (problems.Count == 0) return;
         }
@@ -162,7 +164,7 @@ public sealed partial class MainWindow
         if (answer == ProblemAnswer.Retry)
         {
             if (deleting) Enqueue(new OperationJob(job.Kind, problems.Select(p => p.Path).ToList()));
-            else Enqueue(new OperationJob(job.Kind, job.Sources.ToList(), job.DestDir) { ResumeMode = true });
+            else Enqueue(job.Retry(handled));
         }
         else if (answer == ProblemAnswer.CloseProgram)
         {
@@ -173,7 +175,7 @@ public sealed partial class MainWindow
                 if (!await CloseProgramsAsync(progs)) return;
                 await Task.Delay(300);   // Windows releases the file a moment after the program ends
                 if (deleting) Enqueue(new OperationJob(job.Kind, problems.Select(p => p.Path).ToList()));
-                else Enqueue(new OperationJob(job.Kind, job.Sources.ToList(), job.DestDir) { ResumeMode = true });
+                else Enqueue(job.Retry(handled));
             }
         }
         else if (answer == ProblemAnswer.RetryAsAdmin)

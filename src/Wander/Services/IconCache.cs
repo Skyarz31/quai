@@ -207,6 +207,7 @@ public static class IconCache
         var jobs = new List<(string Path, System.Threading.Tasks.TaskCompletionSource<ImageSource?> Done)>();
         foreach (var path in paths)
         {
+            if (Reach.IsRemote(path)) continue;
             var done = new System.Threading.Tasks.TaskCompletionSource<ImageSource?>();
             if (Ahead.TryAdd(path, done)) jobs.Add((path, done));
         }
@@ -224,9 +225,9 @@ public static class IconCache
 
     private static ImageSource? LoadPath(string path) => Load(path, NativeMethods.SHGFI_ICON, 0, false);
 
-    /// <summary>Icon of a specific path (sidebar, tabs).</summary>
+    /// <summary>Icon of a specific path (sidebar, tabs). A folder of the network gets the ordinary one: its computer may be off, and asking takes 40 s.</summary>
     public static ImageSource? ForPath(string path) =>
-        Ahead.TryRemove(path, out var ahead) && ahead.Task.Result is { } ready ? ready : LoadPath(path);
+        Reach.IsRemote(path) ? FolderIcon() : Ahead.TryRemove(path, out var ahead) && ahead.Task.Result is { } ready ? ready : LoadPath(path);
 
     private static ImageSource? Load(string path, uint flags, uint attrs, bool _)
     {

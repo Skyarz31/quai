@@ -108,7 +108,7 @@ public sealed class Sidebar : Grid
                 _nodes.Add(Header(Tr("Favorites"), "fav"));
                 var favs = AppSettings.Current.Favorites;
                 if (favs.Count == 0) _nodes.Add(new NavNode { Kind = NavKind.Header, Name = Tr("Drag a folder here"), Section = "hint" });
-                foreach (var f in favs.Where(Directory.Exists))
+                foreach (var f in favs.Where(Reach.MayExist))
                     _nodes.Add(Folder(f, 0, "fav", true));
             }
             else if (section == "pc")
@@ -200,7 +200,7 @@ public sealed class Sidebar : Grid
             ("desktop", Tr("Desktop"), Known.Desktop), ("downloads", Tr("Downloads"), Known.Downloads), ("documents", Tr("Documents"), Known.Documents),
             ("pictures", Tr("Pictures"), Known.Pictures), ("music", Tr("Music"), Known.Music), ("videos", Tr("Videos"), Known.Videos),
         };
-        foreach (var r in res) if (!string.IsNullOrEmpty(r.Item3) && Directory.Exists(r.Item3)) yield return r;
+        foreach (var r in res) if (!string.IsNullOrEmpty(r.Item3) && Reach.MayExist(r.Item3)) yield return r;
     }
 
     private static NavNode Folder(string path, int depth, string section, bool fav, string? name = null)

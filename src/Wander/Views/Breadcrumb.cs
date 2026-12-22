@@ -303,15 +303,29 @@ public sealed class Breadcrumb : Border
         return null;
     }
 
-    private void Submit()
+    private int _submitted;
+
+    private async void Submit()
     {
         string text = Environment.ExpandEnvironmentVariables(_edit.Text.Trim().Trim('"'));
         if (text.Length == 0) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
         if (PlaceByName(text) is { } place) { EndEdit(); PathSubmitted?.Invoke(place); return; }
         if (text.Length == 2 && text[1] == ':') text += "\\";
         try { text = System.IO.Path.GetFullPath(text); } catch { }
-        if (Directory.Exists(text)) { EndEdit(); PathSubmitted?.Invoke(text); return; }
-        if (File.Exists(text))
+        bool dirThere, fileThere;
+        if (Reach.IsRemote(text))
+        {
+            // a computer of the network may take long to answer: the window stays usable, and typing something else forgets this one
+            int mine = ++_submitted;
+            string typed = _edit.Text;
+            _edit.Opacity = 0.6;
+            (dirThere, fileThere) = await Task.Run(() => { bool d = Directory.Exists(text); return (d, !d && File.Exists(text)); });
+            if (mine == _submitted) _edit.Opacity = 1;
+            if (mine != _submitted || !_editing || _edit.Text != typed) return;
+        }
+        else { _submitted++; _edit.Opacity = 1; dirThere = Directory.Exists(text); fileThere = !dirThere && File.Exists(text); }
+        if (dirThere) { EndEdit(); PathSubmitted?.Invoke(text); return; }
+        if (fileThere)
         {
             EndEdit();
             string? dir = System.IO.Path.GetDirectoryName(text);

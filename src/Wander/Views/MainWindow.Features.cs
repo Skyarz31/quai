@@ -81,7 +81,7 @@ public sealed partial class MainWindow
             if (!_rightLoaded)
             {
                 string p = AppSettings.Current.RightPath;
-                if (string.IsNullOrEmpty(p) || (!FolderReader.IsVirtual(p) && !Directory.Exists(p))) p = _tabL.Path;
+                if (string.IsNullOrEmpty(p) || !Reach.MayExist(p)) p = _tabL.Path;
                 _tabR = new TabState { Path = p };
                 _viewR.ApplyView(AppSettings.Current.View);
                 _viewR.Load(p);
@@ -162,7 +162,7 @@ public sealed partial class MainWindow
         if (d.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) d = ShellFolders.Resolve(d) ?? d;
         if (d.Length > 0)
         {
-            if (FolderReader.IsVirtual(d) || Directory.Exists(d)) OpenInNewTab(d, spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null);   // selected once read
+            if (Reach.MayExist(d)) OpenInNewTab(d, spec.Contains('|') ? spec.Substring(spec.IndexOf('|') + 1) : null);   // selected once read
             else Toast.Show(Tr("Folder not found: {0}", d), true);
         }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
@@ -269,8 +269,11 @@ public sealed partial class MainWindow
         Toast.Show(Tr("Compressing…"));
         try
         {
-            string zip = await ShellExtras.ZipAsync(t.Select(i => i.FullPath).ToList(), _view.Path);
-            Toast.Show(Tr("Archive created: {0}", Path.GetFileName(zip)));
+            var missed = new List<string>();
+            string zip = await ShellExtras.ZipAsync(t.Select(i => i.FullPath).ToList(), _view.Path, missed);
+            if (missed.Count > 0)
+                Dialogs.Info(this, Tr("Incomplete archive"), Tr("{0} was created without these items: another program is using them, or they cannot be read. Keep the originals.", Path.GetFileName(zip)), missed);
+            else Toast.Show(Tr("Archive created: {0}", Path.GetFileName(zip)));
         }
         catch (Exception ex) { Toast.Show(Tr("Compression failed: {0}", ex.Message), true); }
     }

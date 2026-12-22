@@ -1,0 +1,16 @@
+using System.Collections;
+using System.Windows.Controls;
+
+namespace Wander.Views;
+
+/// <summary>A ListBox whose selection can be set at once: item by item, WPF announces each one, and thousands of files take minutes.</summary>
+internal sealed class FileList : ListBox
+{
+    /// <summary>Selects these items and no other.</summary>
+    public void Select(IList items)
+    {
+        if (items.Count == 0) UnselectAll();
+        else if (items.Count == Items.Count) SelectAll();
+        else SetSelectedItems(items);
+    }
+}
