@@ -2,6 +2,12 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.2.6
+
+### Drives
+- **A USB stick or disk you plug in appears in the sidebar by itself**, and disappears when you remove it. Its favorites do the same. Before, Wander had to be restarted.
+- Each drive has its own icon in the sidebar.
+
 ## 1.2.5
 
 ### Free space of the drives

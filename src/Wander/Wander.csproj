@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\wander.ico</ApplicationIcon>
-    <Version>1.2.5</Version>
+    <Version>1.2.6</Version>
     <Product>Wander</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <!-- the self-contained exe must carry WPF's native libraries inside: without this it does not start when it is alone in its folder -->

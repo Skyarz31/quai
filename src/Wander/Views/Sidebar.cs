@@ -34,6 +34,8 @@ public sealed class NavNode
     public string? Glyph { get; init; }
     /// <summary>Full name when the row shows a shorter one (OneDrive accounts: "Personal" for "OneDrive - Personal").</summary>
     public string? FullName { get; init; }
+    /// <summary>The row that shows this entry now, if any.</summary>
+    internal NavRow? Row { get; set; }
     /// <summary>What screen readers say.</summary>
     public override string ToString() => FullName ?? Name;
 }
@@ -78,6 +80,7 @@ public sealed class Sidebar : Grid
             .Select(n => n.Path == FolderReader.ThisPc ? Environment.GetFolderPath(Environment.SpecialFolder.System) : n.Path).ToList());
         AppSettings.Changed += () => { };
         NavRow.ChevronClicked += OnChevron;
+        WatchDrives();
         _ = LoadDrivesAsync();
     }
 
@@ -234,8 +237,89 @@ public sealed class Sidebar : Grid
             }
             return list;
         });
-        InsertDrives(drives.Select(d => new NavNode { Kind = NavKind.Folder, Name = d.Label, Path = d.Path, Section = "drives", Expandable = true }).ToList());
+        MergeDrives(drives);
+    }
+
+    /// <summary>Brings the drive rows in line with the drives that are there now: the others, and the folders open under them, are left alone.</summary>
+    internal void MergeDrives(List<(string Label, string Path)> now)
+    {
+        if (!_nodes.Any(n => n.Section == "drives" && n.Kind == NavKind.Header)) return;      // section hidden
+        bool changed = false;
+        var added = new List<NavNode>();
+        foreach (var gone in DriveRows().Where(n => !now.Any(d => d.Path == n.Path)).ToList())
+        {
+            Collapse(gone);
+            _nodes.Remove(gone);
+            changed = true;
+        }
+        for (int k = 0; k < now.Count; k++)
+        {
+            var (label, path) = now[k];
+            if (DriveRows().FirstOrDefault(n => n.Path == path) is { } there)
+            {
+                if (there.Name != label) { there.Name = label; there.Row?.Redraw(there); }
+                continue;
+            }
+            var node = new NavNode { Kind = NavKind.Folder, Name = label, Path = path, Section = "drives", Expandable = true };
+            // before the next drive that already has a row, or after the last row of the section
+            var next = now.Skip(k + 1).Select(d => DriveRows().FirstOrDefault(n => n.Path == d.Path)).FirstOrDefault(n => n != null);
+            int at = next != null ? _nodes.IndexOf(next) : _nodes.ToList().FindLastIndex(n => n.Section == "drives") + 1;
+            _nodes.Insert(at, node);
+            added.Add(node);
+            changed = true;
+        }
+        if (!changed) return;
         Reselect();
+        IconCache.LoadLater(added.Where(n => !Reach.IsRemote(n.Path)).Select(n => n.Path).ToList(), (path, icon) =>
+        {
+            if (DriveRows().FirstOrDefault(n => n.Path == path) is { } row) { row.Icon = icon; row.Row?.Redraw(row); }
+        });
+        if (!_drivesRead) { _drivesRead = true; return; }
+        // favorites of a drive that comes or goes appear and disappear with it
+        var shown = _nodes.Where(n => n.IsFavorite).Select(n => n.Path).ToList();
+        if (!AppSettings.Current.Favorites.Where(Reach.MayExist).SequenceEqual(shown)) ReloadFavorites();
+        DrivesChanged?.Invoke();
+    }
+
+    private IEnumerable<NavNode> DriveRows() => _nodes.Where(n => n.Section == "drives" && n.Depth == 0 && n.Kind == NavKind.Folder);
+
+    /// <summary>A drive was plugged in or removed while Wander was open.</summary>
+    public event Action? DrivesChanged;
+
+    private bool _drivesRead;
+    private readonly System.Windows.Threading.DispatcherTimer _driveTimer = new();
+    private System.Windows.Interop.HwndSource? _source;
+    private readonly int _born = Environment.TickCount;
+
+    /// <summary>Windows tells every window when a drive comes or goes (WM_DEVICECHANGE).</summary>
+    private void WatchDrives()
+    {
+        _driveTimer.Tick += (_, _) =>
+        {
+            // a stick is often announced before it can be read: looked at again a little later, for its name
+            if (_driveTimer.Interval.TotalSeconds < 1) _driveTimer.Interval = TimeSpan.FromSeconds(2.5); else _driveTimer.Stop();
+            _ = LoadDrivesAsync();
+        };
+        Loaded += (_, _) =>
+        {
+            if (_source != null) return;
+            _source = PresentationSource.FromVisual(this) as System.Windows.Interop.HwndSource;
+            _source?.AddHook(OnWindowMessage);
+            if (Environment.TickCount - _born > 3000) _ = LoadDrivesAsync();      // the window was prepared long before it is shown
+        };
+        Unloaded += (_, _) => { _source?.RemoveHook(OnWindowMessage); _source = null; };
+    }
+
+    private IntPtr OnWindowMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        const int WM_DEVICECHANGE = 0x219, NodesChanged = 7, Arrival = 0x8000, Removed = 0x8004;
+        if (msg == WM_DEVICECHANGE && (int)wParam is NodesChanged or Arrival or Removed)
+        {
+            _driveTimer.Stop();
+            _driveTimer.Interval = TimeSpan.FromMilliseconds(300);      // several messages come at once
+            _driveTimer.Start();
+        }
+        return IntPtr.Zero;
     }
 
     // Bench / test hooks
@@ -277,6 +361,7 @@ public sealed class Sidebar : Grid
         Build();
         if (AppSettings.Current.SidebarHidden.Contains("drives")) { Reselect(); return; }
         if (drives.Count == 0) { _ = LoadDrivesAsync(); return; }
+        foreach (var d in drives) d.Expanded = false;       // their folders are not put back
         InsertDrives(drives);
         Reselect();
     }
@@ -659,10 +744,14 @@ public sealed class NavRow : Grid
         DataContextChanged += (_, e) => Bind(e.NewValue as NavNode);
     }
 
+    /// <summary>Fills the row again when its entry got another name or icon (putting the same entry back in the list redraws nothing).</summary>
+    internal void Redraw(NavNode n) { if (ReferenceEquals(_node, n)) Bind(n); }
+
     private void Bind(NavNode? n)
     {
         _node = n;
         if (n == null) return;
+        n.Row = this;
         if (n.Kind == NavKind.Header)
         {
             bool hint = n.Section == "hint";

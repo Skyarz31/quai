@@ -553,7 +553,7 @@ public sealed partial class FolderView : Grid
     private bool _readingDrives;
 
     /// <summary>Keeps the free space of This PC right while it is on screen, and shows a drive that was just plugged in or removed.</summary>
-    private async void UpdateDrives()
+    public async void UpdateDrives()
     {
         if (!IsThisPc || !_loaded || _readingDrives || !IsVisible || Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
         _readingDrives = true;

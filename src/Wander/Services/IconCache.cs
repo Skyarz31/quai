@@ -223,6 +223,23 @@ public static class IconCache
         t.Start();
     }
 
+    /// <summary>Loads the icons of these paths on a side thread and hands each one over on the window's thread.</summary>
+    public static void LoadLater(IReadOnlyList<string> paths, Action<string, ImageSource> done)
+    {
+        if (paths.Count == 0) return;
+        var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var t = new Thread(() =>
+        {
+            foreach (var path in paths)
+            {
+                try { if (LoadPath(path) is { } icon) ui.BeginInvoke(() => done(path, icon)); }
+                catch { /* the ordinary drive icon stays */ }
+            }
+        }) { IsBackground = true, Name = "Wander.DriveIcons" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
     private static ImageSource? LoadPath(string path) => Load(path, NativeMethods.SHGFI_ICON, 0, false);
 
     /// <summary>Icon of a specific path (sidebar, tabs). A folder of the network gets the ordinary one: its computer may be off, and asking takes 40 s.</summary>

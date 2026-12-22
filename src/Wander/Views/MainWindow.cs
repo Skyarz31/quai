@@ -308,6 +308,7 @@ public sealed partial class MainWindow : Window
         _crumbR.EditEnded += () => _viewR.FocusList();
 
         _side.NavigateRequested += p => Navigate(p);
+        _side.DrivesChanged += () => { _viewL.UpdateDrives(); _viewR.UpdateDrives(); };
         _side.OpenInNewTabRequested += p => OpenInNewTab(p);
         _side.DropRequested += OnDropped;
 
