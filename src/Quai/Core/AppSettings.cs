@@ -60,6 +60,7 @@ public sealed class AppSettings
     public bool SingleClick { get; set; }                   // open items with one click instead of two
     public bool ConfirmRecycle { get; set; }                // ask before moving items to the Recycle Bin
     public bool DefaultHandler { get; set; }
+    public bool QuaiFileDialogs { get; set; } = true;       // Quai's own window replaces the Windows Open / Save as windows of other programs
     public bool VerifyCopies { get; set; }
     public List<Workspace> Workspaces { get; set; } = new();
     public int UiScale { get; set; } = 100;                 // interface size in percent

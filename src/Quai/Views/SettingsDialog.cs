@@ -61,6 +61,9 @@ public static class SettingsDialog
         });
         root.Children.Add(Row(Tr("Open folders with Quai"), defaultFolders, Tr("Off by default. When on, Quai becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Turn it off here to restore everything exactly as before. Win+E, the desktop and the taskbar stay with Windows Explorer.")));
 
+        root.Children.Add(Row(Tr("Open and Save windows in Quai"), Switch(s.QuaiFileDialogs, on => { s.QuaiFileDialogs = on; AppSettings.Notify(raise: false); if (on) DialogCatcher.Start(); else DialogCatcher.Stop(); }),
+            Tr("On by default, while Quai runs. When a program (Chrome, Word…) opens the Windows Open, Save as or Select folder window, Quai shows its own in its place and hands your choice back to it. Nothing is installed in the programs and nothing is written to Windows. Programs running as administrator keep the Windows window.")));
+
         root.Children.Add(Section(Tr("Updates")));
         root.Children.Add(Row(Tr("Check for new versions automatically"), Switch(s.CheckUpdates, on => { s.CheckUpdates = on; AppSettings.Notify(raise: false); }), Tr("One anonymous request to api.github.com at most every 12 hours, to see whether a newer release exists. Nothing is installed without your click.")));
         var versions = Dialogs.MakeButton(Tr("Versions and updates…"), (Style)Application.Current.Resources["QuaiButton"]);

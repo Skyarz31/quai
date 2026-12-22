@@ -274,9 +274,23 @@ public sealed partial class FolderView : Grid
 
     private void ReplaceShown()
     {
-        if (_filter.Length == 0) _items.ReplaceAll(_all);
-        else _items.ReplaceAll(_all.Where(i => i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)));
+        if (_filter.Length == 0 && ItemFilter == null) _items.ReplaceAll(_all);
+        else _items.ReplaceAll(_all.Where(Passes));
     }
+
+    /// <summary>Quai's Open/Save window: only the files of the chosen type (folders always show). Null: every file.</summary>
+    public Func<FileItem, bool>? ItemFilter
+    {
+        get => _itemFilter;
+        set { _itemFilter = value; if (_loaded) { ReplaceShown(); UpdateMessage(); StateChanged?.Invoke(); } }
+    }
+    private Func<FileItem, bool>? _itemFilter;
+
+    /// <summary>Quai's Open/Save window: a file opened (double-click, Enter) is chosen instead of being opened.</summary>
+    public Action<FileItem>? FileActivated { get; set; }
+
+    private bool Passes(FileItem i) =>
+        (_itemFilter == null || i.IsDir || _itemFilter(i)) && (_filter.Length == 0 || i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
 
     private void UpdateMessage()
     {
@@ -625,6 +639,7 @@ public sealed partial class FolderView : Grid
         if (it.IsDir) NavigateRequested?.Invoke(it.FullPath);
         else if (it.Ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && FileLauncher.ShortcutTarget(it.FullPath) is { } folder && Directory.Exists(folder))
             NavigateRequested?.Invoke(folder);   // a shortcut to a folder opens in Quai, not in the Windows Explorer
+        else if (FileActivated != null) FileActivated(it);
         else
         {
             string? err = FileLauncher.Open(it.FullPath);
@@ -1079,7 +1094,7 @@ public sealed partial class FolderView : Grid
         var cmp = Sorting.Comparer(SortColumn, SortDescending, Group);
         _byName[it.Name] = it;
         _all.Insert(Sorting.InsertIndex(_all, it, cmp), it);
-        if (_filter.Length == 0 || it.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase))
+        if (Passes(it))
             _items.Insert(Sorting.InsertIndex(_items, it, cmp), it);
     }
 

@@ -82,6 +82,16 @@ public partial class App : Application
         }
         SyncCatcher();
         AppSettings.Changed += SyncCatcher;
+        // the Windows Open / Save as windows of other programs: Quai shows its own instead
+        Quai.Services.DialogCatcher.Caught += d => new Quai.Views.FileDialogWindow(d).Show();
+        if (Secondary && uint.TryParse(Environment.GetEnvironmentVariable("QUAI_DIALOG_TEST"), out uint testPid)) Quai.Services.DialogCatcher.OnlyProcess = testPid;
+        void SyncDialogs()
+        {
+            bool on = Secondary ? Quai.Services.DialogCatcher.OnlyProcess != 0 : AppSettings.Current.QuaiFileDialogs;
+            if (on) Quai.Services.DialogCatcher.Start(); else Quai.Services.DialogCatcher.Stop();
+        }
+        SyncDialogs();
+        AppSettings.Changed += SyncDialogs;
         TrimWhenIdle();
     }
 
