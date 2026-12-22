@@ -204,24 +204,26 @@ public sealed partial class MainWindow
         if (_sizeJobs.TryGetValue(v, out var old)) old.Cancel();
         var cts = new System.Threading.CancellationTokenSource();
         _sizeJobs[v] = cts;
-        var dirs = (only ?? v.AllShown).Where(i => i.IsDir && !i.IsDrive).Take(400).ToList();
+        var dirs = (only ?? v.AllShown).Where(i => i.IsDir && !i.IsDrive).ToList();
         if (dirs.Count == 0) return;
-        var gate = new System.Threading.SemaphoreSlim(2);
-        foreach (var d in dirs)
+        int next = -1;
+        async Task Work()
         {
-            _ = Task.Run(async () =>
+            for (int i; (i = System.Threading.Interlocked.Increment(ref next)) < dirs.Count && !cts.IsCancellationRequested;)
             {
-                await gate.WaitAsync(cts.Token).ConfigureAwait(false);
+                var d = dirs[i];
                 try
                 {
                     long size = FolderSizes.Compute(d.FullPath, cts.Token);
-                    await Dispatcher.InvokeAsync(() => { if (!cts.IsCancellationRequested) { d.FolderSize = size; d.Touch(); v.OnFolderSized(); } });
+                    // after the mouse and the keyboard: thousands of small folders must not slow the window down
+                    await Dispatcher.InvokeAsync(() => { if (!cts.IsCancellationRequested) { d.FolderSize = size; d.Touch(); v.OnFolderSized(); } },
+                        System.Windows.Threading.DispatcherPriority.Background).Task.ConfigureAwait(false);
                 }
-                catch (OperationCanceledException) { }
-                catch { }
-                finally { gate.Release(); }
-            });
+                catch (OperationCanceledException) { return; }
+                catch { /* the next one */ }
+            }
         }
+        for (int n = 0; n < 2; n++) _ = Task.Run(Work);
     }
 
     private async void ComputeSizeOfSelection()

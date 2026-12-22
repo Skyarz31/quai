@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.2.8
+
+### Folder sizes
+- **Every folder gets its size**, however many there are. Before, only the first 400 of a list did, so the others could not be sorted by size.
+
 ## 1.2.7
 
 ### Fixes

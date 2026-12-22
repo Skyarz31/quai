@@ -496,7 +496,9 @@ public sealed partial class FolderView : Grid
                 _scroll?.ScrollToVerticalOffset(at);
             };
         }
-        if (!_sizeTimer.IsEnabled) _sizeTimer.Start();
+        if (_sizeTimer.IsEnabled) return;
+        _sizeTimer.Interval = TimeSpan.FromMilliseconds(_all.Count > 3000 ? 1500 : 300);      // a long list is not put in order at every moment
+        _sizeTimer.Start();
     }
 
     /// <summary>Ctrl + mouse wheel zooms the Icons view (tile size), like the Windows Explorer.</summary>
