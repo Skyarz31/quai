@@ -1081,3 +1081,152 @@ public class UpdateWhileOldOnesRunTests
         finally { Directory.Delete(dir, true); }
     }
 }
+
+/// <summary>Moves cut at every point by a power failure: whatever happens, one whole copy of the file is left, under its name.</summary>
+public sealed class KeptOriginalTests : IDisposable
+{
+    private readonly string _dir = Directory.CreateTempSubdirectory("wander-kept-").FullName;
+    private readonly List<string> _discarded = new(), _back = new();
+    private readonly byte[] _data = new byte[3_000_001];
+    private readonly DateTime _date = new(2021, 2, 3, 4, 5, 6, DateTimeKind.Utc);
+    private string Original => Path.Combine(_dir, "from", "sub", "film.bin");
+    private string Dest => Path.Combine(_dir, "to", "film.bin");
+    private readonly Action<string> _discard = KeptOriginals.Discard;
+
+    public KeptOriginalTests()
+    {
+        new Random(3).NextBytes(_data);
+        foreach (var f in new[] { Original, Dest }) { Directory.CreateDirectory(Path.GetDirectoryName(f)!); File.WriteAllBytes(f, _data); File.SetLastWriteTimeUtc(f, _date); }
+        KeptOriginals.DirForTests = Path.Combine(_dir, "notes");
+        KeptOriginals.BootForTests = 1_000_000;
+        KeptOriginals.Discard = p => { _discarded.Add(p); File.Delete(p); };
+        KeptOriginals.PutBack += _back.Add;
+        KeptOriginals.Enabled = true;
+    }
+
+    public void Dispose()
+    {
+        KeptOriginals.Enabled = false; KeptOriginals.PutBack -= _back.Add; KeptOriginals.Discard = _discard;
+        KeptOriginals.DirForTests = null; KeptOriginals.BootForTests = null;
+        foreach (var f in Directory.GetFiles(_dir, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(_dir, true);
+    }
+
+    private string[] Hidden => Directory.GetFiles(_dir, "*.moving");
+    private int Notes => KeptOriginals.Notes().Count;
+    private bool Whole(string f) => File.Exists(f) && File.ReadAllBytes(f).AsSpan().SequenceEqual(_data);
+
+    /// <summary>The state right after a power failure: the original is hidden and noted, and the PC has started again.</summary>
+    private KeptOriginal Cut(bool hidden = true)
+    {
+        // held open so that the background cannot finish: that is the moment of the failure
+        KeptOriginal k;
+        using (new FileStream(Dest, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.True(KeptOriginals.Keep(Original, Dest, _dir));
+            k = Assert.Single(KeptOriginals.Notes());
+            KeptOriginals.Enabled = false;
+        }
+        // the background thread of this test is still alive: work on a second note about the same files, under another name
+        var mine = k with { Id = "cut", Hidden = Path.Combine(_dir, "film.bin.wander-cut.moving") };
+        for (int i = 0; i < 100 && Notes > 0; i++) Thread.Sleep(50);
+        Assert.Empty(Hidden);      // finished by itself once the copy could be written
+        File.WriteAllBytes(hidden ? mine.Hidden : Original, _data);
+        File.SetLastWriteTimeUtc(hidden ? mine.Hidden : Original, _date);
+        KeptOriginals.BootForTests = 9_000_000;
+        return mine;
+    }
+
+    [Fact]
+    public void The_original_goes_once_the_copy_is_on_the_disk_even_if_the_copy_was_renamed()
+    {
+        string other = Path.Combine(_dir, "to", "renamed.bin");
+        using (var busy = new FileStream(Dest, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete))      // nobody may write: the disk cannot be asked yet
+        {
+            Assert.True(KeptOriginals.Keep(Original, Dest, _dir));
+            Assert.False(File.Exists(Original));
+            Assert.True(File.GetAttributes(Assert.Single(Hidden)).HasFlag(FileAttributes.Hidden));
+            Assert.Equal(1, Notes);
+            File.Move(Dest, other);
+            Thread.Sleep(300);
+            Assert.Single(Hidden);
+        }
+        for (int i = 0; i < 100 && Notes > 0; i++) Thread.Sleep(100);
+        Assert.Empty(Hidden); Assert.Equal(0, Notes); Assert.Empty(_back);
+        Assert.True(Whole(other));
+    }
+
+    [Fact]
+    public void Power_cut_with_the_copy_complete_the_move_is_finished()
+    {
+        KeptOriginals.ResumeOne(Cut());
+        Assert.True(Whole(Dest)); Assert.Empty(Hidden); Assert.False(File.Exists(Original)); Assert.Empty(_back); Assert.Empty(_discarded);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Power_cut_with_a_damaged_copy_the_original_comes_back(bool folderGone)
+    {
+        var k = Cut();
+        using (var f = new FileStream(Dest, FileMode.Open)) { f.Position = 2_000_000; f.Write(new byte[1_000_001]); }     // what Windows had not written reads as zeros
+        File.SetLastWriteTimeUtc(Dest, _date);
+        if (folderGone) Directory.Delete(Path.Combine(_dir, "from"), true);
+        KeptOriginals.ResumeOne(k);
+        Assert.True(Whole(Original)); Assert.Empty(Hidden); Assert.Equal(new[] { Original }, _back); Assert.Equal(new[] { Dest }, _discarded);
+        Assert.False(File.GetAttributes(Original).HasFlag(FileAttributes.Hidden));
+    }
+
+    [Fact]
+    public void Power_cut_with_the_copy_gone_the_original_comes_back()
+    {
+        var k = Cut();
+        File.Delete(Dest);
+        KeptOriginals.ResumeOne(k);
+        Assert.True(Whole(Original)); Assert.Empty(Hidden); Assert.Empty(_discarded);
+    }
+
+    [Fact]
+    public void Power_cut_and_a_copy_changed_by_someone_both_are_kept()
+    {
+        var k = Cut();
+        File.WriteAllText(Dest, "changed by the user");
+        KeptOriginals.ResumeOne(k);
+        Assert.True(Whole(Original)); Assert.Equal("changed by the user", File.ReadAllText(Dest)); Assert.Empty(_discarded);
+    }
+
+    [Fact]
+    public void Power_cut_just_before_the_original_is_hidden_nothing_is_lost()
+    {
+        var k = Cut(hidden: false);
+        using (var f = new FileStream(Dest, FileMode.Open)) f.Write(new byte[500_000]);
+        File.SetLastWriteTimeUtc(Dest, _date);
+        KeptOriginals.ResumeOne(k);
+        Assert.True(Whole(Original)); Assert.Equal(new[] { Dest }, _discarded);
+    }
+
+    [Fact]
+    public void An_original_never_replaces_a_file_that_took_its_name()
+    {
+        var k = Cut();
+        File.Delete(Dest);
+        Directory.CreateDirectory(Path.GetDirectoryName(Original)!);
+        File.WriteAllText(Original, "another file");
+        KeptOriginals.ResumeOne(k);
+        Assert.Equal("another file", File.ReadAllText(Original));
+        Assert.True(Whole(Assert.Single(_back))); Assert.Empty(Hidden);
+    }
+
+    [Fact]
+    public void A_missing_drive_or_an_original_in_use_changes_nothing()
+    {
+        var k = Cut();
+        string free = Enumerable.Range('E', 22).Select(c => (char)c + @":\").First(d => !Directory.Exists(d));
+        KeptOriginals.ResumeOne(k with { Dest = free + "film.bin" });
+        Assert.Single(Hidden); Assert.True(Whole(Dest));
+        KeptOriginals.Enabled = true;
+        File.WriteAllBytes(Original, _data);
+        using (new FileStream(Original, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.False(KeptOriginals.Keep(Original, Dest, _dir));
+        Assert.True(Whole(Original)); Assert.Equal(0, Notes);
+    }
+}

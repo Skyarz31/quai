@@ -53,7 +53,7 @@ public sealed class QueueJournal
 
     private static bool PidAlive(int pid)
     {
-        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited && p.ProcessName.StartsWith("Wander", StringComparison.OrdinalIgnoreCase); }
+        try { using var p = System.Diagnostics.Process.GetProcessById(pid); return !p.HasExited && (p.ProcessName.StartsWith("Wander", StringComparison.OrdinalIgnoreCase) || p.ProcessName.StartsWith("Quai", StringComparison.OrdinalIgnoreCase)); }
         catch { return false; }
     }
 

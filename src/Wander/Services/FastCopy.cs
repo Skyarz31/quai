@@ -226,7 +226,7 @@ internal static class FastCopy
     }
 
     private const FileOptions Direct = (FileOptions)0x20000000;     // FILE_FLAG_NO_BUFFERING
-    private const long SoonOnDisk = 256L << 20;
+    internal const long SoonOnDisk = 256L << 20;
 
     /// <summary>Set by the tests, which cannot copy files larger than the memory.</summary>
     internal static long? RoomForTests;
@@ -301,6 +301,28 @@ internal static class FastCopy
         }) { IsBackground = true, Name = "write-soon", Priority = ThreadPriority.BelowNormal }.Start();
     }
     private const int Piece = 64 << 20;
+
+    /// <summary>Has all that waits in memory for this file written now, whatever its name has become. Errors are left to the FlushFileBuffers that follows.</summary>
+    internal static unsafe void WriteOut(Microsoft.Win32.SafeHandles.SafeFileHandle file)
+    {
+        long length = RandomAccess.GetLength(file);
+        for (long at = 0; at < length; at += Piece)
+            lock (Writing)
+            {
+                using var map = CreateFileMappingW(file, IntPtr.Zero, 2 /* PAGE_READONLY */, 0, 0, null);
+                byte* v = map.IsInvalid ? null : MapViewOfFile(map, 4 /* FILE_MAP_READ */, (uint)(at >> 32), (uint)at, (nint)Math.Min(Piece, length - at));
+                if (v == null) return;
+                FlushViewOfFile(v, (nint)Math.Min(Piece, length - at));
+                UnmapViewOfFile(v);
+            }
+    }
+
+    /// <summary>Returns once this file is on the disk.</summary>
+    internal static void WriteNow(string path)
+    {
+        using var h = File.OpenHandle(PathUtil.ToLong(path), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+        RandomAccess.FlushToDisk(h);
+    }
     private static readonly object Writing = new();
 
     /// <summary>The names (":name:$DATA") of the alternate streams, or null when they cannot be listed or one is large.</summary>

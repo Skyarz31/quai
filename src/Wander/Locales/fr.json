@@ -509,6 +509,7 @@
   "The checksum does not match: the file is corrupted or has been tampered with.": "La somme de contrôle ne correspond pas : le fichier est corrompu ou a été modifié.",
   "The clipboard is busy, try again.": "Le presse-papiers est occupé, réessayez.",
   "The computer {0} cannot be reached.": "L'ordinateur {0} est injoignable.",
+  "The copy of {0} was not finished: the original is back in its place.": "La copie de {0} n'était pas terminée : l'original est revenu à sa place.",
   "The destination already holds an item with the same name.": "La destination contient déjà un élément portant le même nom.",
   "The destination disk is full.": "Le disque de destination est plein.",
   "The disk or the network location is not reachable": "Le disque ou l'emplacement réseau est inaccessible",

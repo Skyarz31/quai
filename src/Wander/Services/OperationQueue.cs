@@ -388,10 +388,12 @@ public static class FileOperations
     {
         try
         {
-            CopyFile(job, src, dest, overwrite, length, move);
+            bool waiting = CopyFile(job, src, dest, overwrite, length, move);
             Interlocked.Increment(ref job.DoneItems);
-            if (move)
+            if (move && waiting && KeptOriginals.Keep(src, dest, PlaceFor(job, src))) lock (job.Gate) job.Moved.Add((src, dest));
+            else if (move)
             {
+                if (waiting) FastCopy.WriteNow(dest);      // never delete the original of a copy that only exists in memory
                 try { File.SetAttributes(PathUtil.ToLong(src), FileAttributes.Normal); File.Delete(PathUtil.ToLong(src)); lock (job.Gate) job.Moved.Add((src, dest)); }
                 catch (Exception ex) { job.AddProblem(src, ex, Tr("{0}: copied, but the original could not be deleted ({1})", "{0}", "{1}")); }
             }
@@ -399,6 +401,13 @@ public static class FileOperations
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { job.AddProblem(src, ex); }
+    }
+
+    /// <summary>Where the original of a moved file may wait: beside the item that was moved, because its own folder may be about to go.</summary>
+    private static string PlaceFor(OperationJob job, string src)
+    {
+        string item = job.Sources.FirstOrDefault(s => PathUtil.IsSubPath(s, src)) ?? src;
+        return System.IO.Path.GetDirectoryName(System.IO.Path.TrimEndingDirectorySeparator(item)) ?? System.IO.Path.GetDirectoryName(src)!;
     }
 
     private static long SafeLength(string p) { try { return new FileInfo(PathUtil.ToLong(p)).Length; } catch { return 0; } }
@@ -509,7 +518,8 @@ public static class FileOperations
     /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement),
     /// it is first written to a temporary file and then swapped in: a failure never destroys the original.
     /// </summary>
-    public static void CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1, bool move = false)
+    /// <returns>True for a move whose copy is complete but not on the disk yet: the original must be kept until it is.</returns>
+    public static bool CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1, bool move = false)
     {
         if (length < 0) length = SafeLength(src);
         string target = overwrite ? dest + ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp" : dest;
@@ -524,10 +534,10 @@ public static class FileOperations
             return job.Token.IsCancellationRequested ? NativeMethods.PROGRESS_CANCEL : NativeMethods.PROGRESS_CONTINUE;
         };
         uint flags = NativeMethods.COPY_FILE_FAIL_IF_EXISTS | NativeMethods.COPY_FILE_ALLOW_DECRYPTED_DESTINATION;
-        long fast = 0; bool soon = false;
+        long fast = 0; bool soon = false, late = move && KeptOriginals.Enabled && length > FastCopy.SoonOnDisk;
         try
         {
-            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory, move)) { job.InMemory = inMemory; soon = !move; goto copied; }
+            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory, move && !late)) { job.InMemory = inMemory; soon = !move || late; goto copied; }
         }
         catch { Interlocked.Add(ref job.DoneBytes, -fast); throw; }
         bool ok = NativeMethods.CopyFileExW(PathUtil.ToLong(src), PathUtil.ToLong(target), cb, IntPtr.Zero, ref cancel, flags);
@@ -560,7 +570,8 @@ public static class FileOperations
             }
             catch { TryDelete(target); throw; }
         }
-        if (soon) FastCopy.WriteSoon(dest, length);
+        if (soon && !late) FastCopy.WriteSoon(dest, length);
+        return soon && late;
     }
 
     private static void TryDelete(string p) { try { File.Delete(PathUtil.ToLong(p)); } catch { } }

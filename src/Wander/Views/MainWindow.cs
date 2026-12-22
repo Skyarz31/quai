@@ -383,6 +383,12 @@ public sealed partial class MainWindow : Window
     {
         App.Mark("loaded");
         _queue.Journal.Enabled = !App.Secondary;
+        if (!App.Secondary)
+        {
+            KeptOriginals.Enabled = true;
+            KeptOriginals.PutBack += p => Dispatcher.BeginInvoke(() => Toast.Show(Tr("The copy of {0} was not finished: the original is back in its place.", System.IO.Path.GetFileName(p)), true));
+            KeptOriginals.Resume();
+        }
         Dispatcher.BeginInvoke(new Action(RecoverInterruptedOperations), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Dispatcher.BeginInvoke(new Action(() =>
         {

@@ -152,13 +152,15 @@ Same method as v1.0.0 (`IFileOperation`), PC with 32 GB of memory of which 19 we
 | Within the hard disk, in memory | 51.0 s | 1.9 s | **x27** |
 | Within the hard disk, read first | 127 s | 69 s | x1.8 |
 | Hard disk to SSD, read first | 63.8 s | 64.8 s | x1 |
-| Move from the SSD to the hard disk | 52.3 s | 54.6 s | x1 |
+| Move from the SSD to the hard disk (since v1.2.2, see below) | 52.3 s | 3.2 s, or 2.0 s in memory | **x16** |
 | Move on the same drive (SSD) | 27 to 201 ms | 2 to 5 ms | **x13 or more** |
 | Recycle Bin (SSD / hard disk) | 110 / 67 ms | 25 / 19 ms | **x4.4 / x3.5** |
 | Permanent deletion (SSD / hard disk) | 98 / 70 ms | 11 / 10 ms | **x8.9 / x7** |
 
 **What these times mean.** They end when the operation is reported as done and the file can be used. The disk is still being written then: until everything is on it, a copy on this SSD takes 9 to 14 s with Wander and 7 to 12 s with the explorer, which waits for most of it. Writing 10 GB takes at least 7.2 s on this SSD and about 50 s on this hard disk with any program.
 
-**The limits.** This SSD reads 10 GB in 2.9 s, so 3 s is the end of the road for a file that is not in memory. A hard disk needs 50 to 60 s to read it. A move to another drive deletes the original, so it waits for the disk.
+**The limits.** This SSD reads 10 GB in 2.9 s, so 3 s is the end of the road for a file that is not in memory. A hard disk needs 50 to 60 s to read it.
+
+**Moves to another drive** took 54.6 s in v1.2.1, which waited for the disk before deleting the original. Since v1.2.2 the original is hidden meanwhile and deleted once the copy is on the disk, 59 s after the start. [How it stays safe](HOW-IT-WORKS.md#big-files-finished-before-the-disk-is).
 
 How it works: the copy is made in memory (up to 24 GB towards an SSD and 12 GB towards a hard disk, always leaving 4 GB or an eighth of the memory free) and Windows is asked to write it at once. What does not fit is written first, straight to the disk. Up to 1.2.0 each piece past a quarter of the free memory was written in no particular order, one wait at a time: 20 s on the SSD.

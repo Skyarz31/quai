@@ -31,12 +31,39 @@ For the last three, Wander must be running. It can start with Windows without a 
 
 See the [measurements](PERF.md).
 
+## Big files: finished before the disk is
+
+A disk needs time to write a big file: about 50 seconds for 10 GB on a hard disk. Wander does not make you wait for it.
+
+**Copying.** The copy is made in memory, and you can use it at once. Windows writes it to the disk in the background. The original is still there, so nothing can be lost.
+
+**Moving to another drive.** Here the original has to go, so Wander is careful:
+
+1. It copies the file in memory (2 to 3 seconds for 10 GB).
+2. It **hides** the original instead of deleting it. For you, the move is finished.
+3. The disk writes the copy in the background.
+4. Once the copy is really on the disk, Wander deletes the hidden original.
+
+**If the power goes off in between**, Wander looks at both files the next time it starts:
+
+| What it finds | What it does |
+|---|---|
+| The copy is complete | It finishes the move |
+| The copy is damaged or missing | It puts the original back in its place and tells you. A damaged copy goes to the Recycle Bin |
+| The copy was changed since | It keeps both files |
+
+**Good to know**
+- The space on the first drive is freed about a minute later, not at once.
+- The hidden original is next to what you moved, and is called `name.wander-xxxxxxxx.moving`. If you ever remove Wander in the middle of a move, rename it to get your file back.
+- This is for files over 256 MB, between two internal drives. Smaller files, USB drives and the network work as before. On the same drive, a move is immediate anyway.
+
 ## What it writes on your PC
 
 | What | Where |
 |---|---|
 | Settings | `%APPDATA%\Wander` |
 | Default for folders, Win+E, start with Windows | your account's registry (`HKCU`), previous values restored when turned off |
+| Moves that are not finished yet | `%APPDATA%\Wander\moving`, emptied when they are |
 | Administrator companion | `C:\Program Files\Wander` and one scheduled task |
 
 To undo everything except your settings, run `Wander.exe --cleanup`.
