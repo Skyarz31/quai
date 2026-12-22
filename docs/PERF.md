@@ -52,7 +52,7 @@ Measured with the `Throughput` and `RealTreeIndex` tests on this PC (SSD, Defend
 | Index `C:\Windows` (277,755 entries) | 4.0 s | **1.0 s** (shared work queue, batched inserts, 4–16 workers) |
 | Search "dll" in that index | 45 ms | 44 ms |
 
-Large files used `CopyFileEx` (kernel copy) until 0.3; since 0.4 see `Services/FastCopy.cs`.
+Large files used `CopyFileEx` (kernel copy) until 0.3; since 1.0 see `Services/FastCopy.cs`.
 
 ## Right-click menu (v0.3.32)
 
@@ -67,7 +67,7 @@ Measured with `--shellmenu` on this PC (WinRAR, OneDrive, IntelliJ, Defender ins
 
 The build also starts when the right button goes down, so most of what remains is done before the menu opens. Opening the WinRAR submenu then takes ~50–190 ms; "Send to" is immediate.
 
-## Against the Windows explorer (v0.4.0)
+## Against the Windows explorer (v1.0.0)
 
 Same files, same PC (8 cores, NVMe SSD, hard disk), alternating runs, median of 3 to 5 runs. The explorer's own engine (`IFileOperation`) and its own search view were used. The files were already in memory for both. Times run until the operation is reported as done; Windows may still be writing to the disk afterwards.
 

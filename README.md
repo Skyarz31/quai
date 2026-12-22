@@ -6,6 +6,27 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 
 > **Latest release: [see the Releases page](https://github.com/Skyarz31/quai/releases/latest).** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
 
+## Faster than the Windows explorer
+
+| | SSD | Hard disk |
+|---|---|---|
+| Copy 2,000 tiny files | **x13.7** | **x11.7** |
+| Copy 1,000 documents | **x13.1** | **x10.5** |
+| Copy 150 photos | **x9.5** | **x3.4** |
+| Copy 20 videos (812 MB) | **x3.5** | **x2.2** |
+| Copy 1 file of 1 GB | **x2.1** | **x2.1** |
+| Move 300 files on the same drive | **x21** | **x5.2** |
+| Send 300 files to the Recycle Bin | **x8.8** | **x5.7** |
+| Delete 2,000 tiny files | **x8.5** | **x2.4** |
+| Delete 1 file of 1 GB | **x21** | **x22** |
+
+| Search | Explorer | Wander |
+|---|---|---|
+| 108,000 items, not indexed by Windows | 6.9 s | 0.14 s (**x48**) |
+| 88,000 items, indexed by Windows | 0.29 s | 0.19 s (**x1.6**) |
+
+Measured on one PC, version 1.0.0, with files already in memory. For files that are not, the disk sets the speed. USB drives and the network were not measured. [All the times and how they were measured](docs/PERF.md).
+
 ## Features
 
 - **Four themes**: Vice City (Terminus identity: the blue #395FCE and pink #FF8395 of the GTA VI logo on a deep navy, flat, not neon), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.

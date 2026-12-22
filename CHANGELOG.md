@@ -2,7 +2,7 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
-## 0.4.0
+## 1.0.0
 
 ### Quai is now Wander
 - New name, same app. Your settings, labels and Windows options are taken over at the first start.
