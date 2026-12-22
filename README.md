@@ -4,7 +4,7 @@ A fast, minimal file explorer for Windows 10/11, designed to replace Windows Exp
 
 **[How it works](docs/HOW-IT-WORKS.md)**: how it replaces the explorer, when it uses administrator rights, what it writes and how to undo it.
 
-> **Latest release: [see the Releases page](https://github.com/Skyarz31/quai/releases/latest).** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
+> **Latest release: [see the Releases page](https://github.com/Skyarz31/wander/releases/latest).** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
 
 ## Faster than the Windows explorer
 
@@ -94,7 +94,7 @@ Wander is a single `.exe` file: there is no installer and nothing to set up. Win
 
 ### Step by step
 
-1. **Download.** Open the [latest release](https://github.com/Skyarz31/quai/releases/latest) and, under **Assets**, download **`Wander.exe`**.
+1. **Download.** Open the [latest release](https://github.com/Skyarz31/wander/releases/latest) and, under **Assets**, download **`Wander.exe`**.
 2. **Put it somewhere permanent.** Move `Wander.exe` to a folder you own and can write to, for example `C:\Tools\Wander` or a folder in your user profile. Avoid `C:\Program Files`: Wander updates itself by replacing its own file and never asks for administrator rights to do so.
 3. **(Optional) Verify the download.** Download `SHA256SUMS.txt` from the same release, then in PowerShell:
 

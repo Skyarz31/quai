@@ -115,7 +115,7 @@ public sealed class WanderTests : IDisposable
     [Fact]
     public void Releases_named_Quai_can_still_be_installed_and_the_new_name_wins()
     {
-        static string Rel(string tag, params string[] names) => $"{{\"tag_name\":\"{tag}\",\"assets\":[{string.Join(",", names.Select(n => $"{{\"name\":\"{n}\",\"size\":9,\"browser_download_url\":\"https://github.com/Skyarz31/quai/releases/download/{tag}/{n}\"}}"))}]}}";
+        static string Rel(string tag, params string[] names) => $"{{\"tag_name\":\"{tag}\",\"assets\":[{string.Join(",", names.Select(n => $"{{\"name\":\"{n}\",\"size\":9,\"browser_download_url\":\"https://github.com/Skyarz31/wander/releases/download/{tag}/{n}\"}}"))}]}}";
         var list = Updater.ParseReleases("[" + Rel("v0.3.36", "Quai.exe", "Quai-autonome.exe") + "," + Rel("v0.4.0", "Quai.exe", "Wander.exe") + "," + Rel("v0.4.1", "Wander.exe", "Quai.exe") + "]", "Wander.exe");
         Assert.EndsWith("v0.4.1/Wander.exe", list[0].AssetUrl);
         Assert.EndsWith("v0.4.0/Wander.exe", list[1].AssetUrl);

@@ -420,7 +420,7 @@ public class UpdaterTests
     }
 
     private static string Release(string tag, bool draft = false, bool pre = false, string assets = "", string body = "Notes") =>
-        $"{{\"tag_name\":\"{tag}\",\"name\":\"{tag}\",\"draft\":{draft.ToString().ToLower()},\"prerelease\":{pre.ToString().ToLower()},\"published_at\":\"2026-12-01T10:00:00Z\",\"html_url\":\"https://github.com/Skyarz31/quai/releases/tag/{tag}\",\"body\":\"{body}\",\"assets\":[{assets}]}}";
+        $"{{\"tag_name\":\"{tag}\",\"name\":\"{tag}\",\"draft\":{draft.ToString().ToLower()},\"prerelease\":{pre.ToString().ToLower()},\"published_at\":\"2026-12-01T10:00:00Z\",\"html_url\":\"https://github.com/Skyarz31/wander/releases/tag/{tag}\",\"body\":\"{body}\",\"assets\":[{assets}]}}";
 
     private static string Asset(string name, long size, string url, string? digest = null) =>
         $"{{\"name\":\"{name}\",\"size\":{size},\"browser_download_url\":\"{url}\"" + (digest != null ? $",\"digest\":\"sha256:{digest}\"" : "") + "}";
@@ -429,8 +429,8 @@ public class UpdaterTests
     public void Releases_are_stable_only_sorted_newest_first()
     {
         string json = "[" + string.Join(",",
-            Release("v0.2.0", assets: Asset("Wander.exe", 100, "https://github.com/Skyarz31/quai/releases/download/v0.2.0/Wander.exe")),
-            Release("v0.10.0", assets: Asset("Wander.exe", 100, "https://github.com/Skyarz31/quai/releases/download/v0.10.0/Wander.exe")),
+            Release("v0.2.0", assets: Asset("Wander.exe", 100, "https://github.com/Skyarz31/wander/releases/download/v0.2.0/Wander.exe")),
+            Release("v0.10.0", assets: Asset("Wander.exe", 100, "https://github.com/Skyarz31/wander/releases/download/v0.10.0/Wander.exe")),
             Release("v0.9.0", pre: true), Release("v0.8.0", draft: true), Release("nightly"), Release("v0.3.0")) + "]";
         var list = Updater.ParseReleases(json, "Wander.exe");
         Assert.Equal(new[] { "0.10.0", "0.3.0", "0.2.0" }, list.Select(r => r.Version.ToString()));
@@ -468,10 +468,10 @@ public class UpdaterTests
         // The test host's own Wander.dll is a genuine PE file whose product version is the current one.
         byte[] exe = File.ReadAllBytes(typeof(Updater).Assembly.Location);
         string hash = Convert.ToHexString(SHA256.HashData(exe)).ToLowerInvariant();
-        string url = "https://github.com/Skyarz31/quai/releases/download/v9.9.9/Wander.exe";
+        string url = "https://github.com/Skyarz31/wander/releases/download/v9.9.9/Wander.exe";
         var h = new FakeHandler();
         h.Routes[url] = (HttpStatusCode.OK, tamper?.Invoke(exe) ?? exe);
-        var rel = new ReleaseInfo(Updater.Current, "v" + Updater.Current, "x", DateTime.Now, "", "", url, sizeOverride ?? exe.Length, withDigest ? hash : null, withDigest ? null : "https://github.com/Skyarz31/quai/releases/download/v9.9.9/" + Sums, null);
+        var rel = new ReleaseInfo(Updater.Current, "v" + Updater.Current, "x", DateTime.Now, "", "", url, sizeOverride ?? exe.Length, withDigest ? hash : null, withDigest ? null : "https://github.com/Skyarz31/wander/releases/download/v9.9.9/" + Sums, null);
         if (!withDigest) h.Routes[rel.ChecksumsUrl!] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes($"{hash} *Wander.exe\n{new string('0', 64)} *Wander-autonome.exe\n"));
         return (new Updater(h), h, rel, exe);
     }
@@ -544,8 +544,8 @@ public class UpdaterTests
     public async Task The_release_list_comes_from_the_api_and_notes_fall_back_to_English()
     {
         var h = new FakeHandler();
-        string api = "https://api.github.com/repos/Skyarz31/quai/releases?per_page=100";
-        string notesUrl = "https://github.com/Skyarz31/quai/releases/download/v1.0.0/release-notes.json";
+        string api = "https://api.github.com/repos/Skyarz31/wander/releases?per_page=100";
+        string notesUrl = "https://github.com/Skyarz31/wander/releases/download/v1.0.0/release-notes.json";
         h.Routes[api] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes("[" + Release("v1.0.0", assets: Asset("release-notes.json", 10, notesUrl), body: "English body") + "]"));
         h.Routes[notesUrl] = (HttpStatusCode.OK, Encoding.UTF8.GetBytes("{\"en\":\"English\",\"fr\":\"Français\"}"));
         var u = new Updater(h);
@@ -564,7 +564,7 @@ public class UpdaterTests
         var ex = await Assert.ThrowsAsync<InvalidDataException>(() => u.ListReleasesAsync());
         Assert.Contains("404", ex.Message);
         Assert.Contains("private", ex.Message);
-        h.Routes["https://api.github.com/repos/Skyarz31/quai/releases?per_page=100"] = (HttpStatusCode.Forbidden, Array.Empty<byte>());
+        h.Routes["https://api.github.com/repos/Skyarz31/wander/releases?per_page=100"] = (HttpStatusCode.Forbidden, Array.Empty<byte>());
         ex = await Assert.ThrowsAsync<InvalidDataException>(() => u.ListReleasesAsync());
         Assert.Contains("limiting", ex.Message);
     }

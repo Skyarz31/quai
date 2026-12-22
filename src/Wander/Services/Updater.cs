@@ -27,7 +27,7 @@ public sealed record ReleaseInfo(Version Version, string Tag, string Name, DateT
 /// </summary>
 public sealed class Updater
 {
-    public const string Repo = "Skyarz31/quai";   // the repository's first name: GitHub redirects it if the repository is renamed
+    public const string Repo = "Skyarz31/wander";   // "Skyarz31/quai" up to 1.0.0: GitHub redirects it, so never create another repository with that name
     public const long MaxApiResponse = 4 * 1024 * 1024;
     public const long MaxNotes = 256 * 1024;
     private static readonly Regex TagRx = new(@"^v?(\d+)\.(\d+)\.(\d+)$", RegexOptions.Compiled);
