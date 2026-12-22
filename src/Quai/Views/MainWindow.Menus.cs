@@ -47,6 +47,8 @@ public sealed partial class MainWindow
             MaxHeight = SystemParameters.WorkArea.Height - 40,
         };
         _lastMenuForTest = menu;
+        // bench: inside the Quai window (on the second screen), never at the mouse, which is on the user's screen
+        if (_menuInViewForTest) { menu.Placement = PlacementMode.Relative; menu.HorizontalOffset = 80; menu.VerticalOffset = 80; }
 
         if (_view.IsRecycleBin) { BuildBinMenu(menu, sel); menu.IsOpen = true; return; }
         if (_view.IsVirtual && !_view.IsThisPc)
@@ -116,12 +118,14 @@ public sealed partial class MainWindow
 
     internal async System.Threading.Tasks.Task<ContextMenu?> RightClickForTest(FolderView v, FileItem item)
     {
+        _menuInViewForTest = true;
         PrefetchNativeMenu(v, item);                       // right button down
         await System.Threading.Tasks.Task.Delay(100);      // ... and up, about 0.1 s later
         ShowContextMenu(item);
         return _lastMenuForTest;
     }
     private ContextMenu? _lastMenuForTest;
+    private bool _menuInViewForTest;
 
     internal async System.Threading.Tasks.Task<ContextMenu?> MoreOptionsForTest(FolderView v, System.Drawing.Point at)
     {
@@ -211,6 +215,46 @@ public sealed partial class MainWindow
         return mi;
     }
 
+    /// <summary>
+    /// "Open with", drawn by Quai: the applications Windows offers for this type, with their icons (the default one first),
+    /// the others in "Other apps", and the Windows picker last, to look for another application or change the default.
+    /// Asked for when the submenu opens.
+    /// </summary>
+    private MenuItem OpenWithMenu(string path)
+    {
+        var mi = new MenuItem { Header = Tr("Open with"), Icon = Glyph("\uE7AC") };
+        mi.Items.Add(new MenuItem { Header = "…", IsEnabled = false });
+        List<OpenWithApp>? apps = null;
+        mi.SubmenuOpened += (_, e) =>
+        {
+            if (!ReferenceEquals(e.OriginalSource, mi) || apps != null) return;
+            apps = OpenWithApps.For(path);
+            mi.Items.Clear();
+            MenuItem App(OpenWithApp a)
+            {
+                var x = new MenuItem { Header = a.Name.Replace("_", "__"), InputGestureText = a.IsDefault ? Tr("default") : "" };
+                if (a.Icon != null) x.Icon = new Image { Source = a.Icon, Width = 16, Height = 16 };
+                x.Click += (_, _) => { if (OpenWithApps.Launch(a, path) is { } err) Toast.Show(Tr("Could not open with {0}: {1}", a.Name, err), true); };
+                return x;
+            }
+            var main = apps.Where(a => a.IsDefault || a.Recommended).ToList();
+            var others = apps.Except(main).ToList();
+            foreach (var a in main) mi.Items.Add(App(a));
+            if (others.Count > 0 && main.Count == 0) foreach (var a in others) mi.Items.Add(App(a));
+            else if (others.Count > 0)
+            {
+                var more = new MenuItem { Header = Tr("Other apps"), Icon = Glyph("\uE712") };
+                foreach (var a in others) more.Items.Add(App(a));
+                mi.Items.Add(more);
+            }
+            if (mi.Items.Count > 0) mi.Items.Add(new Separator());
+            mi.Items.Add(Item(Tr("Choose another app…"), "\uE8E5", () => { if (FileLauncher.ChooseApp(path) is { } err) Toast.Show(err, true); }));
+            _openWithForTest = mi;
+        };
+        return mi;
+    }
+    internal MenuItem? _openWithForTest;
+
     /// <summary>Bench: the headers of the item menu Quai builds for these items (native entries excluded).</summary>
     internal List<string> ItemMenuForTest(List<FileItem> sel)
     {
@@ -229,7 +273,7 @@ public sealed partial class MainWindow
 
         menu.Items.Add(Item(Tr("Open"), "", () => _view.OpenSelection(), "Enter"));
         if (sel.All(s => s.IsDir)) menu.Items.Add(Item(Tr("Open in new tab"), "", () => { foreach (var d in sel) OpenInNewTab(d.FullPath); }));
-        if (single && !first.IsDir) menu.Items.Add(Item(Tr("Open with…"), "", () => FileLauncher.OpenWith(first.FullPath)));
+        if (single && !first.IsDir) menu.Items.Add(OpenWithMenu(first.FullPath));
         menu.Items.Add(new Separator());
         if (!drive)
         {

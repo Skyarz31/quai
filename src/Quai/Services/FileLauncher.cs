@@ -73,8 +73,9 @@ public static class FileLauncher
         catch { return null; }
     }
 
-    /// <summary>The Windows "Open with…" dialog.</summary>
-    public static void OpenWith(string path) => Verb(path, "openas", false);
+    /// <summary>The Windows "Open with…" picker. Returns an error message, or null.
+    /// Not the "openas" verb: Windows 11 answers it with the "no associated application" error box.</summary>
+    public static string? OpenWith(string path) => ChooseApp(path);
 
     public static void Properties(string path) => Verb(path, "properties", true);
 

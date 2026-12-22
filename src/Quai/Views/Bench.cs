@@ -60,7 +60,7 @@ internal static class Bench
                 _ = ClickBench(window, view);
                 double firstPaint = view.LastFirstPaintMs, complete = view.LastCompleteMs;
                 int items = view.TotalCount;
-                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } ? 40 : Environment.GetEnvironmentVariable("QUAI_CATCH_TEST") != null ? 30 : 5) };
+                var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(Environment.GetEnvironmentVariable("QUAI_MENU_TEST") is { Length: > 0 } || Environment.GetEnvironmentVariable("QUAI_OPENWITH_TEST") != null ? 40 : Environment.GetEnvironmentVariable("QUAI_CATCH_TEST") != null ? 30 : 5) };
                 t.Tick += (_, _) =>
                 {
                     t.Stop();
@@ -260,6 +260,47 @@ internal static class Bench
             var err = Quai.Services.FileLauncher.Open(openTest);
             Quai.Services.FileLauncher.ChooseAppHook = null;
             _clickReport += $"\nopen_test: error={(err ?? "none")} open_with_picker_for={chosen}";
+        }
+        if (Environment.GetEnvironmentVariable("QUAI_OPENWITH_TEST") is { Length: > 0 } owTest)
+        {
+            // right-click on a file, "Open with": Quai's own submenu (applications with their icons), then a click on the first one.
+            // The application is not started (LaunchHook), but the file's data object Windows needs is built.
+            await System.Threading.Tasks.Task.Delay(2500);
+            var it = view.ShownItems.FirstOrDefault(i => i.Name == owTest);
+            if (it == null) _clickReport += $"\nopenwith_test: {owTest} not found";
+            else
+            {
+                view.SelectByName(owTest);
+                var cm = await window.RightClickForTest(view, it);
+                await System.Threading.Tasks.Task.Delay(400);
+                var ow = cm?.Items.OfType<System.Windows.Controls.MenuItem>().FirstOrDefault(m => m.Items.Count == 1 && (m.Items[0] as System.Windows.Controls.MenuItem)?.Header as string == "\u2026");
+                if (ow == null) _clickReport += "\nopenwith_test: no Open with item";
+                else
+                {
+                    var sw = Stopwatch.StartNew();
+                    ow.IsSubmenuOpen = true;
+                    await window.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Loaded);
+                    long ms = sw.ElapsedMilliseconds;
+                    await System.Threading.Tasks.Task.Delay(600);
+                    var lines = ow.Items.Cast<object>().Select(o => o is System.Windows.Controls.MenuItem m
+                        ? $"{m.Header}{(m.InputGestureText is { Length: > 0 } g ? " (" + g + ")" : "")}{(m.Icon is System.Windows.Controls.Image ? " [icon]" : m.Icon != null ? " [glyph]" : " [no icon]")}{(m.Items.Count > 0 ? " > " + m.Items.Count + " apps" : "")}"
+                        : "-----").ToList();
+                    _clickReport += $"\nopenwith_test: header={ow.Header} submenu_ms={ms} open={ow.IsSubmenuOpen}\n  " + string.Join("\n  ", lines);
+                    string shot = Environment.GetEnvironmentVariable("QUAI_MENU_SHOT") ?? "";
+                    if (shot.Length > 0 && ow.Items.Count > 0 && PresentationSource.FromVisual((System.Windows.Media.Visual)ow.Items[0]) is System.Windows.Interop.HwndSource hs
+                        && PresentationSource.FromVisual(cm!) is System.Windows.Interop.HwndSource hm)
+                    {
+                        File.WriteAllText(shot + ".openwith.txt", hm.Handle.ToInt64() + " " + hs.Handle.ToInt64());
+                        await System.Threading.Tasks.Task.Delay(3000);
+                    }
+                    string launched = "-";
+                    Quai.Services.OpenWithApps.LaunchHook = (a, p) => launched = $"{a.Name} <- {System.IO.Path.GetFileName(p)}";
+                    if (ow.Items[0] is System.Windows.Controls.MenuItem firstApp) firstApp.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+                    Quai.Services.OpenWithApps.LaunchHook = null;
+                    _clickReport += $"\n  click_first_app: launch={launched}";
+                }
+                if (cm != null) cm.IsOpen = false;
+            }
         }
         if (Environment.GetEnvironmentVariable("QUAI_PROGRAMS_TEST") is { Length: > 0 } progTest)
             _clickReport += "\n" + await ProgramsTest(window, progTest.Split(';'));

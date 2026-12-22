@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\quai.ico</ApplicationIcon>
-    <Version>0.3.34</Version>
+    <Version>0.3.35</Version>
     <Product>Quai</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
