@@ -52,7 +52,7 @@ Each palette has 18 roles. Vice City is a single light palette (the dark Vice ni
 | "To check" (purple) bar / tint | `#B85CE0` / alpha 40 |
 | "Protected / system" (turquoise) bar / tint | `#30B0C7` / alpha 34 |
 
-Quai reuses the three badges for file states (error, warning, ok) and the turquoise for "system / protected".
+Wander reuses the three badges for file states (error, warning, ok) and the turquoise for "system / protected".
 
 ## Typography
 
@@ -137,7 +137,7 @@ Family: `Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft JhengHe
 
 Terminus: soft fades and zooms, `QuinticEase` / `CubicEase` `EaseOut`.
 
-| Animation | Terminus duration | Value **kept for Quai** |
+| Animation | Terminus duration | Value **kept for Wander** |
 |---|---|---|
 | Page / card appearance (fade 0 → 1, 6 px slide) | 180 – 260 ms | **≤ 150 ms** |
 | Minimize to the taskbar (zoom 1 → 0.9 + fade, `CubicEase` `EaseIn`) | 160 ms | 150 ms |
@@ -175,11 +175,11 @@ All **(derived)**. No color, radius or shadow is added outside the values above.
 
 1. Every color comes from a `T…` key (`TBg`, `TPanel`, `TRaised`, `THover`, `TLine`, `TLineStrong`, `TText`, `TMuted`, `TFaint`, `TAccent`, `TOnAccent`, `TAccent2`, `TDanger`, `TWarn`, `TOk`, `TThumb`, `TSelect`, `TSection`, `TOverlay`, `TWarnSoft`, `TOkSoft`, `TDangerSoft`, `TAccentGrad`). No color is hard-coded in a screen.
 2. A single accent visible at a time. The second tone (`Accent2`) is only used in gradients (logo, gauges).
-3. WPF-UI colors are **overridden one by one** so that all its controls follow the palette (see `Skin.Apply` in Terminus, 150 lines: backgrounds, rules, texts, states, shapes). Quai uses the same mechanism.
+3. WPF-UI colors are **overridden one by one** so that all its controls follow the palette (see `Skin.Apply` in Terminus, 150 lines: backgrounds, rules, texts, states, shapes). Wander uses the same mechanism.
 4. List hover = veil; menu hover = solid Accent background; destructive hover = `TDangerSoft` + Danger text.
 5. Nothing but text, Fluent icons and rules: no heavy shadows, no gradients outside the logo and gauges.
 
-## Quai themes
+## Wander themes
 
 Four choices, in Settings → Appearance:
 

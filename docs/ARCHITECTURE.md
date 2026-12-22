@@ -2,7 +2,7 @@
 
 ## Stack choice
 
-Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`, x64). It is not Electron or any heavy equivalent: **Quai keeps the same stack**, which also lets `Skin.cs` and `Skin.xaml` be reused as they are (see `DESIGN.md`).
+Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`, x64). It is not Electron or any heavy equivalent: **Wander keeps the same stack**, which also lets `Skin.cs` and `Skin.xaml` be reused as they are (see `DESIGN.md`).
 
 - **Why WPF and not Tauri?** The Terminus tokens are already written in XAML and C#, and the shell APIs (native context menu, icons, Recycle Bin, `IFileOperation`) are all Win32/COM, better served by .NET (P/Invoke, `ComImport`) than by a Rust → webview bridge.
 - **No WebView**: no extra rendering process, so less RAM and no bridge latency.
@@ -11,14 +11,14 @@ Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`,
 ## Layout
 
 ```
-src/Quai/
+src/Wander/
   Core/        pure logic, no UI or I/O (sorting, rename patterns, grouping, formatting, settings)
   Native/      P/Invoke and COM (shell, context menu, icons)
   Services/    folder reading, icon/thumbnail cache, operation queue, search index, updater, localization
   Views/       Skin.cs, windows, lists, menus, dialogs
   Resources/   Skin.xaml
   Locales/     <lang>.json (the English text is its own key)
-tests/Quai.Tests/
+tests/Wander.Tests/
 release-notes/ <version>/en.md, fr.md — notes shipped with each release
 docs/
 installer/
@@ -30,7 +30,7 @@ installer/
 - Virtualized list (`VirtualizingPanel`, `Recycling` mode), like Terminus.
 - File operations go through a single **queue** (progress, pause, cancel, conflicts) and write an undo journal (`Ctrl+Z`).
 - Deletion: Recycle Bin by default; permanent deletion only after explicit confirmation.
-- Native Windows context menu: through `IContextMenu` / `IShellFolder`, loaded lazily after the Quai menu is shown so a right-click is never delayed.
+- Native Windows context menu: through `IContextMenu` / `IShellFolder`, loaded lazily after the Wander menu is shown so a right-click is never delayed.
 - No telemetry. The only network access is the optional, user-visible update check (see below).
 - No change to the system or the registry outside a reversible, documented function.
 
@@ -49,12 +49,12 @@ The simplest and fastest choice was kept; it is noted here.
 
 | Decision | Choice | Why |
 |---|---|---|
-| Project name | **Quai** | Short, in the spirit of "Terminus" (a station platform). |
+| Project name | **Wander** | Short, in the spirit of "Terminus" (a station platform). |
 | Stack | .NET 8 + WPF | See above. |
-| Animations | Windows opens, closes, minimizes and restores with the standard Windows animation; menus, tooltips and drop-downs fade in; loading indicators move. All follow the Windows "animation effects" switch | Quai's windows keep the standard caption / frame styles (`WindowStyle=SingleBorderWindow`; `WindowChrome` hides the caption), which is what makes Windows animate them. With `WindowStyle=None` Windows plays nothing. |
+| Animations | Windows opens, closes, minimizes and restores with the standard Windows animation; menus, tooltips and drop-downs fade in; loading indicators move. All follow the Windows "animation effects" switch | Wander's windows keep the standard caption / frame styles (`WindowStyle=SingleBorderWindow`; `WindowChrome` hides the caption), which is what makes Windows animate them. With `WindowStyle=None` Windows plays nothing. |
 | Repository visibility | Private by default | Can be changed at any time. Note: the update check reads the public release list, so it needs a public repository. |
-| Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Quai`, runs `Quai.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
-| Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Quai menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Quai already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |
+| Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Wander`, runs `Wander.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |
+| Native context menu | `IContextMenu/2/3` on a dedicated STA thread, added asynchronously after the Wander menu | No latency on opening; 7-Zip, Git, etc. entries kept. The COM interfaces are declared flat (no inheritance) to guarantee the vtable order. Verbs Wander already provides (copy, cut, delete, rename, properties…) are hidden on the native side. |
 | Publishing | Single-file executable (`PublishSingleFile`, ReadyToRun, uncompressed), framework-dependent by default, self-contained as an alternative | Framework-dependent starts about 600 ms faster; self-contained needs no prerequisite. Compression divides the size by 2.5 but doubles the RAM. |
 | Deletion | Recycle Bin by default (`SHFileOperation`), permanent only through `Shift+Del` with confirmation, or if the Recycle Bin fails (confirmation asked again) | Never a silent loss of data. |
 
@@ -63,16 +63,16 @@ The simplest and fastest choice was kept; it is noted here.
 - **No third-party dependency** added: ZIP through `System.IO.Compression`, shortcuts through COM `WScript.Shell`, the Recycle Bin read straight from `$Recycle.Bin` (`Core/RecycleBinStore.cs`), named pipes through `System.IO.Pipes`.
 - **Search** (`Services/SearchIndex.cs`): in-memory name index (arrays of structs in blocks of 65,536, lower-case names), built in parallel per top-level folder with `FileSystemEnumerable` (symbolic links not followed), searchable while it is being built, released 2 minutes after the search is closed. **Choice: no MFT / USN journal reading**, because it needs raw volume access and therefore elevation; the rule is never to elevate without saying so. If ever wanted: a second elevated process, started on explicit request, sending the index over a named pipe.
 - **Undo / redo** (`Services/UndoStack.cs`): stack of inverse actions (rename, move, create, Recycle Bin). Restoring from the Recycle Bin moves the `$R` data back to the original path recorded in its `$I` record (never overwriting: a clash gets a "(restored)" suffix).
-- **Default folder handler** (`Services/DefaultHandler.cs`): HKCU only, backup/restore of the original value, tested on a test subkey (never the real keys in tests). `Quai.exe --cleanup` removes everything.
+- **Default folder handler** (`Services/DefaultHandler.cs`): HKCU only, backup/restore of the original value, tested on a test subkey (never the real keys in tests). `Wander.exe --cleanup` removes everything.
 - **Single instance** (`Services/SingleInstance.cs`): named mutex + a named pipe restricted to the current user. The message is a path; it is checked (`Directory.Exists`) and never executed. Disabled in test modes (`--secondary`, `--bench`, `--shellmenu`) and with `--new-instance`.
 - **Dual pane**: two independent `FolderView`s; the active pane carries the state (`_view`, `_crumb`) used by every command.
-- **Labels** (`Services/LabelStore.cs`): `%APPDATA%\Quai\labels.json` (path → color); nothing is written into the files or their NTFS streams.
+- **Labels** (`Services/LabelStore.cs`): `%APPDATA%\Wander\labels.json` (path → color); nothing is written into the files or their NTFS streams.
 
 ## v0.3
 
 - **Localization** (`Services/Loc.cs`): the English source text is its own key, `Tr("Open")`, so there are no resource files to keep in step with the code. `Locales/<lang>.json` maps English → translation and is embedded; a missing entry falls back to English. A unit test checks that every `Tr("…")` literal has a French entry with the same placeholders.
-- **Updates** (`Services/Updater.cs`, `Views/VersionsWindow.cs`): inspired by the update flow of the VODKA launcher (stable releases only, SHA-256 and size verification, host allow-list, rename-based install with a `.old` backup, rollback to older releases). Details and privacy in the README. The notes shown in the app come from the build itself after an update (`Quai.Notes.*.md` embedded resources, from `release-notes/<version>/`) and from the `release-notes.json` asset for other versions; Markdown is rendered by a tiny dedicated view (`Views/NotesView.cs`).
-- **Queue durability** (`Services/QueueJournal.cs`): one small journal file per process under `%APPDATA%\Quai\queue\`; at the next start, journals of processes that no longer exist are offered for resumption (already copied files are skipped).
+- **Updates** (`Services/Updater.cs`, `Views/VersionsWindow.cs`): inspired by the update flow of the VODKA launcher (stable releases only, SHA-256 and size verification, host allow-list, rename-based install with a `.old` backup, rollback to older releases). Details and privacy in the README. The notes shown in the app come from the build itself after an update (`Wander.Notes.*.md` embedded resources, from `release-notes/<version>/`) and from the `release-notes.json` asset for other versions; Markdown is rendered by a tiny dedicated view (`Views/NotesView.cs`).
+- **Queue durability** (`Services/QueueJournal.cs`): one small journal file per process under `%APPDATA%\Wander\queue\`; at the next start, journals of processes that no longer exist are offered for resumption (already copied files are skipped).
 - **Copy verification**: after a copy, SHA-256 of source and destination are compared before the original is deleted (moves) or the temporary file replaces the target (overwrites).
 - **Disk usage** (`Services/DiskUsage.cs`): parallel scan per top-level folder, reparse points skipped; duplicates by size, then a 64 KB hash, then full SHA-256.
 - **Search filters** (`Services/SearchQuery.cs`): `type:`, `ext:`, `size:`, `date:`, `content:` parsed into a small query object applied to the in-memory index; content search reads text files up to 5 MB in parallel.

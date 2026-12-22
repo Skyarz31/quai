@@ -1,4 +1,4 @@
-# Requirements — Quai
+# Requirements — Wander
 
 A file explorer for Windows 10/11 that replaces Windows Explorer: faster, nicer, more useful, without the superfluous. A personal project: no telemetry, no account, no ads, 100% free.
 
@@ -8,7 +8,7 @@ Work in phases. At the end of each phase: the app builds, starts, is tested, a s
 
 1. Read the Terminus project (`~/Desktop/Projets/Terminus`) and extract: tech stack, design tokens (palette, typefaces, radii, shadows, spacing, density), recurring components (title bar, list, context menu, buttons, search, scroll bars, tooltips, animations), visual tone. The result goes into `docs/DESIGN.md`: the only source of visual truth, exact Terminus values, no new identity. Components absent from Terminus (tree, tabs, preview, breadcrumb) are derived in the same language.
 2. Stack choice: keep Terminus's if it is native/light. If Electron or an equally heavy equivalent: Tauri 2 (Rust + web UI with the same CSS tokens) or an equivalent native stack. Three lines of justification in `docs/ARCHITECTURE.md`.
-3. A short name in the spirit of "Terminus": **Quai**.
+3. A short name in the spirit of "Terminus": **Wander**.
 
 ## 1. Complaints about Windows Explorer (by priority)
 

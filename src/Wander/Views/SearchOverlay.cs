@@ -1,0 +1,242 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Wander.Core;
+using Wander.Services;
+
+namespace Wander.Views;
+
+/// <summary>
+/// Search in subfolders (Ctrl+E). The name index is built in the background while typing;
+/// results update live. "This drive" searches the whole disk.
+/// </summary>
+public sealed class SearchOverlay : Grid
+{
+    private readonly TextBox _box = new() { Height = 44, FontSize = 16, Padding = new Thickness(14, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
+    private readonly ListBox _list = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, MaxHeight = 420 };
+    private readonly ProgressBar _busy = new() { Style = (Style)Application.Current.Resources["Gauge"], IsIndeterminate = true, Height = 3, Margin = new Thickness(14, 0, 14, 6), Visibility = Visibility.Collapsed };
+    private readonly TextBlock _status = new() { FontSize = 12, Margin = new Thickness(16, 2, 16, 10) };
+    private readonly Button _scope = new() { MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), Height = 32 };
+    private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(90) };
+    private readonly DispatcherTimer _release = new() { Interval = TimeSpan.FromMinutes(2) };
+    private readonly Func<string> _currentFolder;
+    private readonly Action<SearchHit, bool> _open;
+    private readonly Action _closed;
+    private SearchIndex? _index;
+    private CancellationTokenSource? _buildCts, _searchCts;
+    private bool _wholeDrive;
+    private string _folder = "";
+
+    public SearchOverlay(Func<string> currentFolder, Action<SearchHit, bool> open, Action closed)
+    {
+        _currentFolder = currentFolder; _open = open; _closed = closed;
+        Background = (Brush)Application.Current.Resources["TSmokeBrush"];
+        MouseDown += (_, e) => { if (e.OriginalSource == this) Close(); };
+
+        var card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 700, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 70, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };
+        var stack = new StackPanel();
+        var top = new Grid { Margin = new Thickness(8) };
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        top.Children.Add(_box);
+        _scope.Style = (Style)Application.Current.Resources["WanderButton"];
+        _scope.Margin = new Thickness(8, 0, 4, 0);
+        Grid.SetColumn(_scope, 1);
+        top.Children.Add(_scope);
+        stack.Children.Add(top);
+        stack.Children.Add(_busy);
+        _list.Style = (Style)Application.Current.Resources["WanderList"];
+        _list.ItemContainerStyle = (Style)Application.Current.Resources["WanderRow"];
+        _list.Margin = new Thickness(6, 0, 6, 0);
+        _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+        _list.ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(HitRow)) };
+        stack.Children.Add(_list);
+        _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        stack.Children.Add(_status);
+        card.Child = stack;
+        Children.Add(card);
+
+        _scope.Click += (_, _) => { _wholeDrive = !_wholeDrive; StartIndex(); };
+        _box.TextChanged += (_, _) => { _debounce.Stop(); _debounce.Start(); };
+        _debounce.Tick += (_, _) => { _debounce.Stop(); Run(); };
+        _box.PreviewKeyDown += OnKey;
+        _list.PreviewMouseDoubleClick += (_, e) => { if (ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) is ListBoxItem) Accept(false); };
+        _release.Tick += (_, _) => { _release.Stop(); Release(); };
+    }
+
+    public void Open(string initial = "")
+    {
+        _release.Stop();
+        _folder = _currentFolder();
+        Visibility = Visibility.Visible;
+        if (FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder)) _wholeDrive = true;
+        _box.Text = initial;
+        StartIndex();
+        _box.Focus(); Keyboard.Focus(_box);
+        _box.SelectAll();
+    }
+
+    public void Close()
+    {
+        if (Visibility != Visibility.Visible) return;
+        Visibility = Visibility.Collapsed;
+        _searchCts?.Cancel();
+        _release.Start();     // the index stays for 2 minutes (reopening the search is then instant), then the memory is given back
+        _closed();
+    }
+
+    private void Release()
+    {
+        _buildCts?.Cancel(); _searchCts?.Cancel();
+        _index = null;
+        GC.Collect(2, GCCollectionMode.Forced, true, true);
+    }
+
+    private string RootForScope()
+    {
+        if (_wholeDrive || FolderReader.IsVirtual(_folder))
+        {
+            string r = Path.GetPathRoot(_folder.Length > 0 && !FolderReader.IsVirtual(_folder) ? _folder : Known.Home) ?? "C:\\";
+            return r;
+        }
+        return _folder;
+    }
+
+    private void StartIndex()
+    {
+        string root = RootForScope();
+        _scope.Content = _wholeDrive ? Tr("This drive") : Tr("This folder");
+        _scope.ToolTip = _wholeDrive ? Tr("Click to search the current folder only") : Tr("Click to search the whole drive");
+        if (_index != null && string.Equals(_index.Root, root, StringComparison.OrdinalIgnoreCase) && (_index.Complete || _buildCts is { IsCancellationRequested: false }))
+        {
+            Run();
+            return;
+        }
+        _buildCts?.Cancel();
+        var cts = _buildCts = new CancellationTokenSource();
+        var idx = _index = new SearchIndex(root);
+        _status.Text = Tr("Indexing {0}…", root);
+        _busy.Visibility = Visibility.Visible;
+        var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        poll.Tick += (_, _) =>
+        {
+            if (cts.IsCancellationRequested || idx != _index) { poll.Stop(); return; }
+            if (idx.Complete) { poll.Stop(); _busy.Visibility = Visibility.Collapsed; Run(); return; }
+            Run(live: true);
+        };
+        poll.Start();
+        _ = idx.BuildAsync(cts.Token).ContinueWith(t => { /* canceled or failed: the polling stops by itself */ }, TaskScheduler.Default);
+    }
+
+    private async void Run(bool live = false)
+    {
+        var idx = _index;
+        string text = _box.Text.Trim();
+        if (idx == null) return;
+        var query = SearchQuery.Parse(text);
+        bool tooShort = query.Content == null && !query.HasFilters && text.Replace(" ", "").Length < 2;
+        if (query.IsEmpty || tooShort)
+        {
+            _list.ItemsSource = null;
+            string state0 = idx.Complete ? Plural(idx.Count, "{0} item indexed", "{0:N0} items indexed") : Tr("Indexing… {0:N0} items", idx.Count);
+            _status.Text = state0 + " · " + Tr("Filters: type:image  ext:pdf  size:>10mb  date:week  content:word");
+            return;
+        }
+        _searchCts?.Cancel();
+        var cts = _searchCts = new CancellationTokenSource();
+        string state = idx.Complete ? Tr("{0:N0} items indexed", idx.Count) : Tr("Indexing… {0:N0} items", idx.Count);
+        try
+        {
+            if (query.Content != null)
+            {
+                _list.ItemsSource = null;
+                _status.Text = Tr("Searching inside files…");
+                var found = new System.Collections.Concurrent.ConcurrentQueue<SearchHit>();
+                var all = new List<SearchHit>();
+                var work = Task.Run(() => idx.SearchContent(query, 300, cts.Token, found.Enqueue), cts.Token);
+                while (!work.IsCompleted)
+                {
+                    await Task.WhenAny(work, Task.Delay(150));
+                    if (cts.IsCancellationRequested) return;
+                    while (found.TryDequeue(out var h)) all.Add(h);
+                    _list.ItemsSource = all.ToList();
+                    if (_list.SelectedIndex < 0 && all.Count > 0) _list.SelectedIndex = 0;
+                    _status.Text = Tr("Searching inside files… {0} found", all.Count);
+                }
+                await work;
+                while (found.TryDequeue(out var h)) all.Add(h);
+                _list.ItemsSource = all.ToList();
+                if (_list.SelectedIndex < 0 && all.Count > 0) _list.SelectedIndex = 0;
+                _status.Text = Format.Count(all.Count, "result", "results") + " · " + Tr("text files up to 5 MB") + " · " + state;
+                return;
+            }
+            var hits = await Task.Run(() => idx.Search(query, 300, cts.Token), cts.Token);
+            if (cts.IsCancellationRequested) return;
+            int sel = _list.SelectedIndex;
+            _list.ItemsSource = hits;
+            if (hits.Count > 0) _list.SelectedIndex = live && sel >= 0 && sel < hits.Count ? sel : 0;
+            _status.Text = $"{Format.Count(hits.Count, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private void OnKey(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Escape: Close(); e.Handled = true; break;
+            case Key.Down: Move(1); e.Handled = true; break;
+            case Key.Up: Move(-1); e.Handled = true; break;
+            case Key.PageDown: Move(8); e.Handled = true; break;
+            case Key.PageUp: Move(-8); e.Handled = true; break;
+            case Key.Enter: Accept(Keyboard.Modifiers.HasFlag(ModifierKeys.Control)); e.Handled = true; break;
+        }
+    }
+
+    private void Move(int d)
+    {
+        int n = _list.Items.Count; if (n == 0) return;
+        _list.SelectedIndex = Math.Clamp(_list.SelectedIndex + d, 0, n - 1);
+        _list.ScrollIntoView(_list.SelectedItem);
+    }
+
+    private void Accept(bool openIt)
+    {
+        if (_list.SelectedItem is not SearchHit h) return;
+        Close();
+        Dispatcher.BeginInvoke(() => _open(h, openIt), DispatcherPriority.Input);
+    }
+
+    private sealed class HitRow : Grid
+    {
+        private readonly Image _icon = new() { Width = 18, Height = 18, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 10, 0) };
+        private readonly TextBlock _name = new() { FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis };
+        private readonly TextBlock _dir = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
+        public HitRow()
+        {
+            Height = 48;
+            ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            var sp = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            _dir.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+            sp.Children.Add(_name); sp.Children.Add(_dir);
+            SetColumn(sp, 1);
+            Children.Add(_icon); Children.Add(sp);
+            DataContextChanged += (_, e) =>
+            {
+                if (e.NewValue is not SearchHit h) return;
+                _name.Text = h.Name; _dir.Text = h.Snippet ?? h.Dir; _dir.ToolTip = h.Dir;
+                var it = new FileItem(h.Dir, h.Name, h.IsDir);
+                _icon.Source = IconCache.GetFast(it);
+            };
+        }
+    }
+}

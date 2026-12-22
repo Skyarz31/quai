@@ -1,4 +1,4 @@
-"""Draws the Quai logo (tools/logo → src/Quai/Resources/quai.ico + quai.png). Needs Pillow: python make_logo.py <out_dir>"""
+"""Draws the Wander logo (tools/logo → src/Wander/Resources/wander.ico + wander.png). Needs Pillow: python make_logo.py <out_dir>"""
 import sys, os
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
@@ -65,8 +65,8 @@ if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
     big = build()
-    big.save(os.path.join(out, "quai-1024.png"))
-    big.resize((256, 256), Image.LANCZOS).save(os.path.join(out, "quai.png"))
+    big.save(os.path.join(out, "wander-1024.png"))
+    big.resize((256, 256), Image.LANCZOS).save(os.path.join(out, "wander.png"))
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-    big.save(os.path.join(out, "quai.ico"), sizes=[(s, s) for s in sizes])
+    big.save(os.path.join(out, "wander.ico"), sizes=[(s, s) for s in sizes])
     print("ok")

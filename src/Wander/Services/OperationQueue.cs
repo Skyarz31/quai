@@ -1,0 +1,756 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using Wander.Core;
+using Wander.Native;
+
+namespace Wander.Services;
+
+public enum OpKind { Copy, Move, Recycle, Delete }
+public enum JobState { Queued, Running, Paused, Done, Failed, Canceled }
+public enum ConflictChoice { Replace, Skip, KeepBoth, Cancel }
+
+/// <summary>Details of a name conflict, presented to the user.</summary>
+public sealed record ConflictInfo(string Source, string Dest, bool IsDir, long SourceSize, long DestSize, DateTime SourceDate, DateTime DestDate);
+
+public sealed record ConflictAnswer(ConflictChoice Choice, bool ApplyToAll);
+
+/// <summary>A queued file operation (copy, move, Recycle Bin, delete).</summary>
+public sealed class OperationJob
+{
+    public OpKind Kind { get; }
+    public IReadOnlyList<string> Sources { get; }
+    public string DestDir { get; }
+    public string Title { get; set; } = "";
+
+    public JobState State { get; internal set; } = JobState.Queued;
+    public string Current { get; internal set; } = "";
+    public long TotalBytes { get; internal set; }
+    public long DoneBytes;
+    public int TotalItems { get; internal set; }
+    public int DoneItems;
+    public List<string> Errors { get; } = new();
+    internal void AddError(string message) { lock (Gate) Errors.Add(message); }
+    /// <summary>One entry per item that failed, with the reason and what to do (shown in the problem window).</summary>
+    public List<Problem> Problems { get; } = new();
+    /// <summary>Records why <paramref name="path"/> failed: a one-line error and a full diagnosis.</summary>
+    internal void AddProblem(string path, Exception? ex, string? messageFormat = null)
+    {
+        var pr = FileProblem.Diagnose(path, ex);
+        lock (Gate)
+        {
+            if (Problems.Count < 200 && !Problems.Any(p => p.Path.Equals(path, StringComparison.OrdinalIgnoreCase))) Problems.Add(pr);
+            Errors.Add(messageFormat != null ? string.Format(messageFormat, pr.Name, pr.Reason) : $"{pr.Name} : {pr.Reason}");
+        }
+    }
+    /// <summary>Source folders of a move, removed once empty when the whole job is done.</summary>
+    internal List<string> SourceDirs { get; } = new();
+    internal CopyPool? Pool;
+    /// <summary>Items the Recycle Bin could not take (offer permanent deletion).</summary>
+    public List<string> RecycleFailures { get; } = new();
+    /// <summary>Change history (for Undo): (from, to) — empty "to" = item created by copy, to be removed.</summary>
+    public List<(string From, string To)> Moved { get; } = new();
+    public List<string> CopiedTo { get; } = new();
+    public DateTime Started { get; internal set; }
+    /// <summary>Compare a SHA-256 of source and copy before the copy is accepted (and before a move deletes the original).</summary>
+    public bool Verify { get; set; }
+    /// <summary>Resuming after an interruption: identical files are skipped, differing ones replaced, vanished sources ignored.</summary>
+    public bool ResumeMode { get; set; }
+    public string Id { get; } = Guid.NewGuid().ToString("N");
+    public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveConflict { get; set; }
+    public event Action<OperationJob>? Finished;
+
+    internal readonly CancellationTokenSource Cts = new();
+    internal readonly ManualResetEventSlim PauseGate = new(true);
+    internal ConflictAnswer? Remembered;
+
+    internal readonly object Gate = new();
+    public CancellationToken Token => Cts.Token;
+    public bool IsFinished => State is JobState.Done or JobState.Failed or JobState.Canceled;
+
+    public double Progress
+    {
+        get
+        {
+            if (TotalBytes > 0) return Math.Min(1, (double)Interlocked.Read(ref DoneBytes) / TotalBytes);
+            if (TotalItems > 0) return Math.Min(1, (double)DoneItems / TotalItems);
+            return State == JobState.Done ? 1 : 0;
+        }
+    }
+
+    public double BytesPerSecond
+    {
+        get
+        {
+            double s = (DateTime.UtcNow - Started).TotalSeconds;
+            return s > 0.5 ? Interlocked.Read(ref DoneBytes) / s : 0;
+        }
+    }
+
+    /// <summary>Estimated seconds left, or -1 when unknown (not enough data yet, or an operation without byte counts).</summary>
+    public double EtaSeconds
+    {
+        get
+        {
+            double bps = BytesPerSecond;
+            if (TotalBytes <= 0 || bps <= 0) return -1;
+            long left = TotalBytes - Interlocked.Read(ref DoneBytes);
+            return left <= 0 ? 0 : left / bps;
+        }
+    }
+
+    public OperationJob(OpKind kind, IEnumerable<string> sources, string destDir = "")
+    {
+        Kind = kind;
+        Sources = sources.ToList();
+        DestDir = destDir;
+        Title = kind switch
+        {
+            OpKind.Copy => Tr("Copy"),
+            OpKind.Move => Tr("Move"),
+            OpKind.Recycle => Tr("Moving to Recycle Bin"),
+            _ => Tr("Delete"),
+        };
+    }
+
+    public void Pause() { if (State == JobState.Running) { PauseGate.Reset(); State = JobState.Paused; } }
+    public void Resume() { if (State == JobState.Paused) { State = JobState.Running; PauseGate.Set(); } }
+    public void Cancel() { Cts.Cancel(); PauseGate.Set(); }
+
+    internal void RaiseFinished() => Finished?.Invoke(this);
+}
+
+/// <summary>Operation queue: one operation runs at a time, never on the UI thread.</summary>
+public sealed class OperationQueue
+{
+    public ObservableCollection<OperationJob> Jobs { get; } = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    public QueueJournal Journal { get; }
+
+    public OperationQueue(QueueJournal? journal = null) { Journal = journal ?? new QueueJournal(); }
+
+    public void Enqueue(OperationJob job)
+    {
+        Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
+        Jobs.Add(job);
+        _ = Task.Run(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                if (job.Token.IsCancellationRequested) job.State = JobState.Canceled;
+                else FileOperations.Run(job);
+            }
+            finally
+            {
+                // A job that ended (done, failed or canceled) is no longer "interrupted".
+                Journal.Remove(job.Id);
+                _gate.Release();
+                Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
+            }
+        });
+    }
+}
+
+/// <summary>The engine: copy with progress, move, Recycle Bin, delete. No dependency on the UI whatsoever.</summary>
+public static class FileOperations
+{
+    public static void Run(OperationJob job)
+    {
+        job.State = JobState.Running;
+        job.Started = DateTime.UtcNow;
+        try
+        {
+            switch (job.Kind)
+            {
+                case OpKind.Recycle: Recycle(job); break;
+                case OpKind.Delete: DeletePermanent(job); break;
+                default: CopyOrMove(job); break;
+            }
+            job.State = job.Errors.Count == 0 && job.RecycleFailures.Count == 0 ? JobState.Done : JobState.Failed;
+        }
+        catch (OperationCanceledException) { job.State = JobState.Canceled; }
+        catch (Exception ex) { job.Errors.Add(ex.Message); job.State = JobState.Failed; }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    //  Copy and move
+    // ------------------------------------------------------------------------------------------------
+
+    private static void CopyOrMove(OperationJob job)
+    {
+        bool move = job.Kind == OpKind.Move;
+        Directory.CreateDirectory(job.DestDir);
+
+        // Count the work in the background and start at once: big trees no longer wait for a full scan.
+        job.Current = Tr("Analyzing…");
+        bool needBytes = !move || job.Sources.Any(s => !PathUtil.SameVolume(s, job.DestDir));
+        var scan = Task.Run(() =>
+        {
+            long bytes = 0; int items = 0, sinceReport = 0;
+            foreach (var s in job.Sources)
+            {
+                job.Token.ThrowIfCancellationRequested();
+                Scan(s, ref bytes, ref items, job.Token, () =>
+                {
+                    if (++sinceReport < 256) return;
+                    sinceReport = 0; job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
+                });
+            }
+            job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
+        }, job.Token);
+        try { scan.Wait(250); } catch (AggregateException) { }     // small jobs: exact totals from the first frame
+
+        using var pool = new CopyPool(job);
+        job.Pool = pool;
+        try
+        {
+            foreach (var src in job.Sources)
+            {
+                job.Token.ThrowIfCancellationRequested();
+                if (job.ResumeMode && !PathUtil.Exists(src)) { Interlocked.Increment(ref job.DoneItems); continue; } // already handled before the interruption
+                try { Process(job, src, job.DestDir, move, null); }
+                catch (OperationCanceledException) { throw; }
+                catch (Exception ex) { job.AddProblem(src, ex); }
+            }
+            pool.Drain();
+            if (move) foreach (var dir in job.SourceDirs.OrderByDescending(d => d.Length)) { try { Directory.Delete(PathUtil.ToLong(dir)); } catch { /* not empty (errors or skipped files): left in place */ } }
+        }
+        finally { job.Pool = null; }
+        try { scan.Wait(job.Token); } catch (Exception) { }
+        job.TotalItems = Math.Max(job.TotalItems, job.DoneItems);
+    }
+
+    private static void Scan(string path, ref long bytes, ref int items, CancellationToken ct, Action tick)
+    {
+        try
+        {
+            var attrs = File.GetAttributes(PathUtil.ToLong(path));
+            if ((attrs & FileAttributes.Directory) != 0)
+            {
+                items++;
+                if ((attrs & FileAttributes.ReparsePoint) != 0) return;
+                var stack = new Stack<string>();
+                stack.Push(path);
+                var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
+                while (stack.Count > 0)
+                {
+                    string dir = stack.Pop();
+                    ct.ThrowIfCancellationRequested();
+                    foreach (var e in new System.IO.Enumeration.FileSystemEnumerable<(string Path, bool Dir, bool Reparse, long Len)>(PathUtil.ToLong(dir),
+                        (ref System.IO.Enumeration.FileSystemEntry fe) => (fe.ToFullPath(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0, fe.IsDirectory ? 0 : fe.Length), opt))
+                    {
+                        items++;
+                        if (e.Dir) { if (!e.Reparse) stack.Push(e.Path); }
+                        else bytes += e.Len;
+                        tick();
+                    }
+                }
+            }
+            else { bytes += new FileInfo(PathUtil.ToLong(path)).Length; items++; }
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { /* unreadable: the error will be reported when copying */ }
+    }
+
+    /// <summary>The last <see cref="Rename"/>, <see cref="CreateFolder"/> or <see cref="CreateFile"/> of this thread failed for lack of rights.</summary>
+    [ThreadStatic] internal static bool LackedRights;
+    private static string Refused() { LackedRights = true; return Tr("access denied"); }
+
+    private static string Describe(Exception ex) => ex switch
+    {
+        UnauthorizedAccessException => Refused(),
+        PathTooLongException => Tr("path too long"),
+        DirectoryNotFoundException or FileNotFoundException => Tr("not found"),
+        IOException io when io.HResult == unchecked((int)0x80070070) => Tr("not enough disk space"),
+        IOException io when io.HResult == unchecked((int)0x80070020) => Tr("file in use by another program"),
+        _ => ex.Message,
+    };
+
+    private static void Process(OperationJob job, string src, string destDir, bool move, FileSystemInfo? known)
+    {
+        job.Token.ThrowIfCancellationRequested();
+        WaitIfPaused(job);
+        string name = System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(src));
+        string dest = System.IO.Path.Combine(destDir, name);
+        bool isDir;
+        if (known != null) isDir = (known.Attributes & FileAttributes.Directory) != 0;
+        else
+        {
+            FileAttributes attrs;
+            try { attrs = File.GetAttributes(PathUtil.ToLong(src)); } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { throw new FileNotFoundException(src); }
+            isDir = (attrs & FileAttributes.Directory) != 0;
+        }
+        job.Current = name;
+
+        bool samePlace = string.Equals(System.IO.Path.TrimEndingDirectorySeparator(src), System.IO.Path.TrimEndingDirectorySeparator(dest), StringComparison.OrdinalIgnoreCase);
+        if (isDir)
+        {
+            if (PathUtil.IsSubPath(src, dest) || samePlace && move) { if (samePlace) return; throw new IOException(Tr("cannot copy a folder into itself")); }
+            if (samePlace)
+            {
+                // copy into the same folder: "name - Copy"
+                dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true, Tr(" - Copy")));
+            }
+            bool sameVol = PathUtil.SameVolume(src, dest);
+            if (move && sameVol && !PathUtil.Exists(dest))
+            {
+                Directory.Move(PathUtil.ToLong(src), PathUtil.ToLong(dest));
+                lock (job.Gate) job.Moved.Add((src, dest));
+                Interlocked.Increment(ref job.DoneItems);
+                return;
+            }
+            if (File.Exists(dest)) throw new IOException(Tr("a file already has this name"));
+            bool created = !Directory.Exists(dest);
+            Directory.CreateDirectory(PathUtil.ToLong(dest));
+            if (created) CopyDirAttributes(src, dest);
+            if (!move && created) lock (job.Gate) job.CopiedTo.Add(dest);
+            Interlocked.Increment(ref job.DoneItems);
+            var reparse = (File.GetAttributes(PathUtil.ToLong(src)) & FileAttributes.ReparsePoint) != 0;
+            if (!reparse)
+            {
+                if (move) lock (job.Gate) job.SourceDirs.Add(src);
+                var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
+                foreach (var child in new DirectoryInfo(PathUtil.ToLong(src)).EnumerateFileSystemInfos("*", opt))
+                {
+                    try { Process(job, child.FullName, dest, move, child); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { job.AddProblem(child.FullName, ex); }
+                }
+            }
+            return;
+        }
+
+        // ----- file -----
+        if (samePlace)
+        {
+            if (move) { Interlocked.Increment(ref job.DoneItems); return; }
+            dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, Tr(" - Copy")));
+        }
+        bool overwrite = false;
+        if (PathUtil.Exists(dest))
+        {
+            if (Directory.Exists(dest)) throw new IOException(Tr("a folder already has this name"));
+            var answer = job.ResumeMode ? ResumeAnswer(src, dest) : Resolve(job, src, dest);
+            switch (answer.Choice)
+            {
+                case ConflictChoice.Cancel: throw new OperationCanceledException();
+                case ConflictChoice.Skip:
+                    Interlocked.Add(ref job.DoneBytes, known is FileInfo ki ? ki.Length : SafeLength(src));
+                    Interlocked.Increment(ref job.DoneItems);
+                    return;
+                case ConflictChoice.KeepBoth:
+                    dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false));
+                    break;
+                default: overwrite = true; break;
+            }
+        }
+
+        if (move && PathUtil.SameVolume(src, dest))
+        {
+            File.Move(PathUtil.ToLong(src), PathUtil.ToLong(dest), overwrite);
+            lock (job.Gate) job.Moved.Add((src, dest));
+            Interlocked.Add(ref job.DoneBytes, 0);
+            Interlocked.Increment(ref job.DoneItems);
+            return;
+        }
+
+        long length = known is FileInfo kf ? kf.Length : SafeLength(src);
+        if (job.Pool != null && (length <= CopyPool.SmallFile || length <= CopyPool.MediumFile && FastCopy.IsSolidState(src) && FastCopy.IsSolidState(dest)))
+        {
+            // Small files are copied by several workers at once: the cost of a small file is latency, not bandwidth.
+            string fsrc = src, fdest = dest, fname = name; bool fover = overwrite;
+            job.Pool.Submit(() => CopyOne(job, fsrc, fdest, fover, move, fname, length));
+        }
+        else CopyOne(job, src, dest, overwrite, move, name, length);
+    }
+
+    private static void CopyOne(OperationJob job, string src, string dest, bool overwrite, bool move, string name, long length)
+    {
+        try
+        {
+            CopyFile(job, src, dest, overwrite, length);
+            Interlocked.Increment(ref job.DoneItems);
+            if (move)
+            {
+                try { File.SetAttributes(PathUtil.ToLong(src), FileAttributes.Normal); File.Delete(PathUtil.ToLong(src)); lock (job.Gate) job.Moved.Add((src, dest)); }
+                catch (Exception ex) { job.AddProblem(src, ex, Tr("{0}: copied, but the original could not be deleted ({1})", "{0}", "{1}")); }
+            }
+            else lock (job.Gate) job.CopiedTo.Add(dest);
+        }
+        catch (OperationCanceledException) { throw; }
+        catch (Exception ex) { job.AddProblem(src, ex); }
+    }
+
+    private static long SafeLength(string p) { try { return new FileInfo(PathUtil.ToLong(p)).Length; } catch { return 0; } }
+
+    private static void CopyDirAttributes(string src, string dest)
+    {
+        try
+        {
+            var a = File.GetAttributes(src) & ~FileAttributes.ReparsePoint;
+            File.SetAttributes(PathUtil.ToLong(dest), a);
+            Directory.SetCreationTime(PathUtil.ToLong(dest), Directory.GetCreationTime(src));
+        }
+        catch { }
+    }
+
+    /// <summary>After an interruption: a destination with the same size and date is a finished copy; anything else is a partial file to redo.</summary>
+    private static ConflictAnswer ResumeAnswer(string src, string dest)
+    {
+        try
+        {
+            FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
+            bool same = s.Length == d.Length && Math.Abs((s.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds) < 2;
+            return new ConflictAnswer(same ? ConflictChoice.Skip : ConflictChoice.Replace, false);
+        }
+        catch { return new ConflictAnswer(ConflictChoice.Replace, false); }
+    }
+
+    /// <summary>SHA-256 of both files must match. Checked before a replaced file is swapped in and before a move deletes its source.</summary>
+    internal static bool SameContent(OperationJob job, string a, string b)
+    {
+        using var sa = new FileStream(PathUtil.ToLong(a), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        using var sb = new FileStream(PathUtil.ToLong(b), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, 1 << 20, FileOptions.SequentialScan);
+        if (sa.Length != sb.Length) return false;
+        using var ha = System.Security.Cryptography.SHA256.Create();
+        using var hb = System.Security.Cryptography.SHA256.Create();
+        var ba = new byte[1 << 20]; var bb = new byte[1 << 20];
+        long total = sa.Length, done = 0;
+        while (done < total)
+        {
+            job.Token.ThrowIfCancellationRequested();
+            WaitIfPaused(job);
+            int na = sa.Read(ba, 0, ba.Length), nb = sb.Read(bb, 0, bb.Length);
+            if (na != nb) return false;
+            if (na == 0) break;
+            ha.TransformBlock(ba, 0, na, null, 0); hb.TransformBlock(bb, 0, nb, null, 0);
+            done += na;
+        }
+        ha.TransformFinalBlock(Array.Empty<byte>(), 0, 0); hb.TransformFinalBlock(Array.Empty<byte>(), 0, 0);
+        return ha.Hash!.AsSpan().SequenceEqual(hb.Hash!);
+    }
+
+    private static ConflictAnswer Resolve(OperationJob job, string src, string dest)
+    {
+        if (job.Remembered != null) return job.Remembered;
+        if (job.ResolveConflict == null) return new ConflictAnswer(ConflictChoice.KeepBoth, false);
+        FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
+        var info = new ConflictInfo(src, dest, false, s.Length, d.Length, s.LastWriteTime, d.LastWriteTime);
+        bool wasPaused = job.State == JobState.Paused;
+        var answer = job.ResolveConflict(info).GetAwaiter().GetResult();
+        if (answer.ApplyToAll) job.Remembered = answer;
+        return answer;
+    }
+
+    private static void WaitIfPaused(OperationJob job)
+    {
+        while (!job.PauseGate.Wait(100))
+            if (job.Token.IsCancellationRequested) throw new OperationCanceledException();
+        job.Token.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>
+    /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement),
+    /// it is first written to a temporary file and then swapped in: a failure never destroys the original.
+    /// </summary>
+    public static void CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1)
+    {
+        if (length < 0) length = SafeLength(src);
+        string target = overwrite ? dest + ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp" : dest;
+        long last = 0;
+        int cancel = 0;
+        NativeMethods.CopyProgressRoutine? cb = length <= CopyPool.SmallFile ? null : (total, transferred, _, _, _, _, _, _, _) =>
+        {
+            Interlocked.Add(ref job.DoneBytes, transferred - last);
+            last = transferred;
+            while (!job.PauseGate.Wait(100))
+                if (job.Token.IsCancellationRequested) return NativeMethods.PROGRESS_CANCEL;
+            return job.Token.IsCancellationRequested ? NativeMethods.PROGRESS_CANCEL : NativeMethods.PROGRESS_CONTINUE;
+        };
+        uint flags = NativeMethods.COPY_FILE_FAIL_IF_EXISTS | NativeMethods.COPY_FILE_ALLOW_DECRYPTED_DESTINATION;
+        long fast = 0;
+        try
+        {
+            if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); })) goto copied;
+        }
+        catch { Interlocked.Add(ref job.DoneBytes, -fast); throw; }
+        bool ok = NativeMethods.CopyFileExW(PathUtil.ToLong(src), PathUtil.ToLong(target), cb, IntPtr.Zero, ref cancel, flags);
+        if (ok && cb == null) Interlocked.Add(ref job.DoneBytes, length);
+        if (!ok)
+        {
+            int err = Marshal.GetLastWin32Error();
+            Interlocked.Add(ref job.DoneBytes, -last);
+            TryDelete(target);
+            if (err == 1235) throw new OperationCanceledException();
+            throw new IOException(new System.ComponentModel.Win32Exception(err).Message, unchecked((int)(0x80070000u | (uint)err)));
+        }
+    copied:
+        if (job.Verify)
+        {
+            string prev = job.Current;
+            job.Current = Tr("Verifying {0}…", System.IO.Path.GetFileName(src));
+            bool same;
+            try { same = SameContent(job, src, target); }
+            catch (OperationCanceledException) { TryDelete(target); throw; }
+            finally { job.Current = prev; }
+            if (!same) { TryDelete(target); throw new IOException(Tr("the copy differs from the original (verification failed)")); }
+        }
+        if (overwrite)
+        {
+            try
+            {
+                try { File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); } catch { }
+                File.Move(PathUtil.ToLong(target), PathUtil.ToLong(dest), true);
+            }
+            catch { TryDelete(target); throw; }
+        }
+    }
+
+    private static void TryDelete(string p) { try { File.Delete(PathUtil.ToLong(p)); } catch { } }
+
+    // ------------------------------------------------------------------------------------------------
+    //  Recycle Bin and permanent deletion
+    // ------------------------------------------------------------------------------------------------
+
+    private static void Recycle(OperationJob job)
+    {
+        job.TotalItems = job.Sources.Count;
+        const int chunk = 100;
+        for (int i = 0; i < job.Sources.Count; i += chunk)
+        {
+            job.Token.ThrowIfCancellationRequested();
+            WaitIfPaused(job);
+            var part = job.Sources.Skip(i).Take(chunk).ToList();
+            job.Current = System.IO.Path.GetFileName(part[0]);
+            var op = new NativeMethods.SHFILEOPSTRUCT
+            {
+                wFunc = NativeMethods.FO_DELETE,
+                pFrom = string.Join('\0', part) + '\0',
+                fFlags = (ushort)(NativeMethods.FOF_ALLOWUNDO | NativeMethods.FOF_NOCONFIRMATION | NativeMethods.FOF_NOERRORUI | NativeMethods.FOF_SILENT),
+            };
+            int rc = NativeMethods.SHFileOperationW(ref op);
+            foreach (var p in part)
+            {
+                if (PathUtil.Exists(p)) job.RecycleFailures.Add(p);
+            }
+            job.DoneItems += part.Count;
+            if (rc != 0 && !part.Any(PathUtil.Exists)) { /* error code with no visible effect: trust the existence of the files */ }
+        }
+    }
+
+    private static void DeletePermanent(OperationJob job)
+    {
+        job.TotalItems = job.Sources.Count;
+        foreach (var p in job.Sources)
+        {
+            job.Token.ThrowIfCancellationRequested();
+            WaitIfPaused(job);
+            job.Current = System.IO.Path.GetFileName(p);
+            try
+            {
+                DeleteTree(p, job.Token, found => job.TotalItems += found - 1, () => Interlocked.Increment(ref job.DoneItems), (path, ex) => job.AddProblem(path, ex));
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex) { job.AddProblem(p, ex); }
+        }
+    }
+
+    /// <summary>Moves items to the Recycle Bin right now (used by "undo"). Returns those that could not be moved.</summary>
+    public static List<string> RecycleNow(IReadOnlyList<string> paths)
+    {
+        var failed = new List<string>();
+        if (paths.Count == 0) return failed;
+        var op = new NativeMethods.SHFILEOPSTRUCT
+        {
+            wFunc = NativeMethods.FO_DELETE,
+            pFrom = string.Join('\0', paths) + '\0',
+            fFlags = (ushort)(NativeMethods.FOF_ALLOWUNDO | NativeMethods.FOF_NOCONFIRMATION | NativeMethods.FOF_NOERRORUI | NativeMethods.FOF_SILENT),
+        };
+        NativeMethods.SHFileOperationW(ref op);
+        foreach (var p in paths) if (PathUtil.Exists(p)) failed.Add(p);
+        return failed;
+    }
+
+    /// <summary>
+    /// Deletes a file or a whole tree: files are removed by several threads at once (deleting is latency-bound), then the folders from the
+    /// deepest up. Links are removed, never followed. <paramref name="found"/> receives the number of items once counted, <paramref name="deleted"/> is called per item.
+    /// </summary>
+    public static void DeleteTree(string path, CancellationToken ct = default, Action<int>? found = null, Action? deleted = null, Action<string, Exception>? failed = null)
+    {
+        string lp = PathUtil.ToLong(path);
+        FileAttributes attrs;
+        try { attrs = File.GetAttributes(lp); } catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException) { return; }
+        if ((attrs & FileAttributes.Directory) == 0) { RemoveFile(lp); found?.Invoke(1); deleted?.Invoke(); return; }
+        int failures = 0;   // with a "failed" callback the deletion goes on past an item that cannot be removed, and reports each one
+
+        var dirs = new List<string>();
+        var files = new List<string>();
+        if ((attrs & FileAttributes.ReparsePoint) == 0)
+        {
+            var stack = new Stack<string>();
+            stack.Push(lp);
+            var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0, BufferSize = 64 * 1024 };
+            while (stack.Count > 0)
+            {
+                string dir = stack.Pop();
+                ct.ThrowIfCancellationRequested();
+                foreach (var e in new System.IO.Enumeration.FileSystemEnumerable<(string Path, bool Dir, bool Reparse)>(dir,
+                    (ref System.IO.Enumeration.FileSystemEntry fe) => (fe.ToFullPath(), fe.IsDirectory, (fe.Attributes & FileAttributes.ReparsePoint) != 0), opt))
+                {
+                    if (e.Dir && !e.Reparse) { stack.Push(e.Path); dirs.Add(e.Path); }
+                    else if (e.Dir) dirs.Add(e.Path);          // a link to a folder: removed as an (empty) folder, its target untouched
+                    else files.Add(e.Path);
+                }
+            }
+        }
+        found?.Invoke(files.Count + dirs.Count + 1);
+
+        Parallel.ForEach(files, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, f =>
+        {
+            try { RemoveFile(f); }
+            catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { Interlocked.Increment(ref failures); failed(f, ex); }
+            deleted?.Invoke();
+        });
+        // Folders: deepest first, the siblings of one level in parallel.
+        foreach (var level in dirs.GroupBy(d => d.Count(c => c == System.IO.Path.DirectorySeparatorChar)).OrderByDescending(g => g.Key))
+        {
+            ct.ThrowIfCancellationRequested();
+            Parallel.ForEach(level, new ParallelOptions { MaxDegreeOfParallelism = CopyPool.Workers, CancellationToken = ct }, d =>
+            {
+                try { RemoveDir(d); }
+                catch (Exception ex) when (failed != null && ex is not OperationCanceledException)
+                {
+                    // A folder that stays only because something inside it failed is not a problem of its own.
+                    if (Volatile.Read(ref failures) == 0) failed(d, ex);
+                    Interlocked.Increment(ref failures);
+                }
+                deleted?.Invoke();
+            });
+        }
+        try { RemoveDir(lp); }
+        catch (Exception ex) when (failed != null && ex is not OperationCanceledException) { if (Volatile.Read(ref failures) == 0) failed(path, ex); }
+        deleted?.Invoke();
+    }
+
+    private static void RemoveFile(string longPath)
+    {
+        try { File.Delete(longPath); }
+        catch (UnauthorizedAccessException)
+        {
+            File.SetAttributes(longPath, FileAttributes.Normal);       // read-only: clear the flag and try once more
+            File.Delete(longPath);
+        }
+    }
+
+    private static void RemoveDir(string longPath)
+    {
+        try { Directory.Delete(longPath, false); }
+        catch (Exception e) when (e is UnauthorizedAccessException or IOException)
+        {
+            try { File.SetAttributes(longPath, FileAttributes.Normal); } catch { }
+            Directory.Delete(longPath, false);
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    //  Immediate operations (rename, create)
+    // ------------------------------------------------------------------------------------------------
+
+    /// <summary>Renames in place. Returns an error message, or null on success.</summary>
+    public static string? Rename(string fullPath, string newName)
+    {
+        LackedRights = false;
+        string? err = PathUtil.ValidateName(newName);
+        if (err != null) return err;
+        string dir = System.IO.Path.GetDirectoryName(fullPath) ?? "";
+        string target = System.IO.Path.Combine(dir, newName);
+        bool caseOnly = string.Equals(fullPath, target, StringComparison.OrdinalIgnoreCase);
+        if (!caseOnly && PathUtil.Exists(target)) return Tr("An item named “{0}” already exists here.", newName);
+        try
+        {
+            if (Directory.Exists(fullPath)) Directory.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
+            else File.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
+            return null;
+        }
+        catch (Exception ex) { return Describe(ex); }
+    }
+
+    public static string? CreateFolder(string dir, out string name)
+    {
+        LackedRights = false;
+        name = PathUtil.UniqueName(dir, Tr("New folder"), true);
+        try { Directory.CreateDirectory(PathUtil.ToLong(System.IO.Path.Combine(dir, name))); return null; }
+        catch (Exception ex) { return Describe(ex); }
+    }
+
+    public static string? CreateFile(string dir, out string name, string? baseName = null)
+    {
+        LackedRights = false;
+        name = PathUtil.UniqueName(dir, baseName ?? Tr("New text document.txt"), false);
+        try { using (File.Create(PathUtil.ToLong(System.IO.Path.Combine(dir, name)))) { } return null; }
+        catch (Exception ex) { return Describe(ex); }
+    }
+}
+
+/// <summary>A few worker threads that copy small files in parallel. The traversal (and the conflict questions) stay on one thread.</summary>
+internal sealed class CopyPool : IDisposable
+{
+    public const long SmallFile = 4L << 20;      // up to 4 MB: parallel, no progress callback
+    public const long MediumFile = 64L << 20;    // up to 64 MB: parallel too, between SSDs only (a hard disk would lose time moving its heads)
+    public static readonly int Workers = Math.Clamp(Environment.ProcessorCount * 2, 4, 16);
+
+    private readonly OperationJob _job;
+    private readonly System.Collections.Concurrent.BlockingCollection<Action> _queue = new(Workers * 64);
+    private readonly Task[] _tasks;
+    private Exception? _canceled;
+
+    public CopyPool(OperationJob job)
+    {
+        _job = job;
+        _tasks = Enumerable.Range(0, Workers).Select(_ => Task.Factory.StartNew(Work, TaskCreationOptions.LongRunning)).ToArray();
+    }
+
+    private void Work()
+    {
+        foreach (var action in _queue.GetConsumingEnumerable())
+        {
+            try
+            {
+                while (!_job.PauseGate.Wait(100)) if (_job.Token.IsCancellationRequested) break;
+                if (_job.Token.IsCancellationRequested) continue;
+                action();
+            }
+            catch (OperationCanceledException e) { _canceled = e; }
+            catch (Exception ex) { _job.AddError(ex.Message); }
+        }
+    }
+
+    public void Submit(Action copy)
+    {
+        _job.Token.ThrowIfCancellationRequested();
+        _queue.Add(copy, _job.Token);          // blocks when the workers are busy: memory stays flat on millions of files
+    }
+
+    /// <summary>Waits for every submitted copy to finish.</summary>
+    public void Drain()
+    {
+        _queue.CompleteAdding();
+        Task.WaitAll(_tasks);
+        _job.Token.ThrowIfCancellationRequested();
+    }
+
+    public void Dispose()
+    {
+        if (!_queue.IsAddingCompleted) { _queue.CompleteAdding(); try { Task.WaitAll(_tasks, 5000); } catch { } }
+        _queue.Dispose();
+    }
+}
