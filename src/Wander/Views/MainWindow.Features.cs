@@ -285,7 +285,13 @@ public sealed partial class MainWindow
         Toast.Show(Tr("Extracting…"));
         foreach (var z in zips)
         {
-            try { string d = await ShellExtras.UnzipAsync(z.FullPath); Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(d))); }
+            var damaged = new List<string>();
+            try
+            {
+                string d = await ShellExtras.UnzipAsync(z.FullPath, damaged);
+                if (damaged.Count == 0) Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(d)));
+                else Dialogs.Info(this, Tr("Damaged archive"), Tr("These files are damaged or protected by a password. They were not extracted; the others are in “{0}”.", Path.GetFileName(d)), damaged);
+            }
             catch (Exception ex) { Toast.Show(Tr("Extraction failed: {0}", ex.Message), true); }
         }
     }

@@ -229,6 +229,7 @@ public sealed class Breadcrumb : Border
         _edit.Visibility = Visibility.Visible;
         _edit.Text = _path == FolderReader.ThisPc ? "" : _path == FolderReader.RecycleBin || _path == FolderReader.Network ? PathUtil.DisplayTitle(_path) : _path;
         SetResourceReference(BorderBrushProperty, "TAccentBrush");
+        System.Windows.Automation.AutomationProperties.SetName(_edit, Tr("Address"));
         _edit.Focus();
         Keyboard.Focus(_edit);
         _edit.SelectAll();
@@ -245,6 +246,8 @@ public sealed class Breadcrumb : Border
     }
 
     public event Action? EditEnded;
+    /// <summary>Something to start was typed instead of a folder. Without a listener it is refused like an unknown path.</summary>
+    public event Action<string>? CommandSubmitted;
 
     private void OnEditKey(object sender, KeyEventArgs e)
     {
@@ -311,7 +314,10 @@ public sealed class Breadcrumb : Border
         if (text.Length == 0) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
         if (PlaceByName(text) is { } place) { EndEdit(); PathSubmitted?.Invoke(place); return; }
         if (text.Length == 2 && text[1] == ':') text += "\\";
-        try { text = System.IO.Path.GetFullPath(text); } catch { }
+        // "folder\\sub" starts from the open folder, not from where the program happens to run
+        string raw = _edit.Text.Trim();
+        bool full = System.IO.Path.IsPathRooted(text);
+        try { text = full || FolderReader.IsVirtual(_path) ? System.IO.Path.GetFullPath(text) : System.IO.Path.GetFullPath(System.IO.Path.Combine(_path, text)); } catch { }
         bool dirThere, fileThere;
         if (Reach.IsRemote(text))
         {
@@ -330,6 +336,13 @@ public sealed class Breadcrumb : Border
             EndEdit();
             string? dir = System.IO.Path.GetDirectoryName(text);
             if (dir != null) PathSubmitted?.Invoke(dir + "|" + System.IO.Path.GetFileName(text));
+            return;
+        }
+        // not a place: a web address, "ms-settings:display" or a program ("cmd", "notepad a.txt") opens, as in the Windows explorer
+        if (!full && CommandSubmitted != null && Wander.Services.RunCommand.Resolve(raw, Reach.IsRemote(_path) ? "" : _path) is { } run
+            && (run.Kind != Wander.Services.RunKind.Program || !run.Target.Contains('\\') || System.IO.Path.IsPathRooted(run.Target)))
+        {
+            EndEdit(); EditEnded?.Invoke(); CommandSubmitted(raw);
             return;
         }
         // path not found: the field briefly turns red, without losing anything that was typed

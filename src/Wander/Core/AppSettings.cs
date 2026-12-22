@@ -71,6 +71,8 @@ public sealed class AppSettings
     public string KnownLatest { get; set; } = "";
     /// <summary>The newer version already announced by a message (each new version is announced once).</summary>
     public string AnnouncedUpdate { get; set; } = "";
+    /// <summary>The version of Wander that already said its administrator companion is an older one (said once per version).</summary>
+    public string CompanionReminder { get; set; } = "";
     public string LastRunVersion { get; set; } = "";
     public string GroupBy { get; set; } = "none";           // none | type | date | size (Details view)
     public string LastPattern { get; set; } = "*.*";
@@ -103,8 +105,11 @@ public sealed class AppSettings
     public static void Load()
     {
         if (!ReadOnly) Wander.Services.FormerName.CopyData();
+        _seen = "";
+        try { _seen = File.ReadAllText(FilePath); } catch { }
         Current = SafeFile.Read(FilePath, t => JsonSerializer.Deserialize(t, SettingsJson.Default.AppSettings), out var result) ?? new AppSettings();
         LoadResult = result;
+        if (result != SafeFile.Result.Ok) _seen = "";
         if (Current.Palette != "v2") // old settings: theme auto|light|dark + palette vice|classic
         {
             Current.Theme = Current.Palette == "classic" ? (Current.Theme == "auto" ? "system" : Current.Theme) : "vice";
@@ -128,10 +133,32 @@ public sealed class AppSettings
         try
         {
             Directory.CreateDirectory(Dir);
-            SafeFile.Write(FilePath, JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings));
+            // one window at a time: each reads what the other wrote before it writes
+            using var turn = new System.Threading.Mutex(false, "Wander.Settings." + (uint)StableHash(FilePath.ToUpperInvariant()));
+            bool mineNow = false;
+            try { mineNow = turn.WaitOne(2000); } catch (System.Threading.AbandonedMutexException) { mineNow = true; }
+            try
+            {
+                string text = JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings);
+                string there = "";
+                try { there = File.ReadAllText(FilePath); } catch { }
+                if (_seen.Length > 0 && there.Length > 0 && there != _seen && SettingsMerge.Merge(_seen, text, there) is { } merged)
+                {
+                    // another window saved meanwhile: its changes are kept, and known here from now on
+                    SettingsMerge.Copy(merged, Current);
+                    text = JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings);
+                }
+                if (text != there) SafeFile.Write(FilePath, text);
+                _seen = text;
+            }
+            finally { if (mineNow) turn.ReleaseMutex(); }
         }
         catch { /* a lost setting must never crash the application */ }
     }
+
+    private static string _seen = "";        // the file as this window last read or wrote it
+
+    private static int StableHash(string s) { int h = 17; foreach (char c in s) h = unchecked(h * 31 + c); return h; }
 
     /// <summary>Call after a change: notifies the views and saves (deferred).</summary>
     public static void Notify(bool raise = true)

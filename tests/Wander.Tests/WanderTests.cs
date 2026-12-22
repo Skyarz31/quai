@@ -10,6 +10,7 @@ using Xunit;
 
 namespace Wander.Tests;
 
+[Collection("companion")]
 public sealed class WanderTests : IDisposable
 {
     private readonly string _dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "wander-t-" + Guid.NewGuid().ToString("N"))).FullName;

@@ -81,17 +81,19 @@ public sealed class AdminNotice : Window
     }
 
     /// <summary>Bottom centre of the asking window, in screen pixels (the work area of the main screen when it has none).</summary>
-    private void Place()
+    private void Place() => PlaceOver(this, _asker, false);
+
+    internal static void PlaceOver(Window window, uint asker, bool centre)
     {
-        var h = new WindowInteropHelper(this).Handle;
-        if (h == IntPtr.Zero || !IsLoaded) return;
-        UpdateLayout();
+        var h = new WindowInteropHelper(window).Handle;
+        if (h == IntPtr.Zero || !window.IsLoaded) return;
+        window.UpdateLayout();
         RECT r = default;
-        try { using var p = Process.GetProcessById((int)_asker); if (p.MainWindowHandle != IntPtr.Zero) GetWindowRect(p.MainWindowHandle, out r); } catch { }
+        try { using var p = Process.GetProcessById((int)asker); if (p.MainWindowHandle != IntPtr.Zero) GetWindowRect(p.MainWindowHandle, out r); } catch { }
         GetWindowRect(h, out var me);
         int w = me.R - me.L, t = me.B - me.T;
         if (r.R <= r.L || r.L <= -30000) SystemParametersInfoW(0x30 /* GETWORKAREA */, 0, ref r, 0);
-        SetWindowPos(h, new IntPtr(-1), r.L + (r.R - r.L - w) / 2, r.B - t - 36, 0, 0, 0x1 | 0x10 /* NOSIZE | NOACTIVATE */);
+        SetWindowPos(h, new IntPtr(-1), r.L + (r.R - r.L - w) / 2, centre ? r.T + (r.B - r.T - t) / 2 : r.B - t - 36, 0, 0, 0x1 | 0x10 /* NOSIZE | NOACTIVATE */);
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int L, T, R, B; }

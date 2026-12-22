@@ -34,6 +34,8 @@ public sealed class NavNode
     public string? Glyph { get; init; }
     /// <summary>Full name when the row shows a shorter one (OneDrive accounts: "Personal" for "OneDrive - Personal").</summary>
     public string? FullName { get; init; }
+    /// <summary>What screen readers say.</summary>
+    public override string ToString() => FullName ?? Name;
 }
 
 /// <summary>Sidebar: Favorites (by drag and drop), This PC, drives, user folders — with subfolders on demand.</summary>

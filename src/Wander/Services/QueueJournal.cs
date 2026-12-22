@@ -7,7 +7,11 @@ using System.Text.Json.Serialization;
 
 namespace Wander.Services;
 
-public sealed record JournalEntry(string Id, string Kind, List<string> Sources, string DestDir);
+public sealed record JournalEntry(string Id, string Kind, List<string> Sources, string DestDir)
+{
+    /// <summary>Files being written under a temporary name (see <see cref="QueueJournal.TempFor"/>).</summary>
+    public List<string>? Temps { get; set; }
+}
 
 [JsonSerializable(typeof(List<JournalEntry>))]
 internal sealed partial class JournalJson : JsonSerializerContext { }
@@ -59,6 +63,31 @@ public sealed class QueueJournal
 
     public void Add(JournalEntry e) { lock (_gate) { _entries.Add(e); Save(); } }
     public void Remove(string id) { lock (_gate) { _entries.RemoveAll(x => x.Id == id); Save(); } }
+
+    /// <summary>A big file, or one that replaces another, is written under this name until it is complete.</summary>
+    internal static string TempFor(string dest)
+    {
+        string end = ".wander-" + Guid.NewGuid().ToString("N")[..8] + ".tmp", name = Path.GetFileName(dest);
+        return Path.Combine(Path.GetDirectoryName(dest)!, (name.Length + end.Length > 255 ? name[..(255 - end.Length)] : name) + end);
+    }
+
+    internal void Writing(string id, string temp, bool begun)
+    {
+        lock (_gate)
+        {
+            if (_entries.Find(x => x.Id == id) is not { } e) return;
+            if (begun) (e.Temps ??= new()).Add(temp); else e.Temps?.Remove(temp);
+            Save();
+        }
+    }
+
+    /// <summary>Deletes the unfinished files of interrupted jobs. Only names Wander itself makes: their originals are where they were.</summary>
+    internal static void RemoveUnfinished(IEnumerable<JournalEntry> jobs)
+    {
+        foreach (var temp in jobs.SelectMany(j => j.Temps ?? new()))
+            if (System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(temp), @"\.wander-[0-9a-f]{8}\.tmp$"))
+                try { File.Delete(Wander.Core.PathUtil.ToLong(temp)); } catch { }
+    }
 
     /// <summary>Forgets the previous runs' jobs once they have been resumed or discarded.</summary>
     public void Reset()

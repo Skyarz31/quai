@@ -19,6 +19,8 @@ public sealed class TabState
     public string Path { get; set; } = "";
     public List<string> Back { get; } = new();
     public List<string> Forward { get; } = new();
+    /// <summary>Selection, scroll and filter of the folder when the tab was left.</summary>
+    public ViewState? View { get; set; }
     public string Title => PathUtil.DisplayTitle(Path);
 
     public void Navigate(string path)
@@ -234,7 +236,20 @@ public sealed class TabBar : Grid
             title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TTextBrush" : "TMutedBrush");
             var img = grid.Children.OfType<Image>().First();
             img.Source = FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
+            System.Windows.Automation.AutomationProperties.SetName(h, t.Title);
             h.ToolTip = FolderReader.IsVirtual(t.Path) ? PathUtil.DisplayTitle(t.Path) : t.Path;
+        }
+    }
+
+    /// <summary>A border that screen readers announce as a tab.</summary>
+    private sealed class TabHeader : Border
+    {
+        protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new Peer(this);
+        private sealed class Peer : System.Windows.Automation.Peers.FrameworkElementAutomationPeer
+        {
+            public Peer(TabHeader owner) : base(owner) { }
+            protected override System.Windows.Automation.Peers.AutomationControlType GetAutomationControlTypeCore() => System.Windows.Automation.Peers.AutomationControlType.TabItem;
+            protected override string GetClassNameCore() => "TabHeader";
         }
     }
 
@@ -258,7 +273,7 @@ public sealed class TabBar : Grid
         close.MouseLeftButtonDown += (_, e) => { e.Handled = true; TabCloseRequested?.Invoke(tab); };
         grid.Children.Add(icon); grid.Children.Add(title); grid.Children.Add(close);
 
-        var header = new Border { Child = grid, Tag = tab, Height = 30, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Margin = new Thickness(1, 0, 1, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
+        var header = new TabHeader { Child = grid, Tag = tab, Height = 30, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Margin = new Thickness(1, 0, 1, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
         WindowChrome.SetIsHitTestVisibleInChrome(header, true);
         header.MouseEnter += (_, _) =>
         {

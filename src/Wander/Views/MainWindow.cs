@@ -125,6 +125,7 @@ public sealed partial class MainWindow : Window
         srow.Children.Add(new TextBlock { Text = "", FontFamily = Skin.Icons, FontSize = 15, Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
         srow.Children.Add(new TextBlock { Text = Tr("Settings"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.None });
         settings.Content = srow;
+        System.Windows.Automation.AutomationProperties.SetName(settings, Tr("Settings"));
         settings.Click += (_, _) => SettingsDialog.Show(this);
         var footer = new Grid();
         footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -177,6 +178,7 @@ public sealed partial class MainWindow : Window
         Grid.SetColumn(right, 2);
         _filter.Tag = "filter";
         _filter.ToolTip = Tr("Filter this folder (Ctrl+F)");
+        System.Windows.Automation.AutomationProperties.SetName(_filter, Tr("Filter this folder (Ctrl+F)"));
         var filterBox = new Grid { Margin = new Thickness(0, 0, 10, 0) };
         filterBox.Children.Add(_filter);
         var hint = new TextBlock { Text = Tr("Filter…"), Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
@@ -299,6 +301,8 @@ public sealed partial class MainWindow : Window
         _extBtn.Click += (_, _) => ToggleExtensions();
 
         _crumbL.PathSubmitted += spec => { SetActivePane(0); Navigate(spec); };
+        _crumbL.CommandSubmitted += text => RunText(text);
+        _crumbR.CommandSubmitted += text => { SetActivePane(1); RunText(text); };
         _crumbL.EditEnded += () => _viewL.FocusList();
         _crumbR.PathSubmitted += spec => { SetActivePane(1); Navigate(spec); };
         _crumbR.EditEnded += () => _viewR.FocusList();
@@ -364,10 +368,16 @@ public sealed partial class MainWindow : Window
     private void RestoreSession()
     {
         var s = AppSettings.Current;
-        var paths = s.Tabs.Where(Reach.MayExist).ToList();
-        if (paths.Count == 0) paths.Add(Known.Home);
-        foreach (var p in paths) _tabs.Tabs.Add(new TabState { Path = p });
-        _tabL = _tabs.Tabs[Math.Max(0, Math.Min(s.ActiveTab, _tabs.Tabs.Count - 1))];
+        // a tab on a drive that is not connected stays: it is there again with the drive
+        int before = 0;
+        for (int i = 0; i < s.Tabs.Count; i++)
+        {
+            if (!Reach.MayExist(s.Tabs[i]) && !Reach.DriveGone(s.Tabs[i])) continue;
+            if (i < s.ActiveTab) before++;
+            _tabs.Tabs.Add(new TabState { Path = s.Tabs[i] });
+        }
+        if (_tabs.Tabs.Count == 0) _tabs.Tabs.Add(new TabState { Path = Known.Home });
+        _tabL = _tabs.Tabs[Math.Min(before, _tabs.Tabs.Count - 1)];
         _tabs.SetActive(_tabL);
     }
 
@@ -404,6 +414,7 @@ public sealed partial class MainWindow : Window
             SetupWindow.ShowIfNeeded(this);
             VersionsWindow.CheckInBackground();
             WarmUpShellMenuSoon();
+            RemindCompanionSoon();
             if (!App.Secondary) Updater.CleanupOld(Environment.ProcessPath ?? "");
         }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         ApplySidebar();
@@ -427,6 +438,24 @@ public sealed partial class MainWindow : Window
         if (AppSettings.Current.ShowPreview) { AppSettings.Current.ShowPreview = false; TogglePreview(); }
         Bench.Run(this, _viewL);
         if (App.Secondary) ShowForTest(); // --show palette|run|settings: for test screenshots
+    }
+
+    /// <summary>The administrator companion is a copy in Program Files, which only the Windows prompt can replace: says once per version that it is old.</summary>
+    private void RemindCompanionSoon()
+    {
+        if (App.Secondary || !AdminCompanion.Outdated) return;
+        string mine = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
+        if (AppSettings.Current.CompanionReminder == mine) return;
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
+        t.Tick += (_, _) =>
+        {
+            if (!IsVisible) return;      // started near the clock: when the window is opened
+            t.Stop();
+            AppSettings.Current.CompanionReminder = mine;
+            AppSettings.Notify(raise: false);
+            Toast.Show(Tr("The administrator companion is still version {0}. Click here to update it: Windows will ask for your authorization.", AdminCompanion.InstalledVersion!), warn: true, seconds: 15, onClick: () => _ = SetupWindow.TurnAdminOn());
+        };
+        t.Start();
     }
 
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
@@ -503,8 +532,10 @@ public sealed partial class MainWindow : Window
 
     private void LoadTab(TabState tab, string? select)
     {
-        _filter.Text = "";
-        _view.Load(tab.Path, select);
+        var state = select == null && tab.View?.Path == tab.Path ? tab.View : null;
+        tab.View = null;
+        _view.Load(tab.Path, select, state: state);
+        _filter.Text = state?.Filter ?? "";      // after Load: the folder being left is not filtered for an instant
         _crumb.SetPath(tab.Path);
         _side.SetCurrent(tab.Path);
         _tabs.UpdateVisuals();
@@ -578,6 +609,7 @@ public sealed partial class MainWindow : Window
     private void SwitchTo(TabState tab, string? select = null)
     {
         SetActivePane(0);
+        if (!ReferenceEquals(tab, _tabL)) _tabL.View = _viewL.Capture();
         _tab = tab;
         _tabs.SetActive(tab);
         LoadTab(tab, select);

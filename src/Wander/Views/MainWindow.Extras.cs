@@ -174,6 +174,7 @@ public sealed partial class MainWindow
         else { _versionBtn.Background = System.Windows.Media.Brushes.Transparent; _versionBtn.BorderBrush = System.Windows.Media.Brushes.Transparent; }
         _versionBtn.Content = row;
         _versionBtn.ToolTip = v != null ? Tr("Version {0} is available. Click for details and notes.", v) : Tr("Versions and updates");
+        System.Windows.Automation.AutomationProperties.SetName(_versionBtn, (string)_versionBtn.ToolTip);
     }
 
     /// <summary>A newer version is announced once with a message (click: the Versions window); the pill stays until it is installed.</summary>

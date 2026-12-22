@@ -17,11 +17,16 @@ For the last three, Wander must be running. It can start with Windows without a 
 
 **Why.** Windows does not let a normal program change protected files, such as those in `Program Files`, or replace the file windows of administrator programs.
 
-**How.** Wander itself stays a normal program. A small companion has the rights and does only that. Wander explains it first, then Windows asks for your authorization **once**. After that, a **yellow message** appears each time the rights are used.
+**How.** Wander itself stays a normal program. A small companion has the rights and does only that. Wander explains it first, then Windows asks for your authorization **once**. After that:
 
-**What it refuses.** The Windows folder, whole drives, your profile folders, and any request that does not come from your Wander.
+1. Before it changes files, the companion asks you in **its own yellow window**. One click is good for ten minutes. Windows does not let a normal program click in that window, so only you can answer.
+2. A **yellow message** appears each time the rights are used.
 
-**The risk.** A malicious program already running on your PC could try to use the companion. If you prefer Windows to ask you each time, leave it off.
+**Updates.** The companion is a copy of Wander in `Program Files`, which only Windows can let Wander replace. When it is older than Wander, a message offers to update it.
+
+**What it refuses.** The Windows folder, whole drives, your profile folders, and any request that does not come from your Wander. It does not follow links, and the folders of a request are locked in place while it works.
+
+**The risk.** A malicious program already running on your PC could try to use the companion, for example during the ten minutes after your click. If you prefer Windows to ask you each time, leave it off.
 
 ## Why it is fast
 

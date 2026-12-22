@@ -93,6 +93,7 @@ public sealed partial class MainWindow
     {
         var prev = _queue.Journal.Previous;
         if (prev.Count == 0 || App.Secondary) return;
+        _ = System.Threading.Tasks.Task.Run(() => QueueJournal.RemoveUnfinished(prev));
         var names = prev.Select(e => Tr("{0}: {1} item(s) → {2}", Tr(e.Kind), e.Sources.Count, e.DestDir.Length > 0 ? e.DestDir : "…")).ToList();
         bool resume = Dialogs.Confirm(this, Tr("Interrupted operations"),
             Tr("Wander was closed while these operations were running. Resume them? Files already copied are skipped."), names, Tr("Resume"), false);
@@ -123,7 +124,7 @@ public sealed partial class MainWindow
         {
             // Everything reversible feeds "Undo" (Ctrl+Z).
             if (job.Kind == OpKind.Copy && job.CopiedTo.Count > 0)
-                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? Tr("Copy “{0}”", Path.GetFileName(job.CopiedTo[0])) : Tr("Copy {0} items", job.CopiedTo.Count), job.CopiedTo.ToList(), CopyOrigins(job)));
+                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? Tr("Copy “{0}”", Path.GetFileName(job.CopiedTo[0])) : Tr("Copy {0} items", job.CopiedTo.Count), job.CopiedTo.ToList(), job.CopiedFrom.ToList()));
             else if (job.Kind == OpKind.Move && job.Moved.Count > 0) { foreach (var (from, to) in job.Moved) LabelStore.Move(from, to); _undo.Push(new MoveUndo(job.Moved.ToList())); }
             else if (job.Kind == OpKind.Recycle) { var gone = job.Sources.Where(s => !PathUtil.Exists(s)).ToList(); if (gone.Count > 0) _undo.Push(new RecycleUndo(gone)); }
         }
@@ -276,19 +277,6 @@ public sealed partial class MainWindow
         else if (rc == -1) Toast.Show(Tr("Cancelled: Windows did not get your confirmation."), true);
         else if (rc == 2) Toast.Show(Tr("Wander refused: this is a protected system location."), true);
         else Toast.Show(Tr("Some items are still there. Another program may be using them."), true);
-    }
-
-    /// <summary>Associates each copy with its source (same file name) so it can be redone.</summary>
-    private static List<(string Source, string Dest)> CopyOrigins(OperationJob job)
-    {
-        var res = new List<(string, string)>();
-        foreach (var d in job.CopiedTo)
-        {
-            string name = Path.GetFileName(d.TrimEnd('\\'));
-            string? src = job.Sources.FirstOrDefault(s => string.Equals(Path.GetFileName(s.TrimEnd('\\')), name, StringComparison.OrdinalIgnoreCase));
-            res.Add((src ?? "", d));
-        }
-        return res;
     }
 
     public void CopySelection(bool cut)
@@ -469,16 +457,16 @@ public sealed partial class MainWindow
     public void UndoLast()
     {
         string? err = _undo.Undo(out string? done);
-        if (err != null) { Toast.Show(err, true); return; }
-        Toast.Show(Tr("Undone: {0}", done));
+        if (err != null) Toast.Show(err, true);          // some items may have moved all the same
+        else Toast.Show(Tr("Undone: {0}", done));
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 
     public void RedoLast()
     {
         string? err = _undo.Redo(out string? done);
-        if (err != null) { Toast.Show(err, true); return; }
-        Toast.Show(Tr("Redone: {0}", done));
+        if (err != null) Toast.Show(err, true);
+        else Toast.Show(Tr("Redone: {0}", done));
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 }

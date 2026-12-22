@@ -41,6 +41,8 @@ public partial class App : Application
     {
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
         AdminCompanion.Acting += (request, answer, asker) => Dispatcher.BeginInvoke(() => AdminNotice.Show(request, answer, asker));
+        if (AdminCompanion.TestSuffix.Length == 0 || Environment.GetEnvironmentVariable("WANDER_COMPANION_ASK") == "1")
+            AdminCompanion.Confirm = (request, asker) => Dispatcher.Invoke(() => AdminConfirm.Ask(request, asker));
         AdminCompanion.Serve(CompanionFor!, System.Threading.CancellationToken.None);
         if (AdminCompanion.TestSuffix.Length == 0)
         {

@@ -203,17 +203,78 @@ public static class ShellExtras
         }
     }
 
-    /// <summary>Extracts a .zip into a new neighboring folder named after it. Returns the created folder.</summary>
-    public static Task<string> UnzipAsync(string zip)
+    /// <summary>
+    /// Extracts a .zip into a new neighboring folder named after it. Returns the created folder. Each file is checked against the checksum of the
+    /// archive: those that do not match go to <paramref name="damaged"/> and are not kept. The files of an archive that comes from the Internet are
+    /// marked as such, like the Windows explorer does, so that Windows and Office keep their warnings.
+    /// </summary>
+    public static Task<string> UnzipAsync(string zip, List<string>? damaged = null)
     {
         return Task.Run(() =>
         {
             string dir = Path.GetDirectoryName(zip)!;
             string target = Path.Combine(dir, PathUtil.UniqueName(dir, Path.GetFileNameWithoutExtension(zip), true));
-            try { ZipFile.ExtractToDirectory(PathUtil.ToLong(zip), PathUtil.ToLong(target)); }
+            damaged ??= new List<string>();
+            try
+            {
+                Extract(zip, target, damaged, out int kept);
+                if (kept == 0 && damaged.Count > 0) throw new InvalidDataException(Tr("the archive is damaged or protected by a password"));
+            }
             catch { try { FileOperations.DeleteTree(target); } catch { } throw; }
             return target;
         });
+    }
+
+    private static void Extract(string zip, string target, List<string> damaged, out int kept)
+    {
+        kept = 0;
+        string? origin = null;
+        try { origin = File.ReadAllText(zip + ":Zone.Identifier"); } catch { /* not from the Internet, or a disk without marks */ }
+        using var za = ZipFile.OpenRead(PathUtil.ToLong(zip));
+        Directory.CreateDirectory(PathUtil.ToLong(target));
+        var buffer = new byte[128 * 1024];
+        foreach (var e in za.Entries)
+        {
+            var parts = e.FullName.Split('/', '\\').Where(p => p.Length > 0 && p != ".").ToList();
+            if (parts.Contains("..")) throw new InvalidDataException(Tr("the archive wants to write outside its folder"));
+            bool folder = e.FullName.EndsWith('/') || e.FullName.EndsWith('\\');
+            if (parts.Count == 0) continue;
+            string where = Path.Combine(target, Path.Combine(parts.Select(SafeName).ToArray()));
+            if (folder) { Directory.CreateDirectory(PathUtil.ToLong(where)); kept++; continue; }
+            string parent = Path.GetDirectoryName(where)!;
+            Directory.CreateDirectory(PathUtil.ToLong(parent));
+            if (PathUtil.Exists(where)) where = Path.Combine(parent, PathUtil.UniqueName(parent, Path.GetFileName(where), false));   // two names that differ only by their capitals
+            bool good = false;
+            try
+            {
+                if (!e.IsEncrypted)
+                {
+                    using var from = e.Open();
+                    using var to = new FileStream(PathUtil.ToLong(where), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
+                    uint crc = 0; long size = 0;
+                    for (int n; (n = from.Read(buffer, 0, buffer.Length)) > 0; size += n) { crc = Crc32.Add(crc, buffer.AsSpan(0, n)); to.Write(buffer, 0, n); }
+                    good = crc == e.Crc32 && size == e.Length;
+                }
+            }
+            catch (InvalidDataException) { }
+            if (!good)
+            {
+                try { File.Delete(PathUtil.ToLong(where)); } catch { }
+                damaged.Add(e.FullName);
+                continue;
+            }
+            kept++;
+            if (origin != null) try { File.WriteAllText(where + ":Zone.Identifier", origin); } catch { }
+            try { File.SetLastWriteTime(PathUtil.ToLong(where), e.LastWriteTime.DateTime); } catch { }
+        }
+    }
+
+    /// <summary>A name of an archive made on another system, as Windows can hold it.</summary>
+    private static string SafeName(string name)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        name = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).TrimEnd(' ', '.');
+        return name.Length == 0 ? "_" : PathUtil.ValidateName(name) == null ? name : "_" + name;
     }
 
     // ---------- Terminal and new window ----------
@@ -222,7 +283,7 @@ public static class ShellExtras
         if (string.IsNullOrEmpty(dir) || FolderReader.IsVirtual(dir) || !Directory.Exists(dir)) return;
         try
         {
-            Process.Start(new ProcessStartInfo("wt.exe") { UseShellExecute = true, ArgumentList = { "-d", dir } });
+            Process.Start(new ProcessStartInfo("wt.exe") { UseShellExecute = true, ArgumentList = { "-d", dir.Replace(";", "\\;") } });      // ";" separates two commands for Windows Terminal
         }
         catch
         {

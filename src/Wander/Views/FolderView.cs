@@ -46,7 +46,6 @@ public sealed partial class FolderView : Grid
     private readonly DispatcherTimer _loadingTimer = new() { Interval = TimeSpan.FromMilliseconds(160) };
     private string _path = "";
     private string? _selectName;
-    private HashSet<string>? _keepSelection;
     private string _filter = "";
     private bool _loaded;
     private string _view = "";
@@ -138,6 +137,7 @@ public sealed partial class FolderView : Grid
         _list.PreviewMouseRightButtonUp += OnRightUp;
         _list.MouseDoubleClick += OnDoubleClick;
         _list.PreviewKeyDown += OnListKeyDown;
+        WatchKeyboard();
         _list.PreviewMouseWheel += OnWheel;
         _list.DragOver += OnDragOver;
         _list.DragLeave += (_, _) => ClearDropHighlight();
@@ -170,12 +170,14 @@ public sealed partial class FolderView : Grid
     //  Chargement
     // =====================================================================================================
 
-    public void Load(string path, string? selectName = null, bool keepSelection = false)
+    /// <param name="state">What this folder looked like when its tab was left.</param>
+    public void Load(string path, string? selectName = null, bool keepSelection = false, ViewState? state = null)
     {
+        if (keepSelection && path == _path) state = Capture();
         _cts?.Cancel();
         var cts = _cts = new CancellationTokenSource();
-        if (keepSelection && path == _path) _keepSelection = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        else _keepSelection = null;
+        _restore = state?.Path == path ? state : null;
+        if (path != _path) _current = _anchor = null;
         bool sameFolder = path == _path;
         _path = path;
         _selectName = selectName;
@@ -237,7 +239,7 @@ public sealed partial class FolderView : Grid
         if (!final)
         {
             _message.Visibility = Visibility.Collapsed;
-            _items.ReplaceAll(items);
+            _items.ReplaceAll(_filter.Length == 0 && ItemFilter == null ? items : items.Where(Passes));
             StateChanged?.Invoke();
             return;
         }
@@ -265,6 +267,7 @@ public sealed partial class FolderView : Grid
         {
             UnauthorizedAccessException when FolderReader.IsServer(_path) => ex.Message,
             UnauthorizedAccessException => Tr("Access to this folder is denied."),
+            DirectoryNotFoundException when Reach.DriveGone(_path) => Tr("This drive is not connected. Connect it, then press F5."),
             DirectoryNotFoundException => Tr("This folder cannot be found."),
             FileNotFoundException => Tr("This folder cannot be found."),
             IOException io => io.Message,
@@ -323,12 +326,74 @@ public sealed partial class FolderView : Grid
         {
             _list.SelectedItem = one;
             ScrollTo(one);
+            MoveTo(one);
         }
-        else if (_keepSelection != null && _keepSelection.Count > 0)
+        else if (_restore is { } r)
         {
-            _list.Select(_items.Where(it => _keepSelection.Contains(it.Name)).ToList());
+            if (r.Selected.Count > 0) _list.Select(_items.Where(it => r.Selected.Contains(it.Name)).ToList());
+            if (r.X > 0 || r.Y > 0)
+            {
+                try { _list.UpdateLayout(); if (FindScrollViewer(_list) is { } sv) { sv.ScrollToVerticalOffset(r.Y); sv.ScrollToHorizontalOffset(r.X); _list.UpdateLayout(); } } catch { }
+            }
+            FileItem? Named(string? name) => name != null && _byName.TryGetValue(name, out var it) && _items.Contains(it) ? it : null;
+            var at = Named(r.Current) ?? (r.Index >= 0 && _items.Count > 0 ? _items[Math.Min(r.Index, _items.Count - 1)] : null);
+            if (at != null) MoveTo(at, Named(r.Anchor));
         }
-        _selectName = null; _keepSelection = null;
+        else if (HasKeyboard && !_list.IsKeyboardFocusWithin) _list.Focus();
+        _selectName = null; _restore = null;
+    }
+
+    // =====================================================================================================
+    //  Where the keyboard is: the arrows and Shift + arrows go on from there, whatever changed the list meanwhile
+    // =====================================================================================================
+
+    private FileItem? _current, _anchor;
+    private bool _lost;                 // the list was changed by Wander: WPF no longer knows where the keyboard was
+    private bool _hadKeyboard;
+    private ViewState? _restore;
+
+    /// <summary>What this folder looks like now: selection, place of the keyboard and of the scroll bar, filter.</summary>
+    public ViewState? Capture()
+    {
+        if (!_loaded) return _restore;
+        var sv = FindScrollViewer(_list);
+        return new ViewState(_path, _filter, Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase),
+            _current?.Name, _anchor?.Name, _current == null ? -1 : _items.IndexOf(_current), sv?.HorizontalOffset ?? 0, sv?.VerticalOffset ?? 0);
+    }
+
+    private void WatchKeyboard()
+    {
+        _list.GotKeyboardFocus += (_, e) =>
+        {
+            _hadKeyboard = true;
+            if (e.NewFocus is not ListBoxItem { DataContext: FileItem it }) return;
+            _current = it; _lost = false;
+            if (!Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) _anchor = it;
+        };
+        _list.LostKeyboardFocus += (_, e) => { if (e.NewFocus is DependencyObject d and not Window && !IsInList(d)) _hadKeyboard = false; };
+    }
+
+    private bool IsInList(DependencyObject d) => ReferenceEquals(d, _list) || d is System.Windows.Media.Visual v && _list.IsAncestorOf(v);
+
+    /// <summary>The keyboard is in the list, or was when its row disappeared: never taken from a text box or another pane.</summary>
+    private bool HasKeyboard => _list.IsKeyboardFocusWithin || _hadKeyboard && Keyboard.FocusedElement is null or Window;
+
+    /// <summary>The keyboard goes on from this item.</summary>
+    private void MoveTo(FileItem item, FileItem? anchor = null)
+    {
+        _current = item; _anchor = anchor ?? item; _lost = true;
+        if (HasKeyboard && Keyboard.FocusedElement is not TextBox { IsVisible: true }) FocusCurrent();
+    }
+
+    private bool FocusCurrent()
+    {
+        if (_current is not { } item || _list.ItemContainerGenerator.ContainerFromItem(item) is not ListBoxItem row) return false;
+        var anchor = _anchor;
+        if (!row.IsKeyboardFocused) row.Focus();
+        _current = item; _anchor = anchor ?? item; _lost = false;
+        _list.StartFrom(item);
+        _list.StartFrom(_anchor);
+        return true;
     }
 
     public void ScrollTo(FileItem item)
@@ -347,7 +412,10 @@ public sealed partial class FolderView : Grid
         if (text == _filter) return;
         _filter = text;
         if (!_loaded) return;
+        var keep = Selected;
         ReplaceShown();
+        if (keep.Count > 0) _list.Select(keep.Where(Passes).ToList());
+        _lost = true;
         UpdateMessage();
         StateChanged?.Invoke();
     }
@@ -393,6 +461,7 @@ public sealed partial class FolderView : Grid
         Sorting.Sort(_all, SortColumn, SortDescending, Group);
         ReplaceShown();
         if (keep.Count > 0) _list.Select(_items.Where(it => keep.Contains(it.Name)).ToList());
+        if (_current != null && _items.Contains(_current)) MoveTo(_current, _anchor);
         _header.Update();
     }
 
@@ -591,6 +660,7 @@ public sealed partial class FolderView : Grid
         {
             _list.SelectedItem = it;
             ScrollTo(it);
+            MoveTo(it);
         }
     }
 
@@ -599,6 +669,7 @@ public sealed partial class FolderView : Grid
 
     public void FocusList()
     {
+        if (_current != null && _items.Contains(_current) && FocusCurrent()) return;
         if (_list.SelectedItem != null && _list.ItemContainerGenerator.ContainerFromItem(_list.SelectedItem) is ListBoxItem c) c.Focus();
         else _list.Focus();
     }
@@ -977,11 +1048,19 @@ public sealed partial class FolderView : Grid
     private void OnListKeyDown(object sender, KeyEventArgs e)
     {
         if (Keyboard.FocusedElement is TextBox) return;
-        if (_view == "details") return;
+        bool moves = e.Key is Key.Up or Key.Down or Key.PageUp or Key.PageDown or Key.Home or Key.End or Key.Left or Key.Right;
+        if (_view == "details")
+        {
+            if (!moves || !_lost || _current == null || !_items.Contains(_current)) return;
+            if (!FocusCurrent()) { ScrollTo(_current); FocusCurrent(); }
+            return;                     // WPF goes on from there
+        }
+        if (!moves) return;
         var panel = FindPanel();
         if (panel == null || _items.Count == 0) return;
         int per = panel.ItemsPerLine;
-        int cur = _list.SelectedItem is FileItem f ? _items.IndexOf(f) : -1;
+        int cur = _current != null ? _items.IndexOf(_current) : -1;
+        if (cur < 0) cur = _list.SelectedItem is FileItem f ? _items.IndexOf(f) : -1;
         int next = cur;
         bool col = _view == "list";
         switch (e.Key)
@@ -1002,18 +1081,22 @@ public sealed partial class FolderView : Grid
         var target = _items[next];
         if (Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) && cur >= 0)
         {
-            int a = Math.Min(cur, next), b = Math.Max(cur, next);
+            int from = _anchor != null ? _items.IndexOf(_anchor) : -1;      // the range starts where Shift was pressed, not at the last item
+            if (from < 0) { from = cur; _anchor = _items[cur]; }
+            int a = Math.Min(from, next), b = Math.Max(from, next);
             _list.Select(_items.Skip(a).Take(b - a + 1).ToList());
         }
         else
         {
             _list.UnselectAll();
             _list.SelectedItem = target;
+            _anchor = target;
         }
+        _current = target;
         ScrollTo(target);
         Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
         {
-            if (_list.ItemContainerGenerator.ContainerFromItem(target) is ListBoxItem c) c.Focus();
+            if (ReferenceEquals(_current, target)) FocusCurrent();      // keeps the start of the range, even if Shift was released meanwhile
         });
     }
 
@@ -1062,6 +1145,7 @@ public sealed partial class FolderView : Grid
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
         _list.SelectedItem = item;
         ScrollTo(item);
+        MoveTo(item);
         StateChanged?.Invoke();
     }
 
@@ -1077,6 +1161,7 @@ public sealed partial class FolderView : Grid
         _list.UnselectAll();
         _list.SelectedItem = it;
         ScrollTo(it);
+        MoveTo(it);
         return it;
     }
 
@@ -1165,6 +1250,7 @@ public sealed partial class FolderView : Grid
         if (!_loaded || names.Length == 0) return;
         if (names.Length > 300) { Refresh(); return; }
         bool showHidden = AppSettings.Current.ShowHidden;
+        int place = _current == null ? -1 : _items.IndexOf(_current);
         foreach (var name in names)
         {
             if (name.Contains('\\') || name.Contains('/')) continue;
@@ -1202,6 +1288,8 @@ public sealed partial class FolderView : Grid
                 InsertItem(MakeItem(info));
             }
         }
+        // the row of the keyboard is gone (deleted, renamed elsewhere): the next one takes its place
+        if (place >= 0 && _items.Count > 0 && !_items.Contains(_current!)) MoveTo(_items[Math.Min(place, _items.Count - 1)]);
         UpdateMessage();
         StateChanged?.Invoke();
         ScanCloud(true);

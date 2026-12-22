@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\wander.ico</ApplicationIcon>
-    <Version>1.2.3</Version>
+    <Version>1.2.4</Version>
     <Product>Wander</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <!-- the self-contained exe must carry WPF's native libraries inside: without this it does not start when it is alone in its folder -->
@@ -21,6 +21,8 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
     <TieredPGO>false</TieredPGO>
+    <!-- a variable of the user's session must not load a program into Wander, least of all into its administrator companion (tests build with true) -->
+    <StartupHookSupport Condition="'$(StartupHookSupport)' == ''">false</StartupHookSupport>
     <StartupObject>Wander.Program</StartupObject>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
   </PropertyGroup>

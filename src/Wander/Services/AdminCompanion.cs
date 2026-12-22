@@ -48,9 +48,11 @@ internal partial class AdminJson : JsonSerializerContext { }
 ///   - %ProgramFiles%\Wander\Wander.exe, a copy a normal program cannot replace;
 ///   - the scheduled task "Wander administrator companion" (this user, at logon, highest rights).
 /// Turning it off removes both. What it refuses, always: the Windows folder, drive roots, profile folders, common startup folder and its own
-/// folder, checked on the real location (links are resolved). Who it listens to: the same user, from the exact Wander.exe that set it up.
+/// folder, checked on the real location (links are resolved, and the folders are held so that nobody swaps them meanwhile). Who it listens to:
+/// the same user, from the exact Wander.exe that set it up, and only after a click in the companion's OWN window: Windows does not let a normal
+/// program click or type in the window of an administrator one. The agreement holds for that running Wander and for ten minutes.
 /// Honest limit: like every tool that avoids the repeated prompt, a malicious program already running under the user's account could try to act
-/// through Wander. That is why it is off until the user turns it on, and why every action is shown.
+/// through Wander during these minutes. That is why it is off until the user turns it on, and why every action is shown.
 /// </summary>
 public static class AdminCompanion
 {
@@ -70,6 +72,18 @@ public static class AdminCompanion
 
     public static bool IsInstalled => File.Exists(Exe);
 
+    /// <summary>The version of the copy in Program Files; null when there is none.</summary>
+    public static Version? InstalledVersion => IsInstalled ? VersionOf(Exe) : null;
+
+    /// <summary>The copy is older than this Wander: it does not follow the updates by itself, because replacing it takes the Windows prompt.</summary>
+    public static bool Outdated => InstalledVersion is { } v && typeof(AdminCompanion).Assembly.GetName().Version is { } mine && v < new Version(mine.Major, mine.Minor, mine.Build);
+
+    private static Version? VersionOf(string exe)
+    {
+        try { var i = FileVersionInfo.GetVersionInfo(exe); return new Version(i.FileMajorPart, i.FileMinorPart, i.FileBuildPart); }
+        catch { return null; }
+    }
+
     /// <summary>False when the account is not an administrator of this PC: the companion would have no more rights than Wander.</summary>
     public static bool AccountCanElevate()
     {
@@ -83,7 +97,7 @@ public static class AdminCompanion
 
     /// <summary>Shows the Windows prompt and sets the companion up. False when declined or failed.</summary>
     public static Task<bool> InstallAsync() => Task.Run(() =>
-        RunElevated($"{InstallFlag} \"{WindowsIdentity.GetCurrent().Name}\" \"{Environment.ProcessPath}\"") == 0 && IsInstalled);
+        RunElevated($"{InstallFlag} \"{WindowsIdentity.GetCurrent().Name}\" \"{Environment.ProcessPath}\"") == 0 && IsInstalled && !Outdated);
 
     /// <summary>Shows the Windows prompt and removes the task and the copy.</summary>
     public static Task<bool> RemoveAsync() => Task.Run(() => !IsInstalled || RunElevated(RemoveFlag) == 0);
@@ -109,7 +123,7 @@ public static class AdminCompanion
             StopTask();
             Directory.CreateDirectory(Folder);
             if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) != 0) return 1;
-            Retry(() => File.Copy(Environment.ProcessPath!, Exe, true));
+            Retry(() => CopyRunningProgram(Exe));
             // the task file stays in Program Files: in a temporary folder another program could change it before Windows reads it
             string xml = Path.Combine(Folder, "task.xml");
             File.WriteAllText(xml, TaskXml(user, client), Encoding.Unicode);
@@ -134,6 +148,28 @@ public static class AdminCompanion
             return 0;
         }
         catch { return 1; }
+    }
+
+    /// <summary>
+    /// Copies the program Windows showed in its prompt: the file this process really runs from, found through its memory. Its path is not enough:
+    /// another program may have renamed it after the prompt and put its own in its place.
+    /// </summary>
+    internal static void CopyRunningProgram(string target)
+    {
+        string image = ImageOfThisProcess();
+        using var src = new FileStream(image, FileMode.Open, FileAccess.Read, FileShare.Read);     // from here on it cannot be renamed or changed
+        if (ImageOfThisProcess() != image) throw new IOException();
+        using var dst = new FileStream(target, FileMode.Create, FileAccess.Write, FileShare.None);
+        src.CopyTo(dst);
+        dst.Flush(true);
+    }
+
+    private static string ImageOfThisProcess()
+    {
+        var sb = new StringBuilder(32768);
+        uint n = K32GetMappedFileNameW(new IntPtr(-1), GetModuleHandleW(null), sb, (uint)sb.Capacity);
+        if (n == 0) throw new IOException();
+        return @"\\?\GLOBALROOT" + sb;
     }
 
     private static void StopTask() => Schtasks("/End", "/TN", TaskName);
@@ -201,6 +237,32 @@ public static class AdminCompanion
     /// <summary>Raised on a worker thread around each action: the request, then its answer (null before it runs), and the asking window.</summary>
     internal static event Action<AdminRequest, AdminAnswer?, uint>? Acting;
 
+    /// <summary>Asks the user, in the companion's own window. Without it an elevated companion does nothing.</summary>
+    internal static Func<AdminRequest, uint, bool>? Confirm;
+    internal const int AgreedMinutes = 10;
+    private static (uint Pid, long Started, long Until) _agreed;
+
+    /// <summary>The user agrees once per running Wander, for ten minutes.</summary>
+    internal static bool Agreed(AdminRequest request, uint pid)
+    {
+        if (Confirm == null) return TestSuffix.Length > 0;
+        long started = StartOf(pid);
+        if (started == 0) return false;
+        if (_agreed.Pid == pid && _agreed.Started == started && Environment.TickCount64 < _agreed.Until) return true;
+        _agreed = default;
+        if (!Confirm(request, pid)) return false;
+        _agreed = (pid, started, Environment.TickCount64 + AgreedMinutes * 60_000L);
+        return true;
+    }
+
+    private static long StartOf(uint pid)
+    {
+        IntPtr h = OpenProcess(0x1000, false, pid);
+        if (h == IntPtr.Zero) return 0;
+        try { return GetProcessTimes(h, out long start, out _, out _, out _) ? start : 0; }
+        finally { CloseHandle(h); }
+    }
+
     internal static void Serve(string client, CancellationToken ct)
     {
         new Thread(() =>
@@ -221,7 +283,15 @@ public static class AdminCompanion
                     var request = JsonSerializer.Deserialize(ReadAsync(pipe, limit.Token).GetAwaiter().GetResult(), AdminJson.Default.AdminRequest);
                     if (request == null) continue;
                     AdminAnswer answer;
-                    if (Refusal(request) is { } no) answer = new AdminAnswer { Error = no };
+                    using var held = new HeldFolders();
+                    if ((Refusal(request) ?? held.Hold(request) ?? Refusal(request)) is { } no) answer = new AdminAnswer { Error = no };
+                    else if (!Agreed(request, pid))
+                    {
+                        // the user has just said no: nothing more to show
+                        WriteAsync(pipe, JsonSerializer.SerializeToUtf8Bytes(new AdminAnswer { Error = Tr("Refused: nothing was changed.") }, AdminJson.Default.AdminAnswer)).GetAwaiter().GetResult();
+                        pipe.WaitForPipeDrain();
+                        continue;
+                    }
                     else
                     {
                         Acting?.Invoke(request, null, pid);
@@ -245,10 +315,47 @@ public static class AdminCompanion
         bool sources = r.Kind is "recycle" or "delete" or "copy" or "move" or "rename", dest = r.Kind is "copy" or "move" or "folder" or "file";
         if (!sources && !dest || sources && r.Paths.Count == 0 || r.Kind == "rename" && r.Paths.Count != 1) return no;
         if (r.Kind is "rename" or "folder" or "file" && PathUtil.ValidateName(r.Name) is { } bad) return bad;
-        if (sources && r.Kind != "copy" && r.Paths.Any(p => !Allowed(p))) return no;
-        if (r.Kind == "copy" && r.Paths.Any(p => !Path.IsPathFullyQualified(p))) return no;
+        if (sources && r.Paths.Any(p => !Allowed(p))) return no;      // a copy too: it would hand out files only an administrator may read
         if (dest && !Allowed(Path.Combine(r.Dest, "x"))) return no;   // creating INSIDE Program Files is allowed, touching the folder itself is not
         return null;
+    }
+
+    /// <summary>
+    /// Keeps the folders of a request where they are until it is done, and makes the request name their real place: otherwise a program could
+    /// put a link in the way between the check and the action.
+    /// </summary>
+    internal sealed class HeldFolders : IDisposable
+    {
+        private readonly Dictionary<string, (SafeFileHandle Handle, string Real)> _held = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Null when all is held, otherwise the refusal.</summary>
+        public string? Hold(AdminRequest r)
+        {
+            for (int i = 0; i < r.Paths.Count; i++)
+            {
+                string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(r.Paths[i]));
+                if (Path.GetDirectoryName(full) is not { } parent || Real(parent) is not { } real) return Tr("“{0}” no longer exists.", Path.GetFileName(full));
+                r.Paths[i] = Path.Combine(real, Path.GetFileName(full));
+            }
+            if (r.Dest.Length > 0)
+            {
+                if (Real(Path.GetFullPath(r.Dest)) is not { } real) return Tr("“{0}” no longer exists.", Path.GetFileName(r.Dest));
+                r.Dest = real;
+            }
+            return null;
+        }
+
+        private string? Real(string folder)
+        {
+            if (_held.TryGetValue(folder, out var h)) return h.Real;
+            // opened without sharing "delete": while it is open, neither this folder nor those above can be renamed or removed
+            var handle = CreateFileW(PathUtil.ToLong(folder), 0x1 /* LIST_DIRECTORY */, 0x3 /* READ | WRITE */, IntPtr.Zero, 3, 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
+            if (handle.IsInvalid || RealPath(handle) is not { } real) { handle.Dispose(); return null; }
+            _held[folder] = (handle, real);
+            return real;
+        }
+
+        public void Dispose() { foreach (var h in _held.Values) h.Handle.Dispose(); _held.Clear(); }
     }
 
     private static bool Allowed(string path)
@@ -277,7 +384,11 @@ public static class AdminCompanion
     internal static string? RealFolder(string folder)
     {
         using var h = CreateFileW(PathUtil.ToLong(folder), 0, 7, IntPtr.Zero, 3, 0x02000000 /* BACKUP_SEMANTICS */, IntPtr.Zero);
-        if (h.IsInvalid) return null;
+        return h.IsInvalid ? null : RealPath(h);
+    }
+
+    private static string? RealPath(SafeFileHandle h)
+    {
         var sb = new StringBuilder(32768);
         uint n = GetFinalPathNameByHandleW(h, sb, (uint)sb.Capacity, 0);
         if (n == 0 || n >= sb.Capacity) return null;
@@ -300,6 +411,7 @@ public static class AdminCompanion
             if (r.Kind == "file") { using (File.Open(Path.Combine(r.Dest, r.Name), FileMode.CreateNew)) { } return Result(null); }
             var job = new OperationJob(r.Kind switch { "recycle" => OpKind.Recycle, "delete" => OpKind.Delete, "copy" => OpKind.Copy, _ => OpKind.Move }, r.Paths, r.Dest)
             {
+                NoLinks = true,
                 // without an agreement from the user, a file that already exists is never replaced
                 ResolveConflict = c => Task.FromResult(new ConflictAnswer(r.Replace ? ConflictChoice.Replace : ConflictChoice.KeepBoth, true)),
             };
@@ -349,6 +461,9 @@ public static class AdminCompanion
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr template);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern uint GetFinalPathNameByHandleW(SafeFileHandle h, StringBuilder path, uint size, uint flags);
     [DllImport("advapi32.dll")] private static extern bool GetTokenInformation(IntPtr token, int cls, out int info, int len, out int ret);
+    [DllImport("kernel32.dll")] private static extern bool GetProcessTimes(IntPtr h, out long created, out long exited, out long kernel, out long user);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern uint K32GetMappedFileNameW(IntPtr process, IntPtr address, StringBuilder name, uint size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandleW(string? name);
     [DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(int pid);
 }
 

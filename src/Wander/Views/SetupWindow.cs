@@ -45,7 +45,7 @@ public static class SetupWindow
             foreach (var line in new[]
             {
                 Tr("Why: Windows does not let a normal program change files in protected places such as Program Files, nor replace the Open and Save windows of programs that run as administrator."),
-                Tr("How: Wander stays a normal program. A small companion with these rights does only that, and a yellow message tells you each time it uses them. You are not asked again."),
+                Tr("How: Wander stays a normal program. A small companion with these rights does only that, and a yellow message tells you each time it uses them. Windows does not ask again: the companion does, with one click, good for ten minutes."),
                 Tr("Never: the Windows folder, whole drives and your profile folders are always refused."),
                 Tr("The risk: a malicious program already on this PC could try to use the companion. Turn this off if you prefer Windows to ask you each time."),
             })

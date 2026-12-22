@@ -13,6 +13,8 @@ public abstract class UndoAction
     /// <summary>Returns null if everything went well, otherwise a message.</summary>
     public abstract string? Undo();
     public abstract string? Redo();
+    /// <summary>After a failure: some of the items were treated all the same.</summary>
+    public virtual bool Partly => false;
 }
 
 public sealed class UndoStack
@@ -33,13 +35,28 @@ public sealed class UndoStack
         Changed?.Invoke();
     }
 
+    private UndoAction? _stuck;
+    private string? _stuckOn;
+
+    /// <summary>The first failure keeps the action, to try again. The same failure again leaves it aside: it must not block the older ones for ever.</summary>
+    private string Failed(UndoAction a, string err, List<UndoAction> from, List<UndoAction> to)
+    {
+        if (!ReferenceEquals(_stuck, a) || _stuckOn != err) { _stuck = a; _stuckOn = err; return err; }
+        _stuck = null; _stuckOn = null;
+        from.Remove(a);
+        if (a.Partly) to.Add(a);
+        Changed?.Invoke();
+        return err + " " + Tr("This action is left aside: the same keys now act on the one before.");
+    }
+
     public string? Undo(out string? done)
     {
         done = null;
         if (_undo.Count == 0) return Tr("Nothing to undo.");
         var a = _undo[^1];
         string? err = a.Undo();
-        if (err != null) return err;
+        if (err != null) return Failed(a, err, _undo, _redo);
+        _stuck = null;
         _undo.RemoveAt(_undo.Count - 1); _redo.Add(a);
         done = a.Description;
         Changed?.Invoke();
@@ -52,7 +69,8 @@ public sealed class UndoStack
         if (_redo.Count == 0) return Tr("Nothing to redo.");
         var a = _redo[^1];
         string? err = a.Redo();
-        if (err != null) return err;
+        if (err != null) return Failed(a, err, _redo, _undo);
+        _stuck = null;
         _redo.RemoveAt(_redo.Count - 1); _undo.Add(a);
         done = a.Description;
         Changed?.Invoke();
@@ -83,12 +101,26 @@ public sealed class RenameUndo : UndoAction
 public sealed class MoveUndo : UndoAction
 {
     private readonly List<(string From, string To)> _moved;
-    public MoveUndo(List<(string From, string To)> moved) => _moved = moved;
+    private readonly bool[] _back;      // items at their first place again: a second try only treats the others
+    public MoveUndo(List<(string From, string To)> moved) { _moved = moved; _back = new bool[moved.Count]; }
+    public override bool Partly => _back.Distinct().Count() == 2;
     public override string Description => _moved.Count == 1 ? Tr("Move “{0}”", Path.GetFileName(_moved[0].From)) : Tr("Move {0} items", _moved.Count);
 
-    private static string? Do(IEnumerable<(string From, string To)> pairs)
+    /// <summary>One item that cannot move does not stop the others.</summary>
+    private string? Do(bool back)
     {
-        foreach (var (from, to) in pairs)
+        string? first = null;
+        for (int i = 0; i < _moved.Count; i++)
+        {
+            if (_back[i] == back) continue;
+            string? err = MoveOne(back ? _moved[i].To : _moved[i].From, back ? _moved[i].From : _moved[i].To);
+            if (err == null) _back[i] = back; else first ??= err;
+        }
+        return first;
+    }
+
+    private static string? MoveOne(string from, string to)
+    {
         {
             if (!PathUtil.Exists(from)) return Tr("“{0}” no longer exists.", Path.GetFileName(from));
             if (PathUtil.Exists(to)) return Tr("“{0}” already exists at the original location.", Path.GetFileName(to));
@@ -103,47 +135,71 @@ public sealed class MoveUndo : UndoAction
         return null;
     }
 
-    public override string? Undo() => Do(_moved.Select(m => (m.To, m.From)));
-    public override string? Redo() => Do(_moved);
+    public override string? Undo() => Do(true);
+    public override string? Redo() => Do(false);
 }
 
-/// <summary>Copy or creation: undo = move the created items to the Recycle Bin; redo = copy them again from the source.</summary>
+/// <summary>Copy or creation: undo = move the created items to the Recycle Bin; redo = take them out of it, or copy them again from the source.</summary>
 public sealed class CreateUndo : UndoAction
 {
     private readonly string _label;
     private readonly List<string> _created;
-    private readonly List<(string Source, string Dest)> _origins; // to redo a copy
-    private readonly bool _isFolderCreation;
+    private readonly Dictionary<string, string> _origins = new(StringComparer.OrdinalIgnoreCase);   // created item → its source, to redo a copy
+    private readonly bool _isFolderCreation, _isCopy;
+    private List<string> _binned = new();
+
     public CreateUndo(string label, List<string> created, List<(string Source, string Dest)>? origins = null, bool isFolderCreation = false)
-    { _label = label; _created = created; _origins = origins ?? new(); _isFolderCreation = isFolderCreation; }
+    {
+        _label = label; _isFolderCreation = isFolderCreation; _isCopy = origins != null;
+        // a copied folder stands for all it contains
+        var all = created.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        _created = created.Where(p => !Above(p).Any(all.Contains)).ToList();
+        foreach (var (source, dest) in origins ?? new()) if (source.Length > 0) _origins[dest] = source;
+    }
+
+    private static IEnumerable<string> Above(string p)
+    {
+        for (string? d = Path.GetDirectoryName(p); !string.IsNullOrEmpty(d); d = Path.GetDirectoryName(d)) yield return d;
+    }
+
     public override string Description => _label;
+    public override bool Partly => _binned.Count > 0 && _binned.Count < _created.Count;
 
     public override string? Undo()
     {
         var existing = _created.Where(PathUtil.Exists).ToList();
         if (existing.Count == 0) return null;
         var failed = FileOperations.RecycleNow(existing);
+        _binned = _binned.Concat(existing.Except(failed)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return failed.Count == 0 ? null : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
     }
 
     public override string? Redo()
     {
-        foreach (var path in _created)
+        string? first = null;
+        var left = _binned.Where(PathUtil.Exists).ToList();
+        if (left.Count > 0) first = Tr("“{0}” already exists.", Path.GetFileName(left[0]));
+        // as they were when they were undone, with what the user had written in them; what is no longer in the bin is made again
+        foreach (var path in RecycleBin.Restore(_binned.Except(left).ToList()))
+            if (Again(path) is { } err) { first ??= err; left.Add(path); }
+        _binned = left;
+        return first;
+    }
+
+    private string? Again(string path)
+    {
+        try
         {
-            if (PathUtil.Exists(path)) return Tr("“{0}” already exists.", Path.GetFileName(path));
-            try
+            if (_origins.TryGetValue(path, out var source) && PathUtil.Exists(source))
             {
-                var origin = _origins.FirstOrDefault(o => string.Equals(o.Dest, path, StringComparison.OrdinalIgnoreCase));
-                if (origin.Source != null && PathUtil.Exists(origin.Source))
-                {
-                    if (Directory.Exists(PathUtil.ToLong(origin.Source))) CopyDir(origin.Source, path); else File.Copy(PathUtil.ToLong(origin.Source), PathUtil.ToLong(path));
-                }
-                else if (_isFolderCreation) Directory.CreateDirectory(PathUtil.ToLong(path));
-                else { Directory.CreateDirectory(PathUtil.ToLong(Path.GetDirectoryName(path)!)); using (File.Create(PathUtil.ToLong(path))) { } }
+                if (Directory.Exists(PathUtil.ToLong(source))) CopyDir(source, path); else File.Copy(PathUtil.ToLong(source), PathUtil.ToLong(path));
             }
-            catch (Exception ex) { return ex.Message; }
+            else if (_isCopy) return Tr("“{0}” no longer exists.", Path.GetFileName(source ?? path));     // never an empty file in the place of the copy
+            else if (_isFolderCreation) Directory.CreateDirectory(PathUtil.ToLong(path));
+            else { Directory.CreateDirectory(PathUtil.ToLong(Path.GetDirectoryName(path)!)); using (File.Create(PathUtil.ToLong(path))) { } }
+            return null;
         }
-        return null;
+        catch (Exception ex) { return ex.Message; }
     }
 
     private static void CopyDir(string src, string dst)
@@ -158,18 +214,21 @@ public sealed class CreateUndo : UndoAction
 public sealed class RecycleUndo : UndoAction
 {
     private readonly List<string> _paths;
-    public RecycleUndo(List<string> paths) => _paths = paths;
+    private List<string> _left;      // still in the bin: a second try only looks for these
+    public RecycleUndo(List<string> paths) { _paths = paths; _left = paths; }
     public override string Description => _paths.Count == 1 ? Tr("Delete “{0}”", Path.GetFileName(_paths[0])) : Tr("Delete {0} items", _paths.Count);
+    public override bool Partly => _left.Count > 0 && _left.Count < _paths.Count;
 
     public override string? Undo()
     {
-        var missing = RecycleBin.Restore(_paths);
-        return missing.Count == 0 ? null : Tr("“{0}” was not found in the Recycle Bin (emptied?).", Path.GetFileName(missing[0]));
+        _left = RecycleBin.Restore(_left);
+        return _left.Count == 0 ? null : Tr("“{0}” was not found in the Recycle Bin (emptied?).", Path.GetFileName(_left[0]));
     }
 
     public override string? Redo()
     {
         var failed = FileOperations.RecycleNow(_paths.Where(PathUtil.Exists).ToList());
+        _left = _paths.Except(failed).ToList();
         return failed.Count == 0 ? null : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
     }
 }

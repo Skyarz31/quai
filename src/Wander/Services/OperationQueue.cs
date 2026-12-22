@@ -99,11 +99,17 @@ public sealed class OperationJob
     /// <summary>Change history (for Undo): (from, to) — empty "to" = item created by copy, to be removed.</summary>
     public List<(string From, string To)> Moved { get; } = new();
     public List<string> CopiedTo { get; } = new();
+    /// <summary>What each item of <see cref="CopiedTo"/> is a copy of: its name may be another one ("- Copy").</summary>
+    public List<(string Source, string Dest)> CopiedFrom { get; } = new();
+    /// <summary>Told when a file is begun under a temporary name, and when that name is gone: what an interruption leaves behind can then be removed.</summary>
+    internal Action<string, bool>? Writing;
     public DateTime Started { get; internal set; }
     /// <summary>Compare a SHA-256 of source and copy before the copy is accepted (and before a move deletes the original).</summary>
     public bool Verify { get; set; }
     /// <summary>Resuming after an interruption: finished files are skipped, vanished sources ignored. A different file of the same name may be the user's: it is asked.</summary>
     public bool ResumeMode { get; set; }
+    /// <summary>With administrator rights: a link is refused instead of being read, it could lead to a file the user may not see.</summary>
+    internal bool NoLinks { get; init; }
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveConflict { get; set; }
     public event Action<OperationJob>? Finished;
@@ -180,6 +186,7 @@ public sealed class OperationQueue
     public void Enqueue(OperationJob job)
     {
         Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
+        job.Writing = (temp, begun) => Journal.Writing(job.Id, temp, begun);
         Jobs.Add(job);
         _ = Task.Run(async () =>
         {
@@ -337,6 +344,7 @@ public static class FileOperations
             isDir = (attrs & FileAttributes.Directory) != 0;
         }
         job.Current = name;
+        if (job.NoLinks && new FileInfo(PathUtil.ToLong(src)).LinkTarget != null) throw new IOException(Tr("this is a link: administrator rights do not follow it"));
 
         bool samePlace = string.Equals(System.IO.Path.TrimEndingDirectorySeparator(src), System.IO.Path.TrimEndingDirectorySeparator(dest), StringComparison.OrdinalIgnoreCase);
         if (isDir)
@@ -366,7 +374,7 @@ public static class FileOperations
             bool created = !Directory.Exists(dest);
             Directory.CreateDirectory(PathUtil.ToLong(dest));
             if (created) CopyDirAttributes(src, dest);
-            if (!move && created) lock (job.Gate) job.CopiedTo.Add(dest);
+            if (!move && created) lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
             Interlocked.Increment(ref job.DoneItems);
             var reparse = (File.GetAttributes(PathUtil.ToLong(src)) & FileAttributes.ReparsePoint) != 0;
             if (!reparse)
@@ -472,7 +480,7 @@ public static class FileOperations
                 try { File.SetAttributes(PathUtil.ToLong(src), FileAttributes.Normal); File.Delete(PathUtil.ToLong(src)); lock (job.Gate) job.Moved.Add((src, dest)); }
                 catch (Exception ex) { job.AddProblem(src, ex, Tr("{0}: copied, but the original could not be deleted ({1})", "{0}", "{1}")); }
             }
-            else lock (job.Gate) job.CopiedTo.Add(dest);
+            else lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex) { job.AddProblem(src, ex); }
@@ -589,14 +597,26 @@ public static class FileOperations
     }
 
     /// <summary>
-    /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement),
-    /// it is first written to a temporary file and then swapped in: a failure never destroys the original.
+    /// Copies a file with CopyFileEx (progress, cancellation, pause). If the destination file exists (replacement), or if the file is big,
+    /// it is first written to a temporary file and then swapped in: a failure never destroys the original, and half a film never bears its name.
     /// </summary>
     /// <returns>True for a move whose copy is complete but not on the disk yet: the original must be kept until it is.</returns>
     public static bool CopyFile(OperationJob job, string src, string dest, bool overwrite, long length = -1, bool move = false)
     {
         if (length < 0) length = SafeLength(src);
-        string target = overwrite ? dest + ".wander-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".tmp" : dest;
+        bool aside = overwrite || length >= LongCopy;
+        string target = aside ? QueueJournal.TempFor(dest) : dest;
+        if (!aside) return CopyInto(job, src, dest, target, false, length, move);
+        job.Writing?.Invoke(target, true);
+        try { return CopyInto(job, src, dest, target, overwrite, length, move); }
+        finally { job.Writing?.Invoke(target, false); }
+    }
+
+    /// <summary>From this size on a copy lasts long enough to be interrupted: it takes its name once complete.</summary>
+    internal const long LongCopy = 16L << 20;
+
+    private static bool CopyInto(OperationJob job, string src, string dest, string target, bool overwrite, long length, bool move)
+    {
         long last = 0;
         int cancel = 0;
         NativeMethods.CopyProgressRoutine? cb = length <= CopyPool.SmallFile ? null : (total, transferred, _, _, _, _, _, _, _) =>
@@ -614,7 +634,7 @@ public static class FileOperations
             if (FastCopy.TryCopy(src, target, length, job.Token, () => WaitIfPaused(job), n => { Interlocked.Add(ref fast, n); Interlocked.Add(ref job.DoneBytes, n); }, out bool inMemory, move && !late)) { job.InMemory = inMemory; soon = !move || late; goto copied; }
         }
         catch { Interlocked.Add(ref job.DoneBytes, -fast); throw; }
-        bool before = !overwrite && PathUtil.Exists(target);       // someone else's file: a failure must not touch it
+        bool before = target == dest && PathUtil.Exists(target);       // someone else's file: a failure must not touch it
         bool ok = NativeMethods.CopyFileExW(PathUtil.ToLong(src), PathUtil.ToLong(target), cb, IntPtr.Zero, ref cancel, flags);
         if (ok && cb == null) Interlocked.Add(ref job.DoneBytes, length);
         if (!ok)
@@ -636,12 +656,12 @@ public static class FileOperations
             finally { job.Current = prev; }
             if (!same) { TryDelete(target); throw new IOException(Tr("the copy differs from the original (verification failed)")); }
         }
-        if (overwrite)
+        if (target != dest)
         {
             try
             {
-                try { File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); } catch { }
-                File.Move(PathUtil.ToLong(target), PathUtil.ToLong(dest), true);
+                if (overwrite) try { File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); } catch { }
+                File.Move(PathUtil.ToLong(target), PathUtil.ToLong(dest), overwrite);
             }
             catch { TryDelete(target); throw; }
         }

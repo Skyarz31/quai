@@ -20,5 +20,12 @@ internal static class Reach
     /// <summary>False only when the folder surely does not exist. Never waits for the network.</summary>
     public static bool MayExist(string path) => FolderReader.IsVirtual(path) || IsRemote(path) || Directory.Exists(path);
 
+    /// <summary>A folder of a drive that is not there now (USB stick, memory card, encrypted disk still locked): it may well come back.</summary>
+    public static bool DriveGone(string path)
+    {
+        if (IsRemote(path) || path.Length < 3 || path[1] != ':') return false;
+        try { return !Directory.Exists(path.Substring(0, 2) + "\\"); } catch { return false; }
+    }
+
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern uint GetDriveTypeW(string root);
 }
