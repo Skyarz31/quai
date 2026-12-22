@@ -95,6 +95,7 @@ internal static class NativeMethods
     }
 
     public const int SIIGBF_BIGGERSIZEOK = 0x1;
+    public const int SIIGBF_ICONONLY = 0x4;
     public const int SIIGBF_THUMBNAILONLY = 0x8;
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]

@@ -348,6 +348,7 @@ public sealed partial class MainWindow
                 case "setup": SetupWindow.Show(this); break;
                 case "delete": Enqueue(new OperationJob(OpKind.Recycle, new[] { Environment.GetEnvironmentVariable("WANDER_DELETE_TEST")! })); break;   // the bench's own file
                 case "dual": ToggleDualPane(); break;
+                case "drives": _side.ClickHeaderForTest("drives"); break;
                 case "sizes":
                     LabelStore.Set(new[] { Path.Combine(_view.Path, "src"), Path.Combine(_view.Path, "docs") }, 5);
                     LabelStore.Set(new[] { Path.Combine(_view.Path, "README.md") }, 1);

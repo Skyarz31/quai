@@ -126,6 +126,7 @@ public sealed partial class FolderView : Grid
         _list.SizeChanged += (_, _) => UpdateRowWidth();
         _list.PreviewMouseWheel += OnBandWheel;
         IconCache.ExtWarmed += OnExtWarmed;
+        _driveTimer.Tick += (_, _) => UpdateDrives();
         _list.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) => { if (e.ViewportWidthChange != 0) UpdateRowWidth(); }));
         _list.Loaded += (_, _) => { _scroll = null; UpdateRowWidth(); ColumnModel.Changed += UpdateRowWidth; };
         _list.Unloaded += (_, _) => ColumnModel.Changed -= UpdateRowWidth;
@@ -196,7 +197,13 @@ public sealed partial class FolderView : Grid
         _loadingTimer.Stop();
         _skeleton.Stop();
         _loadingTimer.Start();
-        _header.Visibility = IsThisPc && false ? Visibility.Collapsed : _view == "details" ? Visibility.Visible : Visibility.Collapsed;
+        if (_view.Length > 0 && Wanted(AppSettings.Current.View) != _view)
+        {
+            _items.ReplaceAll(Array.Empty<FileItem>());      // the old folder must not show for an instant in the other presentation
+            ApplyView(AppSettings.Current.View);
+        }
+        _header.Visibility = _view == "details" ? Visibility.Visible : Visibility.Collapsed;
+        if (IsThisPc) _driveTimer.Start(); else _driveTimer.Stop();
 
         var s = AppSettings.Current;
         _ = Task.Run(() =>
@@ -255,6 +262,7 @@ public sealed partial class FolderView : Grid
         StateChanged?.Invoke();
         LoadCompleted?.Invoke();
         ScanCloud(false);
+        AskNetworkDrives();
     }
 
     private void OnLoadError(Exception ex)
@@ -525,7 +533,7 @@ public sealed partial class FolderView : Grid
     {
         ApplyGrouping();
         if (_view == "icons" && _appliedIconSize != AppSettings.Current.IconSize) { _view = ""; ApplyView("icons"); }
-        if (AppSettings.Current.View != _view) ApplyView(AppSettings.Current.View);
+        if (Wanted(AppSettings.Current.View) != _view) ApplyView(AppSettings.Current.View);
         if (_loaded && ShowHiddenChanged()) Refresh();
         else Resort();
     }
@@ -538,8 +546,59 @@ public sealed partial class FolderView : Grid
         return changed;
     }
 
+    /// <summary>This PC always shows its drives as tiles with their free space; every other folder uses the chosen view.</summary>
+    private string Wanted(string view) => IsThisPc ? "drives" : view;
+
+    private readonly DispatcherTimer _driveTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private bool _readingDrives;
+
+    /// <summary>Keeps the free space of This PC right while it is on screen, and shows a drive that was just plugged in or removed.</summary>
+    private async void UpdateDrives()
+    {
+        if (!IsThisPc || !_loaded || _readingDrives || !IsVisible || Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
+        _readingDrives = true;
+        try
+        {
+            var now = await Task.Run(FolderReader.ReadDrives);
+            if (!IsThisPc || !_loaded) return;
+            if (!now.Select(d => (d.FullPath, d.Name)).ToHashSet().SetEquals(_all.Select(d => (d.FullPath, d.Name)))) { Refresh(); return; }
+            foreach (var d in now) if (d.Size > 0) SetSpace(d.FullPath, d.Size, d.Free);
+        }
+        catch { /* next time */ }
+        finally { _readingDrives = false; }
+    }
+
+    private void SetSpace(string root, long size, long free)
+    {
+        var it = _all.FirstOrDefault(d => d.IsDrive && d.FullPath == root);
+        if (it == null || (it.Size == size && it.Free == free)) return;
+        it.Size = size; it.Free = free;
+        it.NotifyRefresh();
+    }
+
+    /// <summary>The space of network drives comes after the others are shown: their computer may be off, and take 40 s to say so.</summary>
+    private void AskNetworkDrives()
+    {
+        if (!IsThisPc) return;
+        foreach (var d in _all.Where(d => Reach.IsRemote(d.FullPath)))
+        {
+            string root = d.FullPath;
+            Task.Run(() =>
+            {
+                try
+                {
+                    var i = new DriveInfo(root);
+                    long size = i.TotalSize, free = i.AvailableFreeSpace;
+                    Dispatcher.BeginInvoke(() => { if (IsThisPc) SetSpace(root, size, free); });
+                }
+                catch { /* not reachable: its type is shown instead */ }
+            });
+        }
+    }
+
     public void ApplyView(string view)
     {
+        view = Wanted(view);
         if (view == _view) return;
         _view = view;
         _appliedIconSize = AppSettings.Current.IconSize;
@@ -554,6 +613,17 @@ public sealed partial class FolderView : Grid
                 panel = new FrameworkElementFactory(typeof(VirtualWrapPanel));
                 panel.SetValue(VirtualWrapPanel.ItemWidthProperty, IconCell.CellWidth);
                 panel.SetValue(VirtualWrapPanel.ItemHeightProperty, IconCell.CellHeightValue);
+                panel.SetValue(VirtualWrapPanel.ColumnFlowProperty, false);
+                _list.ItemContainerStyle = (Style)Application.Current.Resources["WanderTile"];
+                _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
+                _list.SetValue(ScrollViewer.VerticalScrollBarVisibilityProperty, ScrollBarVisibility.Auto);
+                _list.Padding = new Thickness(8, 6, 8, 6);
+                break;
+            case "drives":
+                visual = typeof(DriveCell);
+                panel = new FrameworkElementFactory(typeof(VirtualWrapPanel));
+                panel.SetValue(VirtualWrapPanel.ItemWidthProperty, DriveCell.CellWidth);
+                panel.SetValue(VirtualWrapPanel.ItemHeightProperty, DriveCell.CellHeight);
                 panel.SetValue(VirtualWrapPanel.ColumnFlowProperty, false);
                 _list.ItemContainerStyle = (Style)Application.Current.Resources["WanderTile"];
                 _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);

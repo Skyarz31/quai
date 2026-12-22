@@ -14,7 +14,7 @@ State as of v0.3.1. ✅ done · ⚠️ partial (see note) · ❌ not done · ➕
 | New window | ✅ | `Ctrl+N` (a 2nd launch of Wander opens a tab in the existing window) |
 | Quick access / favorites by drag and drop | ✅ | "Favorites" section |
 | Recent files | ✅ | "Recent" (the Windows Recent folder) |
-| This PC with free space of drives | ✅ | "X free of Y" |
+| This PC with free space of drives | ✅ | Tiles with a gauge and "X free of Y", kept up to date while shown; red under 10 % free. Click "Drives" or "This PC" |
 | User folders, OneDrive | ✅ | OneDrive if present |
 | Tree with expandable folders | ✅ | |
 | Recycle Bin | ✅ | Shown inside Wander (original location, deletion date): restore, restore all, delete for good, empty. Drop files on it to delete them |

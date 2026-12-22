@@ -2,6 +2,13 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.2.5
+
+### Free space of the drives
+- **A click on "Drives"** in the sidebar now shows every drive with its icon, a gauge and the free space ("176 GB free of 931 GB"). "This PC" shows the same.
+- The gauge turns red when less than 10 % is left.
+- The numbers follow by themselves while you copy or delete, and a drive you plug in appears there.
+
 ## 1.2.4
 
 ### Administrator companion

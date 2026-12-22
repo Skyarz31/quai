@@ -302,6 +302,7 @@ public sealed class Sidebar : Grid
         var n = NodeAt(e);
         var pressed = _pressHeader; _pressHeader = null;
         if (n is { Kind: NavKind.Header, Expandable: true } && ReferenceEquals(n, pressed)) { ToggleSection(n); e.Handled = true; return; }
+        if (n is { Kind: NavKind.Header, Section: "drives" } && ReferenceEquals(n, pressed)) { NavigateRequested?.Invoke(FolderReader.ThisPc); e.Handled = true; return; }
         if (n == null || n.Kind != NavKind.Folder) return;
         if (e.OriginalSource is FrameworkElement { Tag: "chev" }) return;
         NavigateRequested?.Invoke(n.Path);
@@ -428,7 +429,7 @@ public sealed class Sidebar : Grid
     private const string DragFormat = "Wander.SidebarItem";
     private NavNode? _dragNode;
     private string? _dragSection;
-    private NavNode? _pressHeader;   // the foldable title pressed (a click folds it, unless the press turns into a drag)
+    private NavNode? _pressHeader;   // the title pressed (a click folds it or opens the drives, unless the press turns into a drag)
     private Point _dragFrom;
     private readonly Border _dropLine = new() { Height = 2, CornerRadius = new CornerRadius(1), IsHitTestVisible = false, Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(14, 0, 14, 0) };
 
@@ -443,9 +444,9 @@ public sealed class Sidebar : Grid
         _dragSection = DraggableSection(node);
         _dragNode = Reorderable(node) ? node : null;
         _dragFrom = e.GetPosition(_list);
-        // A header is not something to click: no selection, no highlight; it can only be held and moved.
+        // A header is never selected nor highlighted. It can be held and moved; a click folds OneDrive and opens the drives.
         if (node is { Kind: NavKind.Header }) { e.Handled = true; Keyboard.Focus(_list); }
-        _pressHeader = node is { Kind: NavKind.Header, Expandable: true } ? node : null;
+        _pressHeader = node is { Kind: NavKind.Header } && (node.Expandable || node.Section == "drives") ? node : null;
     }
 
     private void OnDragMove(object sender, MouseEventArgs e)
@@ -669,13 +670,13 @@ public sealed class NavRow : Grid
             _chev.Visibility = Visibility.Collapsed; _icon.Visibility = Visibility.Collapsed; _glyph.Visibility = Visibility.Collapsed;
             SetColumn(_text, 0); SetColumnSpan(_text, 4);
             _text.Text = n.Name;
-            _text.ToolTip = null;
+            _text.ToolTip = n.Section == "drives" ? Tr("Show the free space of the drives") : null;
             _text.FontSize = hint ? 12 : 12;
             _text.FontWeight = hint ? FontWeights.Normal : FontWeights.SemiBold;
             _text.Margin = new Thickness(14, hint ? 0 : 10, 0, hint ? 0 : 2);
             _text.SetResourceReference(TextBlock.ForegroundProperty, hint ? "TFaintBrush" : "TMutedBrush");
             Height = double.NaN;
-            Cursor = n.Expandable ? Cursors.Hand : null;
+            Cursor = n.Expandable || n.Section == "drives" ? Cursors.Hand : null;
             if (n.Expandable)
             {
                 // foldable title (OneDrive): an arrow at the right, pointing down when open; the whole title is the click target

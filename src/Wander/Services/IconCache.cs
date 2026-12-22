@@ -144,7 +144,7 @@ public static class IconCache
     public static void Request(FileItem f, int size, bool wantThumb)
     {
         bool perFile = !f.IsDir && !f.IsDrive && PerFile.Contains(f.Ext);
-        bool thumb = wantThumb && HasThumbnail(f);
+        bool thumb = wantThumb && (f.IsDrive ? !Reach.IsRemote(f.FullPath) : HasThumbnail(f));
         if (!perFile && !thumb) return;
         lock (Gate)
         {
@@ -180,7 +180,7 @@ public static class IconCache
             try
             {
                 var f = job.Item;
-                ImageSource? img = job.Thumb ? LoadThumbnail(f.FullPath, job.Size) : null;
+                ImageSource? img = job.Thumb ? LoadThumbnail(f.FullPath, job.Size, f.IsDrive) : null;
                 if (job.Thumb)
                 {
                     if (img != null) Application.Current?.Dispatcher.BeginInvoke(() => f.Thumb = img);
@@ -243,14 +243,14 @@ public static class IconCache
         finally { NativeMethods.DestroyIcon(info.hIcon); }
     }
 
-    private static ImageSource? LoadThumbnail(string path, int size)
+    private static ImageSource? LoadThumbnail(string path, int size, bool icon = false)
     {
         var iid = typeof(NativeMethods.IShellItemImageFactory).GUID;
         if (NativeMethods.SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var factory) != 0) return null;
         try
         {
             int hr = factory.GetImage(new NativeMethods.SIZE { cx = size, cy = size },
-                NativeMethods.SIIGBF_BIGGERSIZEOK | NativeMethods.SIIGBF_THUMBNAILONLY, out var hbm);
+                NativeMethods.SIIGBF_BIGGERSIZEOK | (icon ? NativeMethods.SIIGBF_ICONONLY : NativeMethods.SIIGBF_THUMBNAILONLY), out var hbm);
             if (hr != 0 || hbm == IntPtr.Zero) return null;
             try { return FromHBitmap(hbm); }
             finally { NativeMethods.DeleteObject(hbm); }
