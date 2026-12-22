@@ -2,6 +2,12 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.0.2
+
+### Fixed
+- **Only one Wander runs at a time.** Each folder opened from another program started one more complete Wander, instead of a tab in the window already open: slower, more memory, and several icons near the clock. This was wrong since the first versions.
+- After this update, restart the PC once, or quit the extra Wander icons near the clock.
+
 ## 1.0.1
 
 ### Fixed

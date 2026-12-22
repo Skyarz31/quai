@@ -247,4 +247,8 @@ public sealed class WanderTests : IDisposable
             ExplorerCatcher.Stop(); Assert.False(ExplorerCatcher.Running);
         }
     }
+
+    [Fact]
+    public void Every_launch_looks_for_the_open_window_under_the_same_name() =>
+        Assert.Equal("Wander.78518892C5E7F006", SingleInstance.NameFor("Sample user"));   // a fixed value: it failed with a hash that changes in every process
 }

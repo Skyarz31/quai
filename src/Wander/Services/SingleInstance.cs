@@ -13,7 +13,11 @@ namespace Wander.Services;
 /// </summary>
 public static class SingleInstance
 {
-    internal static string Id = "Wander." + Environment.UserName.GetHashCode().ToString("X8");
+    internal static string Id = NameFor(Environment.UserName);
+
+    /// <summary>The same name at every launch. (string.GetHashCode, used up to 1.0.1, is different in every process: each launch believed it was the first.)</summary>
+    internal static string NameFor(string user) =>
+        "Wander." + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(user.ToUpperInvariant())), 0, 8);
     private static Mutex? _mutex;
 
     /// <summary>Returns true if this instance is the first. Otherwise sends <paramref name="path"/> to the first one and returns false.</summary>
@@ -23,8 +27,9 @@ public static class SingleInstance
         if (created) return true;
         try
         {
-            using var c = new NamedPipeClientStream(".", Id, PipeDirection.Out, PipeOptions.CurrentUserOnly);
-            c.Connect(800);
+            using var c = new NamedPipeClientStream(".", Id, PipeDirection.Out, PipeOptions.None, System.Security.Principal.TokenImpersonationLevel.Anonymous);
+            c.Connect(3000);     // the first one may still be starting
+            if (GetNamedPipeServerProcessId(c.SafePipeHandle, out uint first)) AllowSetForegroundWindow(first);   // this launch comes from the user: the open window may come to the front
             var bytes = Encoding.UTF8.GetBytes(path ?? "");
             c.Write(bytes, 0, bytes.Length);
             c.Flush();
@@ -36,6 +41,9 @@ public static class SingleInstance
             return true;
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")] private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint pid);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool AllowSetForegroundWindow(uint pid);
 
     public static void Listen(Action<string> onPath)
     {
