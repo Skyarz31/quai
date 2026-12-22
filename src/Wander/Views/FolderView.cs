@@ -473,6 +473,32 @@ public sealed partial class FolderView : Grid
         _header.Update();
     }
 
+    private DispatcherTimer? _sizeTimer;
+
+    /// <summary>The size of a folder has just been computed: when the list is sorted by size, it goes to its place (several at a time).</summary>
+    public void OnFolderSized()
+    {
+        if (SortColumn != "size") return;
+        if (_sizeTimer == null)
+        {
+            _sizeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(300) };
+            _sizeTimer.Tick += (_, _) =>
+            {
+                if (Keyboard.FocusedElement is TextBox || Mouse.LeftButton == MouseButtonState.Pressed) return;     // not while renaming or dragging: next time
+                _sizeTimer.Stop();
+                if (!_loaded || SortColumn != "size") return;
+                var order = Sorting.Comparer(SortColumn, SortDescending, Group);
+                bool sorted = true;
+                for (int i = 1; i < _all.Count && sorted; i++) sorted = order(_all[i - 1], _all[i]) <= 0;
+                if (sorted) return;
+                double at = (_scroll ??= FindScrollViewer(_list))?.VerticalOffset ?? 0;
+                Resort();
+                _scroll?.ScrollToVerticalOffset(at);
+            };
+        }
+        if (!_sizeTimer.IsEnabled) _sizeTimer.Start();
+    }
+
     /// <summary>Ctrl + mouse wheel zooms the Icons view (tile size), like the Windows Explorer.</summary>
     private void OnWheel(object sender, MouseWheelEventArgs e)
     {

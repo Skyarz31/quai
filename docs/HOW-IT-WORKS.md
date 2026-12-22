@@ -7,6 +7,7 @@ Wander is one `.exe` that takes the place of the Windows explorer. It never modi
 | When… | Wander… |
 |---|---|
 | a program opens a folder | opens it, because it is registered as the default for your account |
+| you open the **Recycle Bin** of the desktop | opens it, because its "Open" action is registered for your account. The icon stays the Windows one |
 | you press **Win+E** | takes the key before Windows does (it reacts to this combination only, and records nothing) |
 | a program starts the Windows explorer itself | hides that new window, closes it and opens the same folder |
 | a program shows an **Open** or **Save as** window | hides it, shows its own, and hands your choice back to the program |

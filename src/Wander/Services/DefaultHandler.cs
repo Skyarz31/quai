@@ -17,6 +17,7 @@ namespace Wander.Services;
 ///     Windows' generic Folder action otherwise, which is Explorer. Only Directory and Drive (real folders and drives) are covered:
 ///     the Control Panel keeps Explorer. Keys we create are removed on disable, existing values restored.
 ///   HKCU\Software\Classes\CLSID\{52205fd8-…}\shell\opennewwindow\command = "Wander.exe"      (Win+E)
+///   HKCU\Software\Classes\CLSID\{645FF040-…}\shell\open\command = "Wander.exe" shell:RecycleBinFolder   (Recycle Bin of the desktop)
 ///   HKCU\Software\Wander\DefaultHandlerBackup              <- backup, removed on disable
 /// Wander never touches explorer.exe itself, which stays the Windows shell (taskbar, desktop).
 /// </summary>
@@ -25,6 +26,8 @@ public sealed class DefaultHandler
     public const string Verb = "Wander";
     /// <summary>The key Windows runs for Win+E ("open a new explorer window"), overridden for the user only.</summary>
     private const string WinE = @"CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}\shell\opennewwindow\command";
+    /// <summary>"Open" on the Recycle Bin (double-click on the desktop). Its icon, its other actions and dropping files on it stay those of Windows.</summary>
+    private const string Bin = @"CLSID\{645FF040-5081-101B-9F08-00AA002F954E}\shell\open\command";
     private readonly string _classes, _backup, _verb;
     private static readonly string[] Targets = { "Directory", "Drive" };
     /// <summary>Explicit actions that programs ask for by name: they would otherwise go to Folder\shell\open|explore (Explorer).</summary>
@@ -36,6 +39,8 @@ public sealed class DefaultHandler
     }
 
     public static string CommandFor(string exe) => "\"" + exe + "\" \"%1\"";
+    internal static string BinCommandFor(string exe) => "\"" + exe + "\" shell:RecycleBinFolder";
+    [DllImport("shell32.dll")] private static extern void SHChangeNotify(int ev, uint flags, IntPtr a, IntPtr b);
 
     /// <summary>
     /// The OneDrive roots of the navigation pane (HKCU\…\Explorer\Desktop\NameSpace, read only): their CLSID and the folder they show.
@@ -106,6 +111,8 @@ public sealed class DefaultHandler
                     using var c = Registry.CurrentUser.OpenSubKey($@"{_classes}\{t}\shell\{v}\command");
                     if (c?.GetValue(null) as string != CommandFor(exe)) return true;
                 }
+            using var b = Registry.CurrentUser.OpenSubKey($@"{_classes}\{Bin}");
+            if (b?.GetValue(null) as string != BinCommandFor(exe)) return true;
             using var e = Registry.CurrentUser.OpenSubKey($@"{_classes}\{WinE}");
             return e?.GetValue(null) as string != "\"" + exe + "\"";
         }
@@ -145,17 +152,19 @@ public sealed class DefaultHandler
                     c.SetValue(null, CommandFor(exe));
                 }
             }
-            if (bk.GetValue("wine.saved") == null)
-            {
-                using var had = Registry.CurrentUser.OpenSubKey($@"{_classes}\{WinE}");
-                bk.SetValue("wine.saved", had == null ? 1 : 2, RegistryValueKind.DWord);
-                if (had?.GetValue(null) is string c0) bk.SetValue("wine.previous", c0, RegistryValueKind.String);
-                if (had?.GetValue("DelegateExecute") is string d0) bk.SetValue("wine.delegate", d0, RegistryValueKind.String);
-            }
+            SaveCommand(bk, "wine", WinE);
+            SaveCommand(bk, "bin", Bin);
             using (var e = Registry.CurrentUser.CreateSubKey($@"{_classes}\{WinE}"))
             {
                 e.SetValue(null, "\"" + exe + "\"");
                 e.SetValue("DelegateExecute", "");   // empty: Windows runs the command above instead of its own component
+            }
+            using (var b = Registry.CurrentUser.CreateSubKey($@"{_classes}\{Bin}"))
+            {
+                bool same = b.GetValue(null) as string == BinCommandFor(exe);
+                b.SetValue(null, BinCommandFor(exe));
+                b.DeleteValue("DelegateExecute", false);
+                if (!same) TellWindows();
             }
             return true;
         }
@@ -197,10 +206,23 @@ public sealed class DefaultHandler
         }
     }
 
-    private void RestoreWinE(RegistryKey? bk)
+    /// <summary>The desktop keeps the actions of the Recycle Bin in memory: without this the change waits for the next session.</summary>
+    private void TellWindows() { if (_classes == @"Software\Classes") SHChangeNotify(0x08000000 /* SHCNE_ASSOCCHANGED */, 0, IntPtr.Zero, IntPtr.Zero); }
+
+    /// <summary>Keeps what a command key held before Wander, once only (1 = it did not exist, 2 = it did).</summary>
+    private void SaveCommand(RegistryKey bk, string tag, string key)
     {
-        if (bk?.GetValue("wine.saved") is not int mode) return;
-        string path = $@"{_classes}\{WinE}";
+        if (bk.GetValue(tag + ".saved") != null) return;
+        using var had = Registry.CurrentUser.OpenSubKey($@"{_classes}\{key}");
+        bk.SetValue(tag + ".saved", had == null ? 1 : 2, RegistryValueKind.DWord);
+        if (had?.GetValue(null) is string c0) bk.SetValue(tag + ".previous", c0, RegistryValueKind.String);
+        if (had?.GetValue("DelegateExecute") is string d0) bk.SetValue(tag + ".delegate", d0, RegistryValueKind.String);
+    }
+
+    private void RestoreCommand(RegistryKey? bk, string tag, string key)
+    {
+        if (bk?.GetValue(tag + ".saved") is not int mode) return;
+        string path = $@"{_classes}\{key}";
         if (mode == 1)
         {
             Registry.CurrentUser.DeleteSubKeyTree(path, false);
@@ -214,8 +236,8 @@ public sealed class DefaultHandler
         }
         using var e = Registry.CurrentUser.OpenSubKey(path, true);
         if (e == null) return;
-        if (bk.GetValue("wine.previous") is string c) e.SetValue(null, c); else e.DeleteValue("", false);
-        if (bk.GetValue("wine.delegate") is string d) e.SetValue("DelegateExecute", d); else e.DeleteValue("DelegateExecute", false);
+        if (bk.GetValue(tag + ".previous") is string c) e.SetValue(null, c); else e.DeleteValue("", false);
+        if (bk.GetValue(tag + ".delegate") is string d) e.SetValue("DelegateExecute", d); else e.DeleteValue("DelegateExecute", false);
     }
 
     public bool Disable()
@@ -262,7 +284,9 @@ public sealed class DefaultHandler
                 }
             }
             RemoveOneDriveRootVerbs(bk);
-            RestoreWinE(bk);
+            RestoreCommand(bk, "wine", WinE);
+            RestoreCommand(bk, "bin", Bin);
+            TellWindows();
             bk?.Dispose();
             Registry.CurrentUser.DeleteSubKeyTree(_backup, false);
             return true;

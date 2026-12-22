@@ -215,7 +215,7 @@ public sealed partial class MainWindow
                 try
                 {
                     long size = FolderSizes.Compute(d.FullPath, cts.Token);
-                    await Dispatcher.InvokeAsync(() => { if (!cts.IsCancellationRequested) { d.FolderSize = size; d.Touch(); } });
+                    await Dispatcher.InvokeAsync(() => { if (!cts.IsCancellationRequested) { d.FolderSize = size; d.Touch(); v.OnFolderSized(); } });
                 }
                 catch (OperationCanceledException) { }
                 catch { }

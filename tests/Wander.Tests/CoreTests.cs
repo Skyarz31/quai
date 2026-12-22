@@ -779,6 +779,37 @@ public class DefaultHandlerTests : IDisposable
         using (var k = reg.OpenSubKey(_root + @"\Classes\Drive\shell")) Assert.Null(k);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Recycle_Bin_opens_in_Wander_and_comes_back_on_disable(bool hadCommand)
+    {
+        var reg = Microsoft.Win32.Registry.CurrentUser;
+        string id = _root + @"\Classes\CLSID\{645FF040-5081-101B-9F08-00AA002F954E}", cmd = id + @"\shell\open\command";
+        if (hadCommand) using (var k = reg.CreateSubKey(cmd)) k.SetValue(null, "other.exe");
+        var h = H();
+        Assert.True(h.Enable(@"C:\Old\Wander.exe"));
+        Assert.True(h.Enable(@"C:\Wander\Wander.exe"));
+        using (var k = reg.OpenSubKey(cmd)) Assert.Equal("\"C:\\Wander\\Wander.exe\" shell:RecycleBinFolder", k!.GetValue(null));
+        // an installation made before this version is completed at the next start
+        reg.DeleteSubKeyTree(id);
+        Assert.True(h.NamedVerbsNeedRepair(@"C:\Wander\Wander.exe"));
+        Assert.True(h.Enable(@"C:\Wander\Wander.exe"));
+        Assert.True(h.Disable());
+        using (var k = reg.OpenSubKey(hadCommand ? cmd : id)) { if (!hadCommand) Assert.Null(k); }
+    }
+
+    [Fact]
+    public void Folders_sort_by_their_computed_size()
+    {
+        FileItem Dir(string n, long s) => new("C:\\x", n, true) { FolderSize = s };
+        var l = new List<FileItem> { Dir("a", 500), Dir("b", -1), Dir("c", 9000), Dir("d", 0), new("C:\\x", "f", false) { Size = 99999 }, Dir("e", 700) };
+        Sorting.Sort(l, "size", true);
+        Assert.Equal("c e a d b f", string.Join(" ", l.Select(i => i.Name)));
+        Sorting.Sort(l, "size", false);
+        Assert.Equal("b d a e c f", string.Join(" ", l.Select(i => i.Name)));
+    }
+
     [Fact]
     public void Enable_then_disable_restores_the_previous_default_verb()
     {

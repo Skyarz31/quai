@@ -57,11 +57,14 @@ public static class Sorting
             "created" => (x, y) => Folders(x, y) ?? dir * Chain(x.Created.CompareTo(y.Created), x, y),
             "deleted" => (x, y) => dir * Chain((x.Bin?.Deleted ?? default).CompareTo(y.Bin?.Deleted ?? default), x, y),
             "orig" => (x, y) => dir * Chain(string.Compare(x.Dir, y.Dir, StringComparison.OrdinalIgnoreCase), x, y),
-            "size" => (x, y) => Folders(x, y) ?? (x.IsDir ? NaturalCompare(x.Name, y.Name) * dir : dir * Chain(x.Size.CompareTo(y.Size), x, y)),
+            "size" => (x, y) => Folders(x, y) ?? dir * Chain(SizeKey(x).CompareTo(SizeKey(y)), x, y),
             "type" => (x, y) => Folders(x, y) ?? dir * Chain(string.Compare(TypeKey(x), TypeKey(y), StringComparison.OrdinalIgnoreCase), x, y),
             _ => (x, y) => Folders(x, y) ?? dir * NaturalCompare(x.Name, y.Name),
         };
     }
+
+    /// <summary>The size shown in the row: a folder has one only once it is computed (-1 until then).</summary>
+    private static long SizeKey(FileItem f) => f.IsDir && !f.IsDrive ? f.FolderSize : f.Size;
 
     private static string TypeKey(FileItem f) => f.IsDrive ? "" : f.Ext;
 

@@ -2,6 +2,12 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.2.7
+
+### Fixes
+- **The Recycle Bin of the desktop opens straight in Wander**, without a Windows Explorer window flashing first. It keeps its full/empty icon, and you can still drop files on it. This applies when "Open folders with Wander" is on, and is undone when you turn it off.
+- **Sorting by size works for folders** too. The list puts itself in order as the sizes are computed.
+
 ## 1.2.6
 
 ### Drives
