@@ -24,10 +24,13 @@ public sealed partial class MainWindow
         bool ctrl = mods.HasFlag(ModifierKeys.Control), alt = mods.HasFlag(ModifierKeys.Alt), shift = mods.HasFlag(ModifierKeys.Shift);
         bool inText = Keyboard.FocusedElement is TextBox;
 
+        if (SheetTakes(key)) { e.Handled = true; return; }
+        if (_sheet is { IsOpen: true }) return;
         if (TryCustomKey(key, mods)) { e.Handled = true; return; }
 
         // --- raccourcis valables partout ---
         if (ctrl && !alt && !shift && key == Key.K) { ShowPalette(); e.Handled = true; return; }
+        if (key == Key.F1 && mods == ModifierKeys.None) { ShowShortcuts(); e.Handled = true; return; }
         if (ctrl && !alt && !shift && key == Key.OemComma) { SettingsDialog.Show(this); e.Handled = true; return; }
         if (ctrl && shift && !alt && key == Key.R) { ShowRun(); e.Handled = true; return; }
         if (ctrl && !shift && !alt && key == Key.N) { ShellExtras.NewWindow(_view.Path); e.Handled = true; return; }

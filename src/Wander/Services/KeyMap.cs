@@ -19,6 +19,9 @@ public sealed class KeyMap
     private readonly Dictionary<(ModifierKeys, Key), string> _map = new();
     public static string FilePath => Path.Combine(Wander.Core.AppSettings.Dir, "keys.json");
     public int Count => _map.Count;
+    /// <summary>The user's shortcuts, as written in the file ("Ctrl+Shift+K").</summary>
+    public System.Collections.Generic.IEnumerable<(string Command, string Gesture)> All => _gestures;
+    private readonly List<(string, string)> _gestures = new();
 
     public static KeyMap Load(string? file = null)
     {
@@ -29,7 +32,7 @@ public sealed class KeyMap
             if (!File.Exists(file)) return km;
             var raw = JsonSerializer.Deserialize(File.ReadAllText(file), KeyMapJson.Default.DictionaryStringString) ?? new();
             foreach (var (command, gesture) in raw)
-                if (TryParse(gesture, out var mods, out var key)) km._map[(mods, key)] = command;
+                if (TryParse(gesture, out var mods, out var key)) { km._map[(mods, key)] = command; km._gestures.Add((command, gesture)); }
         }
         catch { }
         return km;

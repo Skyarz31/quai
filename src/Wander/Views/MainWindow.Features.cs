@@ -425,6 +425,7 @@ public sealed partial class MainWindow
         c("Compare the two panes", "Tools", "", ComparePanes, "\uE8F1", _dual);
         c("Save workspace…", "Workspaces", "", SaveWorkspace, "\uE74E", true);
         foreach (var ws in AppSettings.Current.Workspaces.ToList()) { var w0 = ws; c(Tr("Open workspace: {0}", w0.Name), "Workspaces", "", () => OpenWorkspace(w0), "\uE8A7", true); c(Tr("Delete workspace: {0}", w0.Name), "Workspaces", "", () => DeleteWorkspace(w0), "\uE74D", true); }
+        c("Keyboard shortcuts", "Wander", "F1", ShowShortcuts, "\uE765", true);
         c("Customize keyboard shortcuts…", "Wander", "", EditShortcuts, "\uE765", true);
         c("Analyze disk usage…", "Tools", "", ShowDiskUsage, "\uEDA2", true);
         c("Select by pattern…", "Files", "Num +", () => SelectByPattern(true), "\uE8B3", true);

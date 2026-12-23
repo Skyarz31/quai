@@ -325,6 +325,7 @@ public sealed partial class MainWindow : Window
 
         AppSettings.Changed += OnSettingsChanged;
         PreviewKeyDown += OnPreviewKeyDown;
+        PreviewTextInput += OnQuestionMark;
         PreviewMouseDown += OnMouseNav;
         StateChanged += (_, _) => { };
     }
