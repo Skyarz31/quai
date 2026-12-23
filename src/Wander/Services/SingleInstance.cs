@@ -53,14 +53,17 @@ public static class SingleInstance
             {
                 try
                 {
-                    using var s = new NamedPipeServerStream(Id, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly);
+                    using var s = new NamedPipeServerStream(Id, PipeDirection.In, 1, PipeTransmissionMode.Byte, PipeOptions.CurrentUserOnly | PipeOptions.Asynchronous);
                     s.WaitForConnection();
-                    var buf = new byte[8192];
-                    int n = s.Read(buf, 0, buf.Length);
-                    string text = Encoding.UTF8.GetString(buf, 0, n).Trim();
-                    onPath(text);
+                    // two seconds to speak: a program that connects and says nothing would keep every later launch waiting, then open a second Wander
+                    using var limit = new CancellationTokenSource(2000);
+                    var buf = new byte[128 * 1024];      // a path has at most 32,767 characters
+                    int n = 0;
+                    for (int r; n < buf.Length && (r = s.ReadAsync(buf.AsMemory(n), limit.Token).AsTask().GetAwaiter().GetResult()) > 0;) n += r;
+                    onPath(Encoding.UTF8.GetString(buf, 0, n).Trim());
                 }
-                catch (IOException) { }
+                catch (OperationCanceledException) { }
+                catch (IOException) { Thread.Sleep(500); }      // the channel belongs to another Wander: without this pause a whole processor was busy trying again
                 catch (ObjectDisposedException) { return; }
                 catch { Thread.Sleep(200); }
             }
