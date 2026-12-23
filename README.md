@@ -35,7 +35,7 @@ One file, nothing to set up. Open source. No account, no ads, no telemetry.
 ## Before you download
 
 - **It needs .NET 10**, a free Microsoft component. If your PC does not have it, Wander installs it for you.
-- **The desktop, the taskbar and the Control Panel stay with Windows.** Wander replaces the file explorer only.
+- **The desktop, the taskbar and the Control Panel stay with Windows.** Wander replaces the file explorer only, and shows its own right-click menu on the files of the desktop.
 - **It speaks 12 languages**: English, French, German, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Korean, Simplified and Traditional Chinese.
 
 - **You can leave at any time.** [Uninstalling](#uninstall) gives Windows its explorer back and does not touch your files.
@@ -161,7 +161,7 @@ Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already
 - Right-click menu that opens instantly, complete; **Show more options** (or Shift+right-click, Shift+F10) opens the full Windows menu (7-Zip, WinRAR, Git, sharing…), drawn in Wander's theme, like in the Windows 11 Explorer. **Open with** is a Wander submenu too: the applications for the file, with their icons, the default one first.
 - The **Open**, **Save as** and **Select folder** windows of other programs (Chrome, Word…) are Wander's own while Wander runs: the choice is handed back to the program as usual, nothing is installed in it. **Use the Windows window** gives one back to Windows when needed.
 - **Sort remembered per folder**, like the Explorer: sorting the Recycle Bin by date deleted does not change how other folders are sorted.
-- **Programs that open the Explorer themselves**, Win+E, This PC, the Recycle Bin and Network: they come up in Wander while it is the default and running, with the same file selected. The desktop, the taskbar and the Control Panel stay with Windows; `explorer.exe` itself is never changed. See [how it works](docs/HOW-IT-WORKS.md#what-it-replaces).
+- **Programs that open the Explorer themselves**, Win+E, This PC, the Recycle Bin and Network: they come up in Wander while it is the default and running, with the same file selected. A right-click on a file or a shortcut of the desktop opens Wander's menu too (**Settings > Windows** turns it off). The desktop itself, the taskbar and the Control Panel stay with Windows; `explorer.exe` itself is never changed. See [how it works](docs/HOW-IT-WORKS.md#what-it-replaces).
 - **Always ready** (optional): Wander starts with Windows without a window and stays near the clock when you close it. Right-click its icon there, or in the taskbar, for your favorites.
 - **Check-up** (Settings): finds what is wrong and repairs it, tells which program slows the right-click menu down, and exports your settings for another PC.
 - **Files dragged from Outlook or a browser** can be dropped into a folder or on the sidebar.

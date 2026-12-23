@@ -128,11 +128,14 @@ public partial class App : Application
         // programs that run explorer.exe themselves: their Explorer window becomes a Wander tab (only while Wander is the default)
         Wander.Services.ExplorerCatcher.Caught += (folder, select) => Dispatcher.BeginInvoke(() => w.OpenFromOutside(select == null ? folder : folder + "|" + select));
         Wander.Services.WinEKey.Pressed += () => Dispatcher.BeginInvoke(() => w.OpenFromOutside(""));
+        Wander.Services.DesktopClicks.Picked += pick => Dispatcher.BeginInvoke(() => DesktopMenu.Show(w, pick));
         void SyncCatcher()
         {
             bool on = SystemWatch.Leading && (Secondary ? Environment.GetEnvironmentVariable("WANDER_CATCH_TEST") != null : AppSettings.Current.DefaultHandler);
             if (on) { Wander.Services.ExplorerCatcher.Start(); Wander.Services.WinEKey.Start(); }
             else { Wander.Services.ExplorerCatcher.Stop(); Wander.Services.WinEKey.Stop(); }
+            if (SystemWatch.Leading && (Secondary ? Environment.GetEnvironmentVariable("WANDER_DESKTOP_TEST") != null : AppSettings.Current is { DefaultHandler: true, DesktopMenu: true })) Wander.Services.DesktopClicks.Start();
+            else Wander.Services.DesktopClicks.Stop();
         }
         AppSettings.Changed += SyncCatcher;
         // the Windows Open / Save as windows of other programs: Wander shows its own instead
@@ -189,6 +192,7 @@ public partial class App : Application
     {
         _tray?.Dispose();
         Wander.Services.WinEKey.Stop();
+        Wander.Services.DesktopClicks.Stop();
         Wander.Services.ExplorerCatcher.Stop();   // shows again a window it was still looking at
         AppSettings.Save();
         base.OnExit(e);

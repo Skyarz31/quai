@@ -235,6 +235,19 @@ public sealed class WanderTests : IDisposable
     }
 
     [Fact]
+    public void The_desktop_menu_only_takes_what_is_really_on_the_desktop()
+    {
+        string[] desks = { @"C:\Users\Ann\Desktop", @"C:\Users\Public\Desktop" };
+        Assert.True(DesktopIcons.AllOnDesktop(new[] { @"C:\Users\Ann\Desktop\Game.lnk", @"c:\users\public\desktop\b.txt" }, desks));
+        Assert.False(DesktopIcons.AllOnDesktop(new[] { @"C:\Users\Ann" }, desks));                                    // the icon of the user folder
+        Assert.False(DesktopIcons.AllOnDesktop(new[] { @"C:\Users\Ann\Desktop\a.txt", @"C:\Users\Ann" }, desks));
+        Assert.False(DesktopIcons.AllOnDesktop(new[] { "::{645FF040-5081-101B-9F08-00AA002F954E}" }, desks));       // the Recycle Bin
+        Assert.False(DesktopIcons.AllOnDesktop(System.Array.Empty<string>(), desks));
+        Assert.False(DesktopClicks.IsDrag(10, 10, 14, 7));
+        Assert.True(DesktopClicks.IsDrag(10, 10, 10, 17));
+    }
+
+    [Fact]
     public void Only_Win_E_alone_is_taken_and_watching_can_stop_and_start_again()
     {
         Assert.True(WinEKey.IsWinE(true, false, false, false));

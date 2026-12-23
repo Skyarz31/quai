@@ -69,6 +69,7 @@ public sealed class AppSettings
     public bool ConfirmRecycle { get; set; }                // ask before moving items to the Recycle Bin
     public bool DefaultHandler { get; set; }
     public bool WanderFileDialogs { get; set; } = true;       // Wander's own window replaces the Windows Open / Save as windows of other programs
+    public bool DesktopMenu { get; set; } = true;             // Wander's menu on the files of the desktop, while Wander is the default for folders
     /// <summary>The folders a program last opened or saved a file in, through Wander's window. The latest first.</summary>
     public List<string> DialogFolders { get; set; } = new();
     /// <summary>The folders last opened in Wander, for the icon near the clock and the taskbar. The latest first.</summary>

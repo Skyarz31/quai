@@ -16,6 +16,7 @@ public static class Dialogs
 {
     public static Window Create(Window? owner, string title, double width)
     {
+        if (owner is { IsVisible: false }) owner = null;      // Wander waits near the clock: the question is shown on its own
         var w = new Window
         {
             Title = title, Width = width, SizeToContent = SizeToContent.Height, ShowInTaskbar = owner == null,

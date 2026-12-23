@@ -11,8 +11,9 @@ Wander is one `.exe` that takes the place of the Windows explorer. It never modi
 | you press **Win+E** | takes the key before Windows does (it reacts to this combination only, and records nothing) |
 | a program starts the Windows explorer itself | hides that new window, closes it and opens the same folder |
 | a program shows an **Open** or **Save as** window | hides it, shows its own, and hands your choice back to the program |
+| you **right-click a file, a folder or a shortcut of the desktop** | keeps that click and shows its own menu there. It asks Windows which icon is under the mouse, and gives every other click back untouched: the empty desktop, This PC, the Recycle Bin, a drag with the right button, Shift + right-click |
 
-For the last three, Wander must be running. It can start with Windows without a window and stay near the clock. The desktop, the taskbar and the Control Panel stay with Windows.
+For the last four, Wander must be running. It can start with Windows without a window and stay near the clock. The desktop itself, the taskbar and the Control Panel stay with Windows.
 
 ## Administrator rights (optional)
 

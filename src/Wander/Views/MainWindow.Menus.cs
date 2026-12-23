@@ -110,7 +110,7 @@ public sealed partial class MainWindow
         var menu = new ContextMenu { Placement = PlacementMode.AbsolutePoint, PlacementTarget = this, MaxHeight = SystemParameters.WorkArea.Height - 40 };
         var dip = PresentationSource.FromVisual(this)?.CompositionTarget?.TransformFromDevice.Transform(new Point(at.X, at.Y)) ?? new Point(at.X, at.Y);
         menu.HorizontalOffset = dip.X; menu.VerticalOffset = dip.Y;
-        foreach (var n in s.Items) menu.Items.Add(ToWpf(n, s));
+        foreach (var n in s.Items) menu.Items.Add(ToWpf(n, s, RenameSelection));
         menu.Closed += (_, _) => s.DisposeAsync();       // after the chosen entry, if any (same thread, in order)
         _lastMenuForTest = menu;
         if (menu.Items.Count == 0) { s.DisposeAsync(); return; }
@@ -185,7 +185,7 @@ public sealed partial class MainWindow
         t.Start();
     }
 
-    private Control ToWpf(NativeMenuItem n, ShellContextMenu session)
+    internal static Control ToWpf(NativeMenuItem n, ShellContextMenu session, Action rename)
     {
         if (n.Separator) return new Separator();
         var mi = new MenuItem { Header = n.Text.Replace("_", "__"), IsEnabled = n.Enabled, InputGestureText = n.Shortcut };
@@ -202,7 +202,7 @@ public sealed partial class MainWindow
                 asked = true;
                 var children = await session.LoadChildrenAsync(n);
                 mi.Items.Clear();
-                foreach (var c in children) mi.Items.Add(ToWpf(c, session));
+                foreach (var c in children) mi.Items.Add(ToWpf(c, session, rename));
                 if (mi.Items.Count == 0) mi.IsEnabled = false;
             };
         }
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
         {
             uint id = n.Id;
             // the Explorer renames in its own view: from here, Wander does it
-            if (n.Verb.Equals("rename", StringComparison.OrdinalIgnoreCase)) mi.Click += (_, _) => RenameSelection();
+            if (n.Verb.Equals("rename", StringComparison.OrdinalIgnoreCase)) mi.Click += (_, _) => rename();
             else mi.Click += (_, _) => _ = session.InvokeAsync(id);
         }
         return mi;
@@ -221,7 +221,7 @@ public sealed partial class MainWindow
     /// the others in "Other apps", and the Windows picker last, to look for another application or change the default.
     /// Asked for when the submenu opens.
     /// </summary>
-    private MenuItem OpenWithMenu(string path)
+    internal static MenuItem OpenWithMenu(string path)
     {
         var mi = new MenuItem { Header = Tr("Open with"), Icon = Glyph("\uE7AC") };
         mi.Items.Add(new MenuItem { Header = "…", IsEnabled = false });
@@ -250,11 +250,9 @@ public sealed partial class MainWindow
             }
             if (mi.Items.Count > 0) mi.Items.Add(new Separator());
             mi.Items.Add(Item(Tr("Choose another app…"), "\uE8E5", () => { if (FileLauncher.ChooseApp(path) is { } err) Toast.Show(err, true); }));
-            _openWithForTest = mi;
         };
         return mi;
     }
-    internal MenuItem? _openWithForTest;
 
     /// <summary>Bench: the headers of the item menu Wander builds for these items (native entries excluded).</summary>
     internal List<string> ItemMenuForTest(List<FileItem> sel)

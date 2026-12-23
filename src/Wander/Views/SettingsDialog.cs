@@ -205,6 +205,8 @@ public static class SettingsDialog
                     if (!ok) Toast.Show(Tr("Could not change the folder association."), true);
                     else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
                 }), Tr("Off by default. When on, Wander becomes the default action for folders and drives for programs that open them, without administrator rights. Win+E, This PC and the Recycle Bin open in Wander too. Turn it off here to restore everything exactly as before. The desktop, the taskbar and the Control Panel stay with Windows.")),
+            Row(Tr("Wander's menu on the desktop"), Tr("When you right-click a file, a folder or a shortcut there."), Switch(s.DesktopMenu, on => { s.DesktopMenu = on; AppSettings.Notify(); }),
+                Tr("On by default, while Wander runs and opens your folders. The desktop itself stays the one of Windows. The empty desktop, This PC and the Recycle Bin keep the Windows menu, and Shift + right-click always opens it.")),
             Row(Tr("Open and Save windows in Wander"), Tr("When Chrome, Word or another program asks for a file."), Switch(s.WanderFileDialogs, on => { s.WanderFileDialogs = on; AppSettings.Notify(raise: false); if (on && SystemWatch.Leading) DialogCatcher.Start(); else DialogCatcher.Stop(); }),
                 Tr("On by default, while Wander runs. When a program (Chrome, Word…) opens the Windows Open, Save as or Select folder window, Wander shows its own in its place and hands your choice back to it. Nothing is installed in the programs and nothing is written to Windows. Programs running as administrator keep the Windows window, unless the option below is on."))));
         root.Children.Add(Card(Tr("In the background"),

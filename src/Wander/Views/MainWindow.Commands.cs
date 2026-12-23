@@ -340,6 +340,12 @@ public sealed partial class MainWindow
         var t = Targets();
         if (t.Count == 0) return;
         if (_view.IsRecycleBin) { PurgeFromBin(t, false); return; }   // inside the Recycle Bin, delete means delete for good
+        DeleteAsked(t, permanent);
+    }
+
+    /// <summary>Deletes these items, from the list or from the desktop.</summary>
+    internal void DeleteAsked(List<FileItem> t, bool permanent)
+    {
         // A running program cannot be deleted (and sent to the Recycle Bin it would keep running from there): say so first,
         // and offer to close it (never for a program of Windows), then delete.
         var blocked = RunningBlockers(t);
