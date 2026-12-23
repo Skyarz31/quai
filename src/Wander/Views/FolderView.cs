@@ -941,7 +941,12 @@ public sealed partial class FolderView : Grid
 
     private void OnPreviewMouseUp(object sender, MouseButtonEventArgs e)
     {
-        if (_band.Visibility == Visibility.Visible || _bandActive) { EndBand(); return; }
+        if (_band.Visibility == Visibility.Visible || _bandActive)
+        {
+            EndBand();
+            e.Handled = true;      // the list no longer holds the mouse: the column title or the folder under it would take this release for a click
+            return;
+        }
         var it = ItemAt(e.OriginalSource as DependencyObject);
         var up = e.GetPosition(_list);
         bool plainClick = it != null && _dragArmed && ReferenceEquals(it, _dragItem) && Keyboard.Modifiers == ModifierKeys.None

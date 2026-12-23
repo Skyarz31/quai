@@ -61,7 +61,7 @@ public sealed class FileHeader : Border
                 cell.Children.Add(thumb);
             }
             string id = def.Id;
-            if (def.Sortable) cell.MouseLeftButtonUp += (_, _) => SortRequested?.Invoke(id);
+            if (def.Sortable) Press.On(cell, _ => SortRequested?.Invoke(id));
             else cell.Cursor = Cursors.Arrow;
             Grid.SetColumn(cell, i);
             _cells[i] = cell;

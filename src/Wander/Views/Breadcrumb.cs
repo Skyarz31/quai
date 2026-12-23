@@ -196,7 +196,7 @@ public sealed class Breadcrumb : Border
         var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
         btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
         btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
-        btn.MouseLeftButtonUp += (_, e) =>
+        Press.On(btn, e =>
         {
             e.Handled = true;
             var menu = MenuUnder(btn);
@@ -207,7 +207,7 @@ public sealed class Breadcrumb : Border
                 menu.Items.Add(mi);
             }
             menu.IsOpen = true;
-        };
+        });
         return btn;
     }
 
@@ -221,7 +221,7 @@ public sealed class Breadcrumb : Border
         text.Tag = "seg";
         btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
         btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
-        btn.MouseLeftButtonUp += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_editing) PathSubmitted?.Invoke(full); };
+        Press.On(btn, _ => { if (!_editing) PathSubmitted?.Invoke(full); });
         if (label.Length > 30) btn.ToolTip = label;
         if (includeChevron && full != FolderReader.ThisPc || (full == FolderReader.ThisPc && includeChevron))
         {
@@ -236,7 +236,7 @@ public sealed class Breadcrumb : Border
             chev.Child = arrow;
             chev.MouseEnter += (_, _) => chev.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
             chev.MouseLeave += (_, _) => chev.Background = Brushes.Transparent;
-            chev.MouseLeftButtonUp += (_, e) => { if (!_editing) ShowChildren(chev, full); e.Handled = true; };
+            Press.On(chev, e => { if (!_editing) ShowChildren(chev, full); e.Handled = true; });
             DockPanel.SetDock(chev, Dock.Right);
             row.Children.Add(chev);
         }
