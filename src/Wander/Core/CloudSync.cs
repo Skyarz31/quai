@@ -33,6 +33,7 @@ public static class CloudSync
 
     /// <summary>The folders synced by OneDrive (personal and work or school accounts).</summary>
     public static IReadOnlyList<string> Roots => _roots ??= FindRoots();
+    internal static void RootsForTest(string[]? roots) => _roots = roots;
 
     /// <summary>
     /// Every OneDrive account signed in on this PC (personal first, then work / school), read from

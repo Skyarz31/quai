@@ -8,7 +8,7 @@ namespace Wander.Services;
 
 /// <summary>
 /// The files a copy or a move replaces, kept in the Recycle Bin. The bin receives a second name (hard link) of the file, and only then does the new one
-/// take its place: at no moment is the name missing. Where that is not possible (another kind of drive, no room in the bin, cloud folder…) the file is
+/// take its place: at no moment is the name missing. Where that is not possible (another kind of drive, no room in the bin, file of OneDrive that is only online…) the file is
 /// replaced for good, like in the Windows explorer, and the question says so beforehand.
 /// </summary>
 public sealed class ReplacedFiles

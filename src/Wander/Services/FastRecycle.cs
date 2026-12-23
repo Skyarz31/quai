@@ -56,12 +56,24 @@ internal static class FastRecycle
         private T? Try<T>(Func<T?> act) { try { return (_refused ??= Elevation.SelfElevated || HasPolicy()) ? default : act(); } catch { return default; } }
         public bool Takes(string path) => Try(() => MoveOne(path, _bins, default, Act.Ask, out _));
         /// <summary>Moves the file to the bin.</summary>
-        public BinInfo? Take(string path) => Try(() => MoveOne(path, _bins, default, Act.Move, out var b) ? b : null);
+        public BinInfo? Take(string path) => Try(() =>
+        {
+            if (MoveOne(path, _bins, default, Act.Move, out var b)) return b;
+            if (CloudSync.RootOf(path) == null || !MoveOne(path, _bins, default, Act.Link, out b)) return null;
+            File.Delete(PathUtil.ToLong(path));      // OneDrive: its content is in the bin
+            return b;
+        });
         /// <summary>Gives the file a second name in the bin; it also stays where it is.</summary>
         public BinInfo? Link(string path) => Try(() => MoveOne(path, _bins, default, Act.Link, out var b) ? b : null);
     }
 
     private enum Act { Move, Link, Ask }
+
+    /// <summary>
+    /// A file of a OneDrive folder that is replaced: the bin receives a copy, because a second name of a file OneDrive follows would confuse it.
+    /// Not when its content is only online (it would have to be downloaded), nor above this size (the copy would be long): the question says so.
+    /// </summary>
+    internal const long CloudCopyMax = 256L << 20;
 
     private static bool MoveOne(string path, Dictionary<char, Bin?> bins, CancellationToken ct, Act act, out BinInfo? made)
     {
@@ -69,10 +81,13 @@ internal static class FastRecycle
         string full = Path.TrimEndingDirectorySeparator(PathUtil.IsOdd(path) ? path : Path.GetFullPath(path));      // "notes." is not "notes"
         string exact = PathUtil.ToLong(full);
         if (full.Length < 4 || full.Length >= 260 || full[1] != ':' || full[2] != '\\') return false;
-        if (full.AsSpan(3).StartsWith("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) || CloudSync.RootOf(full) != null) return false;
+        if (full.AsSpan(3).StartsWith("$Recycle.Bin", StringComparison.OrdinalIgnoreCase)) return false;
+        bool cloud = CloudSync.RootOf(full) != null;
+        if (cloud && act == Act.Move) return false;
         var attrs = File.GetAttributes(exact);
         bool dir = (attrs & FileAttributes.Directory) != 0;
-        if ((attrs & Unusual) != 0 || dir && (attrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) return false;
+        if (cloud) { if (dir || (attrs & Unusual & ~FileAttributes.ReparsePoint) != 0 || new FileInfo(exact) is var f && (f.LinkTarget != null || f.Length > CloudCopyMax)) return false; }
+        else if ((attrs & Unusual) != 0 || dir && (attrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) return false;
 
         char letter = char.ToUpperInvariant(full[0]);
         if (!bins.TryGetValue(letter, out var bin)) bins[letter] = bin = Open(letter);
@@ -80,7 +95,7 @@ internal static class FastRecycle
         long size = dir ? FolderSize(exact, ct) : new FileInfo(exact).Length;
         if (size > bin.Room) return false;
         if (act == Act.Ask) return true;
-        if (!Store(full, size, bin.Folder, act == Act.Link, out made)) return false;
+        if (!Store(full, size, bin.Folder, act == Act.Link, out made, cloud)) return false;
         bin.Room -= size;
         return true;
     }
@@ -88,7 +103,7 @@ internal static class FastRecycle
     /// <summary>Writes the record, then renames. The record goes away if the rename is refused, so there is never one without the other.</summary>
     internal static bool Store(string full, long size, string folder) => Store(full, size, folder, false, out _);
 
-    private static bool Store(string full, long size, string folder, bool link, out BinInfo? made)
+    private static bool Store(string full, long size, string folder, bool link, out BinInfo? made, bool copy = false)
     {
         made = null;
         string ext = Path.GetExtension(full).TrimEnd(' ', '.');
@@ -99,7 +114,8 @@ internal static class FastRecycle
             try { using var f = new FileStream(info, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0); f.Write(Record(full, size, DateTime.UtcNow)); }
             catch (IOException) when (File.Exists(info)) { continue; }
             made = new BinInfo { Original = full, Deleted = DateTime.Now, InfoPath = info, DataPath = data };
-            if (link ? CreateHardLinkW(data, PathUtil.ToLong(full), IntPtr.Zero) : MoveFileExW(PathUtil.ToLong(full), data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
+            if (copy ? CopyFileW(PathUtil.ToLong(full), data, true) : link ? CreateHardLinkW(data, PathUtil.ToLong(full), IntPtr.Zero) : MoveFileExW(PathUtil.ToLong(full), data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
+            if (copy) try { File.Delete(data); } catch { }
             try { File.Delete(info); } catch { }
             made = null;
             return false;
@@ -178,6 +194,7 @@ internal static class FastRecycle
 
     [DllImport("shell32.dll")] private static extern int SHUpdateRecycleBinIcon();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateHardLinkW(string made, string existing, IntPtr sec);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CopyFileW(string from, string to, bool newOnly);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool MoveFileExW(string from, string to, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetVolumeNameForVolumeMountPointW(string mount, StringBuilder name, int length);
 }
