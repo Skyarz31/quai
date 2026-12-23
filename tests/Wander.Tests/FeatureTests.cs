@@ -60,6 +60,9 @@ public class LocalizationTests
     // Words that are the same in both languages need no entry.
     private static readonly HashSet<string> SameInFrench = new() { "Wander", "Orange", "Navigation", "Documents", "Dimensions", "Type", "Compact", "Auto", "Extension", "Pause", "OK", "archive", "h", "min", "s", "Vice City", "Windows", "Tools", "(None)", "Win+R", "Wander {0}", "Versions" };
 
+    // Units, names and the like, written the same way in every language.
+    private static readonly HashSet<string> SameEverywhere = new() { "Wander", "Wander {0}", "Windows", "Vice City", "OK", "Win+R", "B", "KB", "MB", "GB", "TB", "PB" };
+
     [Fact]
     public void Every_Tr_string_has_a_French_translation()
     {
@@ -90,7 +93,10 @@ public class LocalizationTests
                 Assert.False(string.IsNullOrWhiteSpace(v), code + ": empty translation for " + k);
                 if (!k.Contains("(s)") && !v.Contains("(s)")) Assert.True(Placeholders(k) == Placeholders(v), code + ": placeholders differ for " + k);
             }
-            if (code is not ("fr")) Assert.True(table.Count >= 100, code + " is almost empty");
+            // No language may fall behind: everything Wander says is translated, units and names aside.
+            if (code == "fr") continue;
+            var missing = english.Where(k => k.Trim().Length > 0 && !table.ContainsKey(k) && !SameEverywhere.Contains(k) && !Regex.IsMatch(k, @"^[^A-Za-z]*$")).OrderBy(k => k).ToList();
+            Assert.True(missing.Count == 0, code + " has no translation for:\n" + string.Join("\n", missing));
         }
     }
 
