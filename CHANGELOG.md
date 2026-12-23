@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.4.2
+
+### Fixed
+- **The arrow of a folder in the sidebar turns** when you unfold or fold it.
+
 ## 1.4.1
 
 ### Improved

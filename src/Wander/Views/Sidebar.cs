@@ -8,6 +8,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using Wander.Core;
 using Wander.Services;
@@ -452,13 +453,13 @@ public sealed class Sidebar : Grid
         int i = _nodes.IndexOf(n);
         n.Expanded = false;
         while (i + 1 < _nodes.Count && _nodes[i + 1].Depth > n.Depth && _nodes[i + 1].Kind == NavKind.Folder) _nodes.RemoveAt(i + 1);
-        Refresh(n);
+        n.Row?.Redraw(n);
     }
 
     private async Task Expand(NavNode n)
     {
         n.Expanded = true;
-        Refresh(n);
+        n.Row?.Redraw(n);
         bool hidden = AppSettings.Current.ShowHidden;
         var dirs = await Task.Run(() =>
         {
@@ -473,20 +474,15 @@ public sealed class Sidebar : Grid
         });
         int i = _nodes.IndexOf(n);
         if (i < 0 || !n.Expanded) return;
+        if (i + 1 < _nodes.Count && _nodes[i + 1].Kind == NavKind.Folder && _nodes[i + 1].Depth > n.Depth) return;   // folded and unfolded again meanwhile: already filled
         foreach (var d in dirs)
         {
             i++;
             _nodes.Insert(i, new NavNode { Kind = NavKind.Folder, Name = System.IO.Path.GetFileName(d), Path = d, Depth = n.Depth + 1, Section = n.Section, Expandable = true });
         }
-        if (dirs.Count == 0) { n.Expanded = false; n.HasFolders = false; Refresh(n); }
+        if (dirs.Count == 0) { n.Expanded = false; n.HasFolders = false; n.Row?.Redraw(n); }
         Reselect();
         LookForFolders();
-    }
-
-    private void Refresh(NavNode n)
-    {
-        int i = _nodes.IndexOf(n);
-        if (i >= 0) { _nodes[i] = n; Reselect(); }
     }
 
     // ---------- Menu contextuel ----------
@@ -783,6 +779,8 @@ public sealed class NavRow : Grid
         HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, RenderTransformOrigin = new Point(0.5, 0.5),
         IsHitTestVisible = false, Tag = "chev",
     };
+    private readonly RotateTransform _turn = new();
+    private bool _down;
     private readonly Border _indent = new();
     private NavNode? _node;
 
@@ -794,6 +792,7 @@ public sealed class NavRow : Grid
         ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         Margin = new Thickness(4, 0, 8, 0);
         _arrow.SetResourceReference(Shape.StrokeProperty, "TMutedBrush");
+        _arrow.RenderTransform = _turn;
         _chev.Child = _arrow;
         _chev.MouseEnter += (_, _) => _chev.SetResourceReference(Border.BackgroundProperty, "TSelectBrush");
         _chev.MouseLeave += (_, _) => _chev.Background = Brushes.Transparent;
@@ -809,8 +808,20 @@ public sealed class NavRow : Grid
     /// <summary>Fills the row again when its entry got another name or icon (putting the same entry back in the list redraws nothing).</summary>
     internal void Redraw(NavNode n) { if (ReferenceEquals(_node, n)) Bind(n); }
 
+    /// <summary>The arrow points right when folded, down when unfolded. It turns when the row stays, and is set at once when the row shows another entry.</summary>
+    private void TurnArrow(bool down, bool turning)
+    {
+        if (turning && down == _down) return;
+        _down = down;
+        double to = down ? 90 : 0;
+        if (turning && Skin.AnimationsOn)
+            _turn.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(to, TimeSpan.FromMilliseconds(160)) { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+        else { _turn.BeginAnimation(RotateTransform.AngleProperty, null); _turn.Angle = to; }
+    }
+
     private void Bind(NavNode? n)
     {
+        bool same = n != null && ReferenceEquals(_node, n);
         _node = n;
         if (n == null) return;
         n.Row = this;
@@ -833,7 +844,7 @@ public sealed class NavRow : Grid
                 // foldable title (OneDrive): an arrow at the right, pointing down when open; the whole title is the click target
                 SetColumn(_chev, 3); _chev.HorizontalAlignment = HorizontalAlignment.Right; _chev.IsHitTestVisible = false;
                 _chev.Margin = new Thickness(0, 10, 2, 2); _chev.Visibility = Visibility.Visible;
-                _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
+                TurnArrow(n.Expanded, same);
             }
             return;
         }
@@ -847,7 +858,7 @@ public sealed class NavRow : Grid
         _text.ToolTip = n.FullName ?? (n.Depth == 0 && n.Name.Length > 18 ? n.Name : null);   // long names (OneDrive - <organization>) are cut: show them whole on hover
         _indent.Width = n.Depth * 14;
         _chev.Visibility = n.Expandable && (n.HasFolders || n.Expanded) ? Visibility.Visible : Visibility.Hidden;
-        _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
+        TurnArrow(n.Expanded, same);
         if (n.Glyph != null) { _glyph.Text = n.Glyph; _glyph.Visibility = Visibility.Visible; _icon.Visibility = Visibility.Collapsed; return; }
         _glyph.Visibility = Visibility.Collapsed;
         _icon.Visibility = Visibility.Visible;
