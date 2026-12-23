@@ -172,7 +172,9 @@ Same code built for both, light executable, versions alternating, 2026-12-23. .N
 | Measure | .NET 8 | .NET 10 |
 |---|---|---|
 | From process creation to the visible window (21 starts each, median) | 454 ms | 488 ms |
+| Same with .NET 10.0.16, later that day (9 starts each, median) | 504 ms | 545 ms |
+| Same, standalone executable (217 MB, 9 starts) | not measured | 1114 ms |
 | Private working set after 5 s (6 runs each, median) | 44 MB (38 to 51) | 42 MB (26 to 69) |
 | Private bytes after 5 s | 279 MB | 269 MB |
 
-The start is about 35 ms longer (7 %), spread over the runtime and WPF. Memory: no difference beyond the variation from one run to the next.
+The start is 35 to 40 ms longer (7 to 8 %), spread over the runtime and WPF. Memory: no difference beyond the variation from one run to the next.

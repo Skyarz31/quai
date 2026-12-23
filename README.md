@@ -75,8 +75,8 @@ Wander checks for new versions at most every 12 hours (you can turn it off) and 
 
 ### Which file?
 
-- **`Wander.exe`** (about 26 MB, recommended): uses the *.NET 10 Desktop Runtime*, and installs it if the PC does not have it. Fastest startup.
-- **`Wander-autonome.exe`** (about 228 MB): carries its own .NET, for a PC without Internet or where you may not install anything, but it starts slower (about +600 ms). ("autonome" is French for "standalone".)
+- **`Wander.exe`** (about 29 MB, recommended): uses the *.NET 10 Desktop Runtime*, and installs it if the PC does not have it. Fastest startup.
+- **`Wander-autonome.exe`** (about 217 MB): carries its own .NET, for a PC without Internet or where you may not install anything, but it starts slower (about +600 ms). ("autonome" is French for "standalone".)
 
 Each release also publishes `SHA256SUMS.txt` to verify your download.
 
