@@ -13,6 +13,11 @@ One file, nothing to set up. Open source. No account, no ads, no telemetry.
 
 </div>
 
+> [!IMPORTANT]
+> **Wander is made by one person and is not signed with a paid certificate. The code is public, and each release comes with checksums.**
+>
+> This is why Windows may show a blue warning the first time you open it. [What to click](#step-by-step)
+
 ![Wander showing a folder of photos, with a large preview of the selected one](docs/images/wander.png)
 
 ## Why switch
@@ -29,12 +34,21 @@ One file, nothing to set up. Open source. No account, no ads, no telemetry.
 
 ## Before you download
 
-- **Windows may show a blue warning** ("Windows protected your PC"). Wander is made by one person and is not signed with a paid certificate. The code is public, and each release comes with checksums. [What to click](#step-by-step).
 - **It needs .NET 8**, a free Microsoft component. If your PC does not have it, Wander installs it for you.
 - **The desktop, the taskbar and the Control Panel stay with Windows.** Wander replaces the file explorer only.
 - **It speaks 12 languages**: English, French, German, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Korean, Simplified and Traditional Chinese.
 
-Found a bug, or missing something? [Open an issue](https://github.com/Skyarz31/wander/issues). If Wander is useful to you, a star helps other people find it.
+- **You can leave at any time.** [Uninstalling](#uninstall) gives Windows its explorer back and does not touch your files.
+
+## Make Wander better with me
+
+Wander is open to everyone, and **pull requests are welcome**, even for one word.
+
+- **You speak another language?** Correct a translation or add yours. You can do it on the GitHub website, without installing anything.
+- **You write C#?** Fix what annoys you, or build the feature you miss.
+- **You do not write code?** [Open an issue](https://github.com/Skyarz31/wander/issues) to report a bug or suggest an idea.
+
+[How to send a pull request](CONTRIBUTING.md) explains each step. And if Wander is useful to you, a star helps other people find it.
 
 ## Install
 
@@ -68,6 +82,15 @@ Each release also publishes `SHA256SUMS.txt` to verify your download.
 
 ### Uninstall
 
+**From version 1.4.4 (the next one):** open **Settings**, **About**, then click the red **Uninstall…** button.
+
+- Wander gives Windows its explorer back, then deletes itself. Your files are not touched.
+- Tick **Also delete my settings, favorites and labels** to leave nothing behind.
+- You can say why you are leaving. It is optional, and nothing is sent unless you choose to.
+- If the administrator companion is installed, Windows asks for your authorization first.
+
+**Up to version 1.4.3, or if Wander no longer opens:**
+
 1. Run `Wander.exe --cleanup` (it removes the optional Windows settings below, if you turned them on; Windows asks for your authorization if the administrator companion is one of them).
 2. Delete `Wander.exe`.
 3. Delete `%APPDATA%\Wander` if you also want to remove your settings.
@@ -77,7 +100,7 @@ Wander writes nothing else outside those places. In [portable mode](#everything-
 ### Options that change Windows (all off until you accept them, reversible)
 
 - **Start with Windows**: value `Wander` in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`.
-- **Open folders with Wander**: verb `Wander` set as the default action of `HKCU\Software\Classes\Directory\shell` and `Drive\shell`, and the `open` and `explore` actions of those keys too (programs such as OneDrive's "Open folder" ask for them by name). The original values is backed up (`HKCU\Software\Wander\DefaultHandlerBackup`) and restored when turned off. It also points **Win+E** to Wander (`HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}`). The desktop and the taskbar stay with Windows.; Wander never touches `explorer.exe`.
+- **Open folders with Wander**: verb `Wander` set as the default action of `HKCU\Software\Classes\Directory\shell` and `Drive\shell`, and the `open` and `explore` actions of those keys too (programs such as OneDrive's "Open folder" ask for them by name). The original values are backed up (`HKCU\Software\Wander\DefaultHandlerBackup`) and restored when turned off. It also points **Win+E** to Wander (`HKCU\Software\Classes\CLSID\{52205fd8-5dfb-447d-801a-d0b52f2e83e1}`). The desktop and the taskbar stay with Windows; Wander never touches `explorer.exe`.
 - **Use administrator rights without asking again**: a copy of Wander in `C:\Program Files\Wander` and the scheduled task `Wander administrator companion`. Windows asks once to turn it on, once to turn it off.
 - `Wander.exe --cleanup` removes them all in one command.
 
@@ -214,7 +237,7 @@ Release notes live in `release-notes/<version>/en.md` (and one file per language
 
 ## Learn more
 
-[How it works, and how to undo it](docs/HOW-IT-WORKS.md) · [Measurements](docs/PERF.md) · [Compared with the Explorer, feature by feature](docs/PARITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/DESIGN.md) · [Original requirements](docs/BRIEF.md) · [Changelog](CHANGELOG.md)
+[How it works, and how to undo it](docs/HOW-IT-WORKS.md) · [Measurements](docs/PERF.md) · [Compared with the Explorer, feature by feature](docs/PARITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/DESIGN.md) · [Original requirements](docs/BRIEF.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md)
 
 Wander was called **Quai** up to version 0.3.36.
 
