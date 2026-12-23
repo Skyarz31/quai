@@ -49,6 +49,21 @@ public static class LabelStore
         }
     }
 
+    /// <summary>Every label, for the saved copies.</summary>
+    internal static Dictionary<string, int> All() { var m = Map(); lock (Gate) return new(m); }
+
+    /// <summary>Puts a saved copy back: these labels and no other.</summary>
+    internal static void Restore(Dictionary<string, int> labels)
+    {
+        Map();
+        lock (Gate) _map = new Dictionary<string, int>(labels, StringComparer.OrdinalIgnoreCase);
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Labels of files that are gone for sure: not those of a drive that is not there, nor of the network.</summary>
+    internal static List<string> Orphans() => All().Keys.Where(p => !Wander.Core.Reach.IsRemote(p) && !Wander.Core.Reach.DriveGone(p) && !Wander.Core.PathUtil.Exists(p)).ToList();
+
     public static void Reset() { lock (Gate) _map = null; }
 
     public static int Get(string path)

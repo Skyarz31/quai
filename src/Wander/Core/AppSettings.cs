@@ -112,7 +112,7 @@ public sealed class AppSettings
         if (!ReadOnly) Wander.Services.FormerName.CopyData();
         _seen = "";
         try { _seen = File.ReadAllText(FilePath); } catch { }
-        Current = SafeFile.Read(FilePath, t => JsonSerializer.Deserialize(t, SettingsJson.Default.AppSettings), out var result) ?? new AppSettings();
+        Current = SafeFile.Read(FilePath, SettingsRepair.Read, out var result) ?? new AppSettings();
         LoadResult = result;
         SettingsRepair.Fix(Current);
         if (result != SafeFile.Result.Ok) _seen = "";
@@ -155,13 +155,29 @@ public sealed class AppSettings
                     SettingsMerge.Copy(merged, Current);
                     text = JsonSerializer.Serialize(Current, SettingsJson.Default.AppSettings);
                 }
-                if (text != there) SafeFile.Write(FilePath, text);
+                if (text != there)
+                {
+                    Wander.Services.SettingsHistory.KeepDaily(there);
+                    SafeFile.Write(FilePath, text);
+                }
+                SaveError = null;
                 _seen = text;
             }
             finally { if (mineNow) turn.ReleaseMutex(); }
         }
-        catch (Exception ex) { Wander.Services.ErrorLog.Add("settings could not be saved", ex); /* a lost setting must never crash the application */ }
+        catch (Exception ex)      // a lost setting must never crash the application, but the user is told
+        {
+            Wander.Services.ErrorLog.Add("settings could not be saved", ex);
+            bool first = SaveError == null;
+            SaveError = ex.Message;
+            if (first) SaveFailed?.Invoke(ex.Message);
+        }
     }
+
+    /// <summary>Why the last save failed; null when it worked.</summary>
+    internal static string? SaveError { get; private set; }
+    /// <summary>The settings can no longer be saved (said once, until it works again).</summary>
+    internal static event Action<string>? SaveFailed;
 
     private static string _seen = "";        // the file as this window last read or wrote it
 

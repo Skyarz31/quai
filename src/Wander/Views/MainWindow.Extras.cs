@@ -154,6 +154,7 @@ public sealed partial class MainWindow
 
     // ---------- Versions and updates ----------
     public void ShowVersionsFromSettings() => ShowVersions();
+    internal void ReloadSidebar() => _side.ReloadFavorites();
 
     private void ShowVersions() => VersionsWindow.Show(this, () => _queue.Jobs.Any(j => !j.IsFinished));
 

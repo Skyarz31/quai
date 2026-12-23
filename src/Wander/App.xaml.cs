@@ -93,6 +93,7 @@ public partial class App : Application
         Wander.Services.AppIcon.Register();
         Wander.Views.Skin.RegisterGauge();
         StartPath = ParseStartPath(e.Args);
+        CrashGuard.Watch(this);
         AppSettings.Load();
         {   // test options: never modify the settings (ReadOnly)
             int t = Array.IndexOf(e.Args, "--theme"); if (t >= 0 && t + 1 < e.Args.Length && Secondary) AppSettings.Current.Theme = e.Args[t + 1];
@@ -105,12 +106,7 @@ public partial class App : Application
         {
             if (AppSettings.Current.Theme == "system") Dispatcher.BeginInvoke(Skin.ApplyFromSettings);
         };
-        DispatcherUnhandledException += (_, ex) =>
-        {
-            try { Toast.Show(Tr("Unexpected error: {0}", ex.Exception.Message), true); } catch { }
-            ex.Handled = true;
-        };
-        if (CompanionFor != null) { StartCompanion(); return; }
+        if (CompanionFor != null) { StartCompanion(); CrashGuard.Started(); return; }
         SessionEnding += (_, _) => Quitting = true;
         if (!Secondary && Environment.ProcessPath is { } self) FormerName.TakeOverRegistry(self);
         Wander.Services.IconCache.WarmStartup();
@@ -118,6 +114,8 @@ public partial class App : Application
         MainWindow = w;
         if (!(StartedAtLogon && StaysReady && StartPath == null)) w.Show();   // with Windows: ready, without a window
         Mark("shown");
+        CrashGuard.Started();
+        AppSettings.SaveFailed += why => Dispatcher.BeginInvoke(() => Toast.Show(Tr("Your settings cannot be saved: {0} Click here for the check-up.", why), true, 12, () => SettingsDialog.Show(w, "checkup")));
         SyncBackground();
         if (UseSingleInstance)
             SingleInstance.Listen(text => Dispatcher.BeginInvoke(() => w.OpenFromOutside(text)));

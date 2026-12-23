@@ -112,6 +112,7 @@ public sealed partial class MainWindow
         C("Theme: Dark", "Theme", "", () => SetTheme("dark"), "\uE708");
         C("Theme: Vice City", "Theme", "", () => SetTheme("vice"), "\uE790");
         C("Settings", "Wander", "", () => SettingsDialog.Show(this), "\uE713");
+        C("Check-up: find and repair problems", "Wander", "", () => SettingsDialog.Show(this, "checkup"), "\uE95E");
         C("Command palette", "Wander", "Ctrl+K", ShowPalette, "\uE721");
         ExtraCommands(C);
         return l;

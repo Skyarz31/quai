@@ -22,6 +22,13 @@ public static class StartupRegistration
         catch { return false; }
     }
 
+    /// <summary>What Windows runs at the start of the session, or null.</summary>
+    internal static string? Command()
+    {
+        try { using var k = Registry.CurrentUser.OpenSubKey(RunKey); return k?.GetValue(ValueName) as string; }
+        catch { return null; }
+    }
+
     public static bool Set(bool enabled)
     {
         try
