@@ -77,6 +77,20 @@ public abstract class FileVisual : Grid, IRenameTarget
         }
     }
 
+    /// <summary>The name does not fit and ends with "…": pointing at it then shows it whole.</summary>
+    private bool Shortened
+    {
+        get
+        {
+            if (NameText.ActualWidth <= 0 || NameText.Visibility != Visibility.Visible) return false;
+            var full = new FormattedText(NameText.Text, System.Globalization.CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+                new Typeface(NameText.FontFamily, NameText.FontStyle, NameText.FontWeight, NameText.FontStretch), NameText.FontSize, Brushes.Black, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            if (NameText.TextWrapping == TextWrapping.NoWrap) return full.Width > NameText.ActualWidth + 0.5;
+            full.MaxTextWidth = NameText.ActualWidth;
+            return full.Height > NameText.ActualHeight + 2;
+        }
+    }
+
     private Action<string>? _commit;
     private Action? _cancel;
     private bool _finishing;
@@ -92,6 +106,7 @@ public abstract class FileVisual : Grid, IRenameTarget
         RenderOptions.SetBitmapScalingMode(Icon, BitmapScalingMode.HighQuality);
         Icon.IsHitTestVisible = false;
         DataContextChanged += (_, e) => Rebind(e.OldValue as FileItem, e.NewValue as FileItem);
+        MouseEnter += (_, _) => ToolTip = Shortened ? NameText.Text : null;
         Loaded += (_, _) => { AppSettings.Changed += OnSettingsChanged; LabelStore.Changed += OnSettingsChanged; if (Item != null && _seen != _version) Refresh(); };
         Unloaded += (_, _) => { AppSettings.Changed -= OnSettingsChanged; LabelStore.Changed -= OnSettingsChanged; };
     }
@@ -170,7 +185,7 @@ public abstract class FileVisual : Grid, IRenameTarget
     {
         var it = Item;
         if (it == null) return;
-        ImageSource? img = (WantThumb ? it.Thumb : null) ?? it.Icon ?? IconCache.GetFastAsync(it);
+        ImageSource? img = (WantThumb ? it.Thumb : null) ?? (WantThumb ? IconCache.LargeAsync(it) : null) ?? it.Icon ?? IconCache.GetFastAsync(it);
         Icon.Source = img;
     }
 

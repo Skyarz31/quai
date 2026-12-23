@@ -90,7 +90,18 @@ public sealed class PreviewPane : Grid
         {
             _title.Text = Tr("{0} selected", Format.Count(sel.Count, "item", "items"));
             long total = sel.Where(s => !s.IsDir && !s.IsDrive).Sum(s => s.Size);
-            _body.Children.Add(Muted(total > 0 ? Format.Size(total) : ""));
+            int dirs = sel.Count(s => s.IsDir);
+            var kinds = new List<string>();
+            if (dirs > 0) kinds.Add(Format.Count(dirs, "folder", "folders"));
+            if (sel.Count > dirs) kinds.Add(Format.Count(sel.Count - dirs, "file", "files"));
+            var list = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var pile = new Grid { HorizontalAlignment = HorizontalAlignment.Center, Height = 116, Margin = new Thickness(0, 0, 0, 12) };
+            int n = Math.Min(3, sel.Count);
+            for (int i = n - 1; i >= 0; i--)      // the first one on top, the others fanned out behind it
+                pile.Children.Add(new Image { Source = IconCache.Large(sel[i]), Width = 88, Height = 88, RenderTransformOrigin = new Point(0.5, 0.9), RenderTransform = new RotateTransform(n == 1 ? 0 : (i - (n - 1) / 2.0) * 14) });
+            list.Children.Add(pile);
+            list.Children.Add(Muted(string.Join(", ", kinds) + (total > 0 ? "\n" + Format.Size(total) : "")));
+            _body.Children.Add(list);
             return;
         }
         var it = sel[0];
@@ -113,7 +124,7 @@ public sealed class PreviewPane : Grid
 
             if (it.IsDir)
             {
-                var icon = new Image { Source = IconCache.GetFast(it), Width = 64, Height = 64, VerticalAlignment = VerticalAlignment.Center };
+                var icon = new Image { Source = IconCache.Large(it), Width = 96, Height = 96, VerticalAlignment = VerticalAlignment.Center };
                 _body.Children.Add(icon);
                 var counts = await Task.Run(() => CountChildren(it.FullPath, ct), ct);
                 if (ct.IsCancellationRequested) return;
@@ -148,7 +159,7 @@ public sealed class PreviewPane : Grid
             }
             else
             {
-                _body.Children.Add(new Image { Source = it.Icon ?? IconCache.GetFast(it), Width = 64, Height = 64, VerticalAlignment = VerticalAlignment.Center });
+                _body.Children.Add(new Image { Source = IconCache.Large(it), Width = 96, Height = 96, VerticalAlignment = VerticalAlignment.Center });
             }
         }
         catch (OperationCanceledException) { }
@@ -168,7 +179,7 @@ public sealed class PreviewPane : Grid
         return l.Count == 0 ? "—" : string.Join(", ", l);
     }
 
-    private static string CountChildren(string dir, CancellationToken ct)
+    internal static string CountChildren(string dir, CancellationToken ct)
     {
         int files = 0, dirs = 0;
         var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = 0 };

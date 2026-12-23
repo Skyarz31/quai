@@ -90,6 +90,8 @@ public sealed class QuickLook
         return t;
     }
 
+    private static Image Portrait(FileItem it) => new() { Source = IconCache.Large(it), Width = 160, Height = 160 };
+
     private async Task Load(FileItem it)
     {
         _cts?.Cancel();
@@ -103,7 +105,14 @@ public sealed class QuickLook
         string ext = it.Ext;
         try
         {
-            if (it.IsDir || it.IsDrive) { _body.Children.Add(new Image { Source = IconCache.GetFast(it), Width = 96, Height = 96 }); return; }
+            if (it.IsDir || it.IsDrive)
+            {
+                _body.Children.Add(Portrait(it));
+                if (it.IsDrive || Reach.IsRemote(it.FullPath)) return;
+                string counts = await Task.Run(() => PreviewPane.CountChildren(it.FullPath, ct), ct);
+                if (!ct.IsCancellationRequested) _info.Text = Tr("Folder") + " · " + counts + " · " + Format.Date(it.Modified);
+                return;
+            }
             if (Images.Contains(ext))
             {
                 var bmp = await Task.Run(() => LoadBitmap(it.FullPath), ct);
@@ -123,7 +132,7 @@ public sealed class QuickLook
             else if (Video.Contains(ext) || Audio.Contains(ext))
             {
                 _media = new MediaElement { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Stretch = Stretch.Uniform, Source = new Uri(it.FullPath) };
-                if (Audio.Contains(ext)) _body.Children.Add(new Image { Source = IconCache.GetFast(it), Width = 96, Height = 96 });
+                if (Audio.Contains(ext)) _body.Children.Add(Portrait(it));
                 _body.Children.Add(_media);
                 _paused = false;
                 _media.MediaFailed += (_, _) => { _body.Children.Clear(); _body.Children.Add(Message(Tr("This media cannot be played here."))); _media = null; };
@@ -134,7 +143,7 @@ public sealed class QuickLook
             {
                 string? text = await Task.Run(() => ReadText(it.FullPath), ct);
                 if (ct.IsCancellationRequested) return;
-                if (text == null) { _body.Children.Add(new Image { Source = it.Icon ?? IconCache.GetFast(it), Width = 96, Height = 96 }); return; }
+                if (text == null) { _body.Children.Add(Portrait(it)); return; }
                 _body.Children.Add(new TextBox
                 {
                     Text = text, IsReadOnly = true, FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13, TextWrapping = TextWrapping.NoWrap,

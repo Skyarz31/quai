@@ -146,11 +146,52 @@ public static class IconCache
         return "";
     }
 
+    // ---- large icons (Icons view, Quick Look, preview) ----
+    // The icons above are 32 pixels wide: enlarged to a tile they were blurred. These come from the same place as those of the Explorer, in 256.
+    private const int LargeSize = 256;
+    private static readonly ConcurrentDictionary<string, ImageSource?> LargeByKey = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, byte> LargeAsked = new(StringComparer.OrdinalIgnoreCase);
+
+    private static bool SharesIcon(FileItem f) => !f.IsDrive && !HasOwnIcon(f) && !Reach.IsRemote(f.FullPath);
+
+    /// <summary>A program, a shortcut… or a folder given its own icon (Windows marks those read-only or system).</summary>
+    private static bool HasOwnIcon(FileItem f) => !f.IsDrive && (f.IsDir
+        ? (f.Attributes & (FileAttributes.ReadOnly | FileAttributes.System)) != 0 && !Reach.IsRemote(f.FullPath) && Wander.Core.CloudSync.RootOf(f.Dir) == null
+        : PerFile.Contains(f.Ext));
+
+    /// <summary>The large icon of this kind of file if it is ready; otherwise null, and it is loaded in the background and announced by ExtWarmed.</summary>
+    public static ImageSource? LargeAsync(FileItem f)
+    {
+        if (!SharesIcon(f)) return null;
+        string key = KeyOf(f), path = f.FullPath;
+        if (LargeByKey.TryGetValue(key, out var ready)) return ready;
+        if (!LargeAsked.TryAdd(key, 0)) return null;
+        var t = new Thread(() =>
+        {
+            ImageSource? icon = null;
+            try { icon = LoadThumbnail(path, LargeSize, icon: true); } catch { /* the small one stays */ }
+            if (icon == null) { LargeAsked.TryRemove(key, out byte _); return; }      // the file may just have gone: the next one tries again
+            LargeByKey[key] = icon;
+            Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => ExtWarmed?.Invoke(key));
+        }) { IsBackground = true, Name = "Wander.LargeIcon", Priority = ThreadPriority.BelowNormal };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return null;
+    }
+
+    /// <summary>The large icon of one file, now (about 5 ms): for a single picture on screen.</summary>
+    public static ImageSource? Large(FileItem f)
+    {
+        if (LargeByKey.TryGetValue(KeyOf(f), out var ready) && SharesIcon(f)) return ready;
+        try { if (!Reach.IsRemote(f.FullPath) && LoadThumbnail(f.FullPath, LargeSize, icon: true) is { } icon) return icon; } catch { }
+        return f.Icon ?? GetFast(f);
+    }
+
     /// <summary>Requests the file-specific icon and/or the thumbnail (in the background).</summary>
     public static void Request(FileItem f, int size, bool wantThumb)
     {
-        bool perFile = !f.IsDir && !f.IsDrive && PerFile.Contains(f.Ext);
-        bool thumb = wantThumb && (f.IsDrive ? !Reach.IsRemote(f.FullPath) : HasThumbnail(f));
+        bool perFile = HasOwnIcon(f);
+        bool thumb = wantThumb && (f.IsDrive ? !Reach.IsRemote(f.FullPath) : HasThumbnail(f) || perFile);
         if (!perFile && !thumb) return;
         lock (Gate)
         {
@@ -186,7 +227,7 @@ public static class IconCache
             try
             {
                 var f = job.Item;
-                ImageSource? img = job.Thumb ? LoadThumbnail(f.FullPath, job.Size, f.IsDrive) : null;
+                ImageSource? img = job.Thumb ? LoadThumbnail(f.FullPath, job.Size, f.IsDrive || !HasThumbnail(f)) : null;
                 if (job.Thumb)
                 {
                     if (img != null) Application.Current?.Dispatcher.BeginInvoke(() => f.Thumb = img);
