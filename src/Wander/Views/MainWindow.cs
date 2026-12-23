@@ -425,7 +425,7 @@ public sealed partial class MainWindow : Window
             if (d0.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) d0 = ShellFolders.Resolve(d0) ?? d0;   // "Wander.exe shell:RecycleBinFolder"
             if (Reach.MayExist(d0))
             {
-                var nt = new TabState { Path = d0 };
+                var nt = new TabState { Path = PathUtil.Tidy(d0) };
                 _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1, nt);
                 _tabL = nt; _tabs.SetActive(nt);
                 _pendingSelect = sp0.Contains('|') ? sp0.Substring(sp0.IndexOf('|') + 1) : null;
@@ -540,6 +540,7 @@ public sealed partial class MainWindow : Window
                 return false;
             }
         }
+        path = PathUtil.Tidy(path);
         if (record) _tab.Navigate(path); else _tab.Path = path;
         LoadTab(_tab, select);
         SaveTabs();
@@ -638,7 +639,7 @@ public sealed partial class MainWindow : Window
     public void OpenInNewTab(string path, string? select = null)
     {
         if (!Reach.MayExist(path)) return;
-        var t = new TabState { Path = path };
+        var t = new TabState { Path = PathUtil.Tidy(path) };
         int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);
         SwitchTo(t, select);

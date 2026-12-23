@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 
 namespace Wander.Core;
 
@@ -52,6 +53,46 @@ public static class PathUtil
         if (path.StartsWith(@"\\", StringComparison.Ordinal)) return @"\\?\UNC\" + path.Substring(2);
         return @"\\?\" + path;
     }
+
+    /// <summary>
+    /// One spelling per folder: "c:/users/", "C:\USERS" and "C:\x\..\Users" are "C:\Users". Two spellings would be two places in the history, two
+    /// remembered sorts and no row lit in the sidebar. The case is the one on the disk (local drives only: a computer of the network may be off).
+    /// </summary>
+    public static string Tidy(string path)
+    {
+        if (path.Length < 2 || FolderReader.IsVirtual(path)) return path;
+        try
+        {
+            if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) path = @"\\" + path.Substring(8);
+            else if (path.StartsWith(@"\\?\", StringComparison.Ordinal) && path.Length > 6 && path[5] == ':') path = path.Substring(4);
+            // not for every path: Windows drops the dot or the space that a name may end with
+            if (path.Contains('/') || path.Contains(@"\.") || path.LastIndexOf(@"\\", StringComparison.Ordinal) > 0) path = Path.GetFullPath(path);
+            path = Path.TrimEndingDirectorySeparator(path);
+            if (path.Length < 2 || path[1] != ':') return path;
+            if (path.Length == 2) path += "\\";
+            if (Reach.IsRemote(path)) return path;
+            string done = char.ToUpperInvariant(path[0]) + @":\";
+            foreach (var part in path.Substring(3).Split('\\', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string name = part;
+                var found = FindFirstFileW(ToLong(Path.Combine(done, part)), out var data);
+                if (found != new IntPtr(-1)) { FindClose(found); if (string.Equals(data.cFileName, part, StringComparison.OrdinalIgnoreCase)) name = data.cFileName; }
+                done = Path.Combine(done, name);
+            }
+            return done;
+        }
+        catch { return path; }
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode, Pack = 4)]
+    private struct WIN32_FIND_DATA
+    {
+        public uint dwFileAttributes; public long a, b, c; public uint sizeHigh, sizeLow, r0, r1;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string cFileName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 14)] public string cAlternateFileName;
+    }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindFirstFileW(string name, out WIN32_FIND_DATA data);
+    [DllImport("kernel32.dll")] private static extern bool FindClose(IntPtr h);
 
     public static bool IsSubPath(string parent, string child)
     {
