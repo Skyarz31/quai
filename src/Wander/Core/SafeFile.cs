@@ -16,13 +16,17 @@ internal static class SafeFile
     public static void Write(string path, string text)
     {
         string temp = path + ".tmp";
-        using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        try
         {
-            f.Write(new UTF8Encoding(false).GetBytes(text));
-            f.Flush(true);
+            using (var f = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                f.Write(new UTF8Encoding(false).GetBytes(text));
+                f.Flush(true);
+            }
+            if (File.Exists(path)) File.Replace(temp, path, path + ".bak", true);
+            else File.Move(temp, path);
         }
-        if (File.Exists(path)) File.Replace(temp, path, path + ".bak", true);
-        else File.Move(temp, path);
+        catch { try { File.Delete(temp); } catch { } throw; }
     }
 
     /// <summary>Reads the file with <paramref name="parse"/> (null or an exception: damaged). A damaged file is kept under the name <c>.damaged</c>.</summary>

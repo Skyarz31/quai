@@ -414,6 +414,7 @@ public sealed partial class MainWindow : Window
         Dispatcher.BeginInvoke(new Action(RecoverInterruptedOperations), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Dispatcher.BeginInvoke(new Action(() =>
         {
+            CrashGuard.TellAfterRestart(this);
             WhatsNew.ShowIfNeeded(this, ShowVersions);
             SetupWindow.ShowIfNeeded(this);
             VersionsWindow.CheckInBackground();

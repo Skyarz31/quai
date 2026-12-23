@@ -30,7 +30,9 @@ public static class ShellExtras
     /// <summary>NTFS junction (directory link) through <c>mklink /J</c>; needs no special privilege.</summary>
     public static void CreateJunction(string link, string target)
     {
-        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        var psi = new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"), "/d /v:on /c mklink /J \"!WANDER_LINK!\" \"!WANDER_TARGET!\"") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true };
+        // through variables, which cmd does not read again: with the names in the command, "100%OS%" became "100Windows_NT"
+        psi.Environment["WANDER_LINK"] = link; psi.Environment["WANDER_TARGET"] = target;
         using var p = System.Diagnostics.Process.Start(psi)!;
         string err = p.StandardError.ReadToEnd();
         p.WaitForExit();

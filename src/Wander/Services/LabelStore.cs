@@ -28,6 +28,7 @@ public static class LabelStore
 
     private static Dictionary<string, int>? _map;
     private static bool _unreadable;      // never write over labels that could not be read
+    private static Dictionary<string, int> _seen = new();      // the file as this window last read or wrote it
     private static readonly object Gate = new();
     public static event Action? Changed;
     public static string FilePath => Path.Combine(Wander.Core.AppSettings.Dir, "labels.json");
@@ -43,9 +44,25 @@ public static class LabelStore
             if (_map != null) return _map;
             var read = Wander.Core.SafeFile.Read(File_, t => JsonSerializer.Deserialize(t, LabelsJson.Default.DictionaryStringInt32), out var result);
             _unreadable = result == Wander.Core.SafeFile.Result.Locked;
-            return _map = new Dictionary<string, int>(read ?? new(), StringComparer.OrdinalIgnoreCase);
+            _seen = new Dictionary<string, int>(read ?? new(), StringComparer.OrdinalIgnoreCase);
+            return _map = new Dictionary<string, int>(_seen, StringComparer.OrdinalIgnoreCase);
         }
     }
+
+    /// <summary>Every label, for the saved copies.</summary>
+    internal static Dictionary<string, int> All() { var m = Map(); lock (Gate) return new(m); }
+
+    /// <summary>Puts a saved copy back: these labels and no other.</summary>
+    internal static void Restore(Dictionary<string, int> labels)
+    {
+        Map();
+        lock (Gate) _map = new Dictionary<string, int>(labels, StringComparer.OrdinalIgnoreCase);
+        Save();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Labels of files that are gone for sure: not those of a drive that is not there, nor of the network.</summary>
+    internal static List<string> Orphans() => All().Keys.Where(p => !Wander.Core.Reach.IsRemote(p) && !Wander.Core.Reach.DriveGone(p) && !Wander.Core.PathUtil.Exists(p)).ToList();
 
     public static void Reset() { lock (Gate) _map = null; }
 
@@ -94,10 +111,27 @@ public static class LabelStore
         {
             if (Wander.Core.AppSettings.ReadOnly && OverridePath == null || _unreadable) return;
             Directory.CreateDirectory(Path.GetDirectoryName(File_)!);
-            Dictionary<string, int> copy;
-            lock (Gate) copy = new(Map());
-            Wander.Core.SafeFile.Write(File_, JsonSerializer.Serialize(copy, LabelsJson.Default.DictionaryStringInt32));
+            // several windows, one file: each puts only its own changes into what is there now (whole lists used to erase each other's labels)
+            using var turn = new System.Threading.Mutex(false, "Wander.Labels");
+            bool mine = false;
+            try { mine = turn.WaitOne(2000); } catch (System.Threading.AbandonedMutexException) { mine = true; }
+            try
+            {
+                lock (Gate)
+                {
+                    var map = Map();
+                    var now = Wander.Core.SafeFile.Read(File_, t => JsonSerializer.Deserialize(t, LabelsJson.Default.DictionaryStringInt32), out var result);
+                    if (result == Wander.Core.SafeFile.Result.Locked) throw new IOException("labels.json is in use");
+                    var all = result == Wander.Core.SafeFile.Result.Ok ? new Dictionary<string, int>(now!, StringComparer.OrdinalIgnoreCase) : new Dictionary<string, int>(_seen, StringComparer.OrdinalIgnoreCase);
+                    foreach (var gone in _seen.Keys.Where(k => !map.ContainsKey(k))) all.Remove(gone);
+                    foreach (var (k, v) in map) if (!_seen.TryGetValue(k, out int old) || old != v) all[k] = v;
+                    Wander.Core.SafeFile.Write(File_, JsonSerializer.Serialize(all, LabelsJson.Default.DictionaryStringInt32));
+                    _seen = all;
+                    _map = new Dictionary<string, int>(all, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+            finally { if (mine) turn.ReleaseMutex(); }
         }
-        catch { }
+        catch (Exception ex) { ErrorLog.Add("labels could not be saved", ex); }
     }
 }

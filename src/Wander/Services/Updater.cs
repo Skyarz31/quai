@@ -208,7 +208,8 @@ public sealed class Updater
             if (a != 'M' || b != 'Z') throw new InvalidDataException(Tr("The downloaded file is not a Windows program."));
         }
         string? pv = FileVersionInfo.GetVersionInfo(path).ProductVersion;
-        if (pv == null || !pv.StartsWith(expected.ToString(), StringComparison.Ordinal)) throw new InvalidDataException(Tr("The downloaded program reports another version ({0}).", pv ?? "?"));
+        // the whole number: 1.2.10 is not 1.2.1
+        if (pv?.Split('+', '-')[0] != expected.ToString()) throw new InvalidDataException(Tr("The downloaded program reports another version ({0}).", pv ?? "?"));
     }
 
     // ------------------------------------------------------------------------------------------------ install

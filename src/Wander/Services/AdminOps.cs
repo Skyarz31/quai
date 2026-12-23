@@ -28,6 +28,12 @@ public static class AdminOps
             string p;
             if (PathUtil.IsOdd(raw)) { rc = Math.Max(rc, 2); continue; }      // would become the path of another file
             try { p = Path.GetFullPath(raw); } catch { rc = Math.Max(rc, 2); continue; }
+            // where it really is: a link on the way must not lead to a system folder, nor be put there meanwhile
+            using var held = new AdminCompanion.HeldFolders();
+            var real = new AdminRequest { Paths = { p } };
+            if (IsProtected(p)) { rc = Math.Max(rc, 2); continue; }
+            if (held.Hold(real) != null) { if (PathUtil.Exists(p)) rc = Math.Max(rc, 1); continue; }
+            p = real.Paths[0];
             if (IsProtected(p)) { rc = Math.Max(rc, 2); continue; }
             try { FileOperations.DeleteTree(p, default, null, null, (_, _) => { }); } catch { }
             if (PathUtil.Exists(p)) rc = Math.Max(rc, 1);

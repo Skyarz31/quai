@@ -24,7 +24,7 @@ public static class SettingsDialog
     private static Action? _changed;
     private static bool _needsRestart;
 
-    public static void Show(Window owner)
+    public static void Show(Window owner, string open = "")
     {
         var w = Dialogs.Create(owner, Tr("Settings"), 880);
         w.Style = (Style)Application.Current.Resources["WanderPanel"];
@@ -36,6 +36,7 @@ public static class SettingsDialog
             ("appearance", "\uE790", Tr("Appearance"), Tr("Colors, language and size of the whole app."), () => Appearance(w)),
             ("files", "\uE8B7", Tr("Files"), Tr("What the lists show, and how files are opened, copied and deleted."), Files),
             ("windows", "\uE770", "Windows", Tr("How much of the Windows explorer Wander replaces."), WindowsPage),
+            ("checkup", "\uE95E", Tr("Check-up"), Tr("What does not work as it should, in plain words, and how to repair it."), () => CheckUpPage.Build(w, owner)),
             ("about", "\uE946", Tr("About"), Tr("Free, no telemetry, no account."), () => About(w, owner)),
         };
 
@@ -82,7 +83,7 @@ public static class SettingsDialog
             scroll.ScrollToTop();
             Enter(body, 10);
         }
-        string wanted = App.Secondary ? Environment.GetEnvironmentVariable("WANDER_SETTINGS_PAGE") ?? "" : "";
+        string wanted = App.Secondary ? Environment.GetEnvironmentVariable("WANDER_SETTINGS_PAGE") ?? open : open;
         int first = Math.Max(0, Array.FindIndex(pages, p => p.Id == wanted));
         for (int i = 0; i < pages.Length; i++)
         {
@@ -316,7 +317,7 @@ public static class SettingsDialog
     }
 
     /// <summary>A white card with an optional title above it; a thin line separates its rows.</summary>
-    private static UIElement Card(string? title, params UIElement[] rows)
+    internal static UIElement Card(string? title, params UIElement[] rows)
     {
         var box = new StackPanel { Margin = new Thickness(0, 0, 0, 18) };
         if (title != null)
@@ -341,7 +342,7 @@ public static class SettingsDialog
     }
 
     /// <summary>Label, a visible line of help, and the control. <paramref name="details"/> = the full story, when hovering the row.</summary>
-    private static UIElement Row(string label, string help, FrameworkElement control, string? details = null)
+    internal static UIElement Row(string label, string help, FrameworkElement control, string? details = null)
     {
         var g = new Grid { MinHeight = 58, Background = Brushes.Transparent };   // so the whole row, not only its text, shows the tip
         g.ColumnDefinitions.Add(new ColumnDefinition());
@@ -364,7 +365,7 @@ public static class SettingsDialog
         return g;
     }
 
-    private static Button Button(string text, Action click)
+    internal static Button Button(string text, Action click)
     {
         var b = Dialogs.MakeButton(text, (Style)Application.Current.Resources["WanderButton"]);
         b.Margin = new Thickness(0);
