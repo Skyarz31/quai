@@ -47,7 +47,7 @@ public partial class App : Application
         if (AdminCompanion.TestSuffix.Length == 0)
         {
             DialogCatcher.Filter = Elevation.IsElevated;
-            DialogCatcher.Caught += d => new FileDialogWindow(d).Show();
+            DialogCatcher.Caught += d => Dispatcher.BeginInvoke(() => new FileDialogWindow(d).Show());
             DialogCatcher.Start();
         }
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -131,7 +131,7 @@ public partial class App : Application
         }
         AppSettings.Changed += SyncCatcher;
         // the Windows Open / Save as windows of other programs: Wander shows its own instead
-        Wander.Services.DialogCatcher.Caught += d => new Wander.Views.FileDialogWindow(d).Show();
+        Wander.Services.DialogCatcher.Caught += d => Dispatcher.BeginInvoke(() => new Wander.Views.FileDialogWindow(d).Show());
         if (Secondary && uint.TryParse(Environment.GetEnvironmentVariable("WANDER_DIALOG_TEST"), out uint testPid)) Wander.Services.DialogCatcher.OnlyProcess = testPid;
         void SyncDialogs()
         {

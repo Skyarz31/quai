@@ -5,6 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 
 namespace Wander.Services;
 
@@ -13,7 +14,7 @@ public enum FileDialogMode { Open, Save, Folder }
 /// <summary>
 /// The Open, Save as and Select folder windows of Windows (the common file dialog that programs like Chrome show inside
 /// their own process) are replaced by Wander's own window while Wander runs. Nothing is injected into the program and nothing
-/// is written to the system: the Windows window is moved out of sight, Wander shows its own in the same place, and when the
+/// is written to the system: the Windows window is made transparent while its program still builds it, so it never flashes, then moved out of sight. Wander shows its own in the same place, and when the
 /// user confirms, Wander types the chosen path into the hidden window and presses its button, as a person would.
 /// Cancel presses its Cancel button. "Use the Windows window" puts it back where it was.
 /// Programs running as administrator are out of reach of the normal Wander: its administrator companion runs this same class for them,
@@ -22,68 +23,155 @@ public enum FileDialogMode { Open, Save, Folder }
 /// </summary>
 public static class DialogCatcher
 {
-    /// <summary>A Windows file dialog that was just hidden; Wander must show its own window for it.</summary>
+    /// <summary>A Windows file dialog that was just hidden; Wander must show its own window for it. Comes from the thread that watches.</summary>
     public static event Action<NativeFileDialog>? Caught;
 
     private static IntPtr _hook;
     private static WinEventProc? _proc;
+    private static Dispatcher? _thread;
+    private static readonly object Gate = new();      // the two lists below are also used by the window that gives a dialog back
     private static readonly HashSet<IntPtr> Seen = new();
+    /// <summary>Windows made transparent.</summary>
+    private static readonly HashSet<IntPtr> Concealed = new();
 
-    public static bool Running => _hook != IntPtr.Zero;
+    public static bool Running => _thread != null;
 
     /// <summary>Bench: only the dialogs of this process (the test program), never the user's.</summary>
     internal static uint OnlyProcess;
     /// <summary>The administrator companion: only the programs that run as administrator (the others are for the normal Wander).</summary>
     internal static Func<uint, bool>? Filter;
 
-    /// <summary>Starts watching (on the UI thread: the notifications arrive through its message loop).</summary>
+    /// <summary>Starts watching, on a thread of its own: a busy Wander window never delays the hiding.</summary>
     public static void Start()
     {
-        if (_hook != IntPtr.Zero) return;
-        _proc = OnEvent;
-        _hook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+        if (_thread != null) return;
+        var ready = new System.Threading.ManualResetEventSlim();
+        var t = new System.Threading.Thread(() =>
+        {
+            _thread = Dispatcher.CurrentDispatcher;
+            System.Threading.SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext(_thread));
+            _proc = OnEvent;
+            _hook = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, IntPtr.Zero, _proc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+            ready.Set();
+            Dispatcher.Run();
+            UnhookWinEvent(_hook);
+            _hook = IntPtr.Zero;
+            List<IntPtr> undecided;
+            lock (Gate) undecided = Concealed.Where(h => !Seen.Contains(h)).ToList();
+            foreach (var h in undecided) Reveal(h);
+        }) { IsBackground = true, Name = "dialog-catcher", Priority = System.Threading.ThreadPriority.AboveNormal };
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.Start();
+        ready.Wait(2000);
     }
 
+    /// <summary>Stops watching. The windows Wander already took over stay its own until the user answers.</summary>
     public static void Stop()
     {
-        if (_hook == IntPtr.Zero) return;
-        UnhookWinEvent(_hook);
-        _hook = IntPtr.Zero;
-        _proc = null;
+        var d = _thread;
+        if (d == null) return;
+        _thread = null;
+        var t = d.Thread;
+        d.InvokeShutdown();
+        t.Join(1000);
     }
 
-    /// <summary>Never take this window again (it was given back to Windows).</summary>
-    internal static void Ignore(IntPtr hwnd) => Seen.Add(hwnd);
+    /// <summary>Gives a window back to Windows: visible again, and never taken again.</summary>
+    internal static void Ignore(IntPtr hwnd)
+    {
+        lock (Gate) Seen.Add(hwnd);
+        Reveal(hwnd);
+    }
+
+    private static bool WasSeen(IntPtr hwnd) { lock (Gate) return Seen.Contains(hwnd); }
+
+    private static bool Ours(IntPtr hwnd)
+    {
+        if (OnlyProcess == 0 && Filter == null) return true;
+        GetWindowThreadProcessId(hwnd, out uint pid);
+        return (OnlyProcess == 0 || pid == OnlyProcess) && (Filter == null || Filter(pid));
+    }
+
+    /// <summary>Transparent at once. Only a window that already has the file view of the common file dialog inside: message boxes are never touched.</summary>
+    private static void Conceal(IntPtr hwnd)
+    {
+        lock (Gate) if (Concealed.Contains(hwnd)) return;
+        long style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        if ((style & WS_EX_LAYERED) != 0) return;                                              // the program uses this itself
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(style | WS_EX_LAYERED));
+        if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return;               // refused: a program running as administrator
+        SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
+        lock (Gate) Concealed.Add(hwnd);
+        _ = RevealIfUnusedAsync(hwnd);
+    }
+
+    private static void Reveal(IntPtr hwnd)
+    {
+        lock (Gate) if (!Concealed.Remove(hwnd)) return;
+        if (!IsWindow(hwnd)) return;
+        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_LAYERED));
+        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x400 /* INVALIDATE | ERASE | ALLCHILDREN | FRAME */);
+    }
+
+    /// <summary>A dialog Wander did not take must never stay invisible.</summary>
+    private static async Task RevealIfUnusedAsync(IntPtr hwnd)
+    {
+        await Task.Delay(3000);
+        if (!WasSeen(hwnd)) Reveal(hwnd);
+    }
 
     private static void OnEvent(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time)
     {
-        if (idObject != 0 || hwnd == IntPtr.Zero) return;
-        if (OtherWindow.ClassOf(hwnd) != "#32770" || GetAncestor(hwnd, 2 /* GA_ROOT */) != hwnd) return;
-        if (Seen.Contains(hwnd)) return;
-        if (OnlyProcess != 0) { GetWindowThreadProcessId(hwnd, out uint pid); if (pid != OnlyProcess) return; }
-        if (Filter != null) { GetWindowThreadProcessId(hwnd, out uint owner); if (!Filter(owner)) return; }
-        if (Seen.Count > 512) Seen.Clear();
+        if (idObject != 0 || hwnd == IntPtr.Zero || ev is not (EVENT_OBJECT_CREATE or EVENT_OBJECT_SHOW)) return;
+        string cls = OtherWindow.ClassOf(hwnd);
+        if (ev == EVENT_OBJECT_CREATE)
+        {
+            // Windows gives the numbers of closed windows to new ones
+            if (cls == "#32770") { lock (Gate) { Seen.Remove(hwnd); Concealed.Remove(hwnd); } return; }
+            if (cls != "DUIViewWndClassName") return;
+            // the file view has just been put in a dialog that is not shown yet: the moment to make it transparent
+            IntPtr dialog = GetAncestor(hwnd, 2 /* GA_ROOT */);
+            if (dialog != IntPtr.Zero && OtherWindow.ClassOf(dialog) == "#32770" && !WasSeen(dialog) && Ours(dialog)) Conceal(dialog);
+            return;
+        }
+        if (cls != "#32770" || GetAncestor(hwnd, 2) != hwnd || WasSeen(hwnd) || !Ours(hwnd)) return;
+        lock (Gate) if (Seen.Count > 512) Seen.IntersectWith(Concealed);
+        if (OtherWindow.Descendants(hwnd).Any(h => OtherWindow.ClassOf(h) == "DUIViewWndClassName")) Conceal(hwnd);
         _ = TakeOverAsync(hwnd);
     }
 
     private static async Task TakeOverAsync(IntPtr hwnd)
     {
         // the dialog builds its parts as it appears: look at once, then a few more times
-        foreach (int wait in new[] { 0, 20, 50, 100, 200 })
+        bool taken = false;
+        try
         {
-            if (wait > 0) await Task.Delay(wait);
-            if (!IsWindow(hwnd) || Seen.Contains(hwnd)) return;
-            var d = NativeFileDialog.TryRead(hwnd);
-            if (d == null) continue;
-            Seen.Add(hwnd);
-            if (!d.Hide()) return;                       // a program running as administrator: Windows keeps it
-            await d.ReadFolderAsync();
-            Caught?.Invoke(d);
-            return;
+            foreach (int wait in new[] { 0, 10, 15, 25, 50, 100, 200 })
+            {
+                if (wait > 0) await Task.Delay(wait);
+                if (!IsWindow(hwnd) || WasSeen(hwnd)) { taken = true; return; }
+                var d = NativeFileDialog.TryRead(hwnd);
+                if (d == null) continue;
+                lock (Gate) Seen.Add(hwnd);
+                if (!d.Hide()) return;                       // a program running as administrator: Windows keeps it
+                await d.ReadFolderAsync();
+                taken = true;
+                Caught?.Invoke(d);
+                return;
+            }
         }
+        finally { if (!taken) Reveal(hwnd); }
     }
 
-    private const uint EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
+    private const int GWL_EXSTYLE = -20;
+    private const long WS_EX_LAYERED = 0x80000;
+    private const uint LWA_ALPHA = 2;
+    [DllImport("user32.dll")] private static extern long GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
+    [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
+    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
+    private const uint EVENT_OBJECT_CREATE = 0x8000, EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
     private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
     [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);

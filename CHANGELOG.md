@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.2.10
+
+### Fixes
+- **"Save as" and "Open" no longer flash.** The Windows window showed for an instant before Wander's took its place. It now stays invisible from the start.
+
 ## 1.2.9
 
 ### Fixes
