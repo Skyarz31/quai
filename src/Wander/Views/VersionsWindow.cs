@@ -32,9 +32,11 @@ public sealed class VersionsWindow
     private bool _installing;
     private List<ReleaseInfo> _releases = new();
 
-    public static void Show(Window owner, Func<bool> operationsRunning) => new VersionsWindow(owner, operationsRunning);
+    /// <param name="install">"Update" was clicked already: the newest version is downloaded at once, without another question.</param>
+    public static void Show(Window owner, Func<bool> operationsRunning, bool install = false) => new VersionsWindow(owner, operationsRunning) { _installNewest = install };
+    private bool _installNewest;
 
-    /// <summary>Background check at startup and every hour while Wander is open (GitHub is asked at most every 12 hours): only records whether a newer stable release exists.</summary>
+    /// <summary>Background check at startup and every hour while Wander is open (GitHub is asked at most once an hour): only records whether a newer stable release exists.</summary>
     public static async void CheckInBackground()
     {
         var s = AppSettings.Current;
@@ -42,7 +44,7 @@ public sealed class VersionsWindow
         if (App.Secondary && Environment.GetEnvironmentVariable("WANDER_FAKE_UPDATE") is { } fake && Version.TryParse(fake, out var fv)) { SetAvailable(fv); return; }
         if (!s.CheckUpdates || App.Secondary) { return; }
         if (s.KnownLatest.Length > 0 && Version.TryParse(s.KnownLatest, out var known) && known > Updater.Current) SetAvailable(known);
-        if ((DateTime.UtcNow - new DateTime(s.LastUpdateCheck, DateTimeKind.Utc)).TotalHours < 12) return;
+        if ((DateTime.UtcNow - new DateTime(s.LastUpdateCheck, DateTimeKind.Utc)).TotalMinutes < 55) return;
         try
         {
             var list = await new Updater().ListReleasesAsync();
@@ -106,6 +108,8 @@ public sealed class VersionsWindow
             SetAvailable(latest != null && latest.Version > Updater.Current ? latest.Version : null);
             _status.Text = Available != null ? Tr("Version {0} is available.", Available) : Tr("You are up to date.");
             Render();
+            if (_installNewest && Available != null && _list.Children[_releases.IndexOf(latest!)] is ReleaseCard card) Install(latest!, card, asked: true);
+            _installNewest = false;
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _status.Text = Tr("Could not check for updates: {0}", ex is System.Net.Http.HttpRequestException ? Tr("no connection") : ex.Message); }
@@ -120,7 +124,7 @@ public sealed class VersionsWindow
         if (_releases.Count == 0) _list.Children.Add(new TextBlock { Text = Tr("No published version yet."), Margin = new Thickness(0, 12, 0, 0) });
     }
 
-    private async void Install(ReleaseInfo r, ReleaseCard card)
+    private async void Install(ReleaseInfo r, ReleaseCard card, bool asked = false)
     {
         if (_installing) return;
         string? exe = Environment.ProcessPath;
@@ -132,7 +136,7 @@ public sealed class VersionsWindow
             ? Tr("Reinstall version {0}? Wander restarts. Your settings are kept.", r.Version)
             : newer ? Tr("Update to version {0}? Wander restarts. Your settings are kept.", r.Version)
                     : Tr("Go back to version {0}? Wander restarts. Your settings are kept, but features added since may be missing.", r.Version);
-        if (!Dialogs.Confirm(_w, newer ? Tr("Update") : Tr("Change version"), message, null, newer ? Tr("Update") : Tr("Install"), false)) return;
+        if (!asked && !Dialogs.Confirm(_w, newer ? Tr("Update") : Tr("Change version"), message, null, newer ? Tr("Update") : Tr("Install"), false)) return;
 
         _installing = true; _check.IsEnabled = false;
         var cts = _download = new CancellationTokenSource();

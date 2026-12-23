@@ -162,7 +162,8 @@ public sealed partial class MainWindow
     public void ShowVersionsFromSettings() => ShowVersions();
     internal void ReloadSidebar() => _side.ReloadFavorites();
 
-    private void ShowVersions() => VersionsWindow.Show(this, () => _queue.Jobs.Any(j => !j.IsFinished));
+    private void ShowVersions() => ShowVersions(false);
+    private void ShowVersions(bool install) => VersionsWindow.Show(this, () => _queue.Jobs.Any(j => !j.IsFinished), install);
 
     /// <summary>The version label next to Settings: muted normally, a filled accent "update" pill when a newer release exists.</summary>
     private void UpdateVersionBadge()

@@ -229,7 +229,7 @@ public static class SettingsDialog
             root.Children.Add(Card(Tr("Administrator rights"),
                 Row(Tr("Use administrator rights without asking again"), Tr("For protected files and administrator programs. The companion asks for one click, good for ten minutes, and a yellow message appears each time. A malicious program already on this PC could try to use it: leave it off to be asked by Windows each time."), admin,
                     Tr("Off by default. When on, a small companion with administrator rights (a copy of Wander in Program Files and one scheduled task) changes protected files for Wander and replaces the Open and Save windows of administrator programs. Before changing files it asks for one click in its own window, good for ten minutes, and a yellow message appears each time. It always refuses the Windows folder, whole drives and your profile folders. A malicious program already on this PC could try to use it: leave it off to be asked by Windows each time. Windows asks for your authorization once to turn it on, and once to turn it off."))));
-            if (AdminCompanion.Outdated)
+            if (AdminCompanion.NeedsUpdate)
             {
                 var update = Dialogs.MakeButton(Tr("Update"), (Style)Application.Current.Resources["AccentButton"]);
                 update.Click += async (_, _) => { update.IsEnabled = false; update.IsEnabled = !await SetupWindow.TurnAdminOn(); };

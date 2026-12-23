@@ -141,14 +141,17 @@ public sealed partial class MainWindow : Window
         _versionBtn.Click += (_, _) => ShowVersions();
         VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(() => { UpdateVersionBadge(); AnnounceUpdate(); });
         UpdateVersionBadge();
-        // Wander often stays open for days: look again every hour (the check itself still asks GitHub at most every 12 hours)
+        // Wander often stays open for days: look again every hour
         var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(1) };
         updateTimer.Tick += (_, _) => VersionsWindow.CheckInBackground();
         updateTimer.Start();
         Grid.SetColumn(_versionBtn, 1);
         footer.Children.Add(_versionBtn);
-        Grid.SetRow(footer, 2);
-        railGrid.Children.Add(footer);
+        var bottom = new StackPanel();
+        bottom.Children.Add(new UpdateCards(() => ShowVersions(install: true)));
+        bottom.Children.Add(footer);
+        Grid.SetRow(bottom, 2);
+        railGrid.Children.Add(bottom);
         rail.Child = railGrid;
         main.Children.Add(rail);
 
@@ -431,7 +434,6 @@ public sealed partial class MainWindow : Window
             SetupWindow.ShowIfNeeded(this);
             VersionsWindow.CheckInBackground();
             WarmUpShellMenuSoon();
-            RemindCompanionSoon();
             if (!App.Secondary) Updater.CleanupOld(Environment.ProcessPath ?? "");
         }), System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         ApplySidebar();
@@ -455,24 +457,6 @@ public sealed partial class MainWindow : Window
         if (AppSettings.Current.ShowPreview) { AppSettings.Current.ShowPreview = false; TogglePreview(); }
         Bench.Run(this, _viewL);
         if (App.Secondary) ShowForTest(); // --show palette|run|settings: for test screenshots
-    }
-
-    /// <summary>The administrator companion is a copy in Program Files, which only the Windows prompt can replace: says once per version that it is old.</summary>
-    private void RemindCompanionSoon()
-    {
-        if (App.Secondary || !AdminCompanion.Outdated) return;
-        string mine = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "";
-        if (AppSettings.Current.CompanionReminder == mine) return;
-        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(4) };
-        t.Tick += (_, _) =>
-        {
-            if (!IsVisible) return;      // started near the clock: when the window is opened
-            t.Stop();
-            AppSettings.Current.CompanionReminder = mine;
-            AppSettings.Notify(raise: false);
-            Toast.Show(Tr("The administrator companion is still version {0}. Click here to update it: Windows will ask for your authorization.", AdminCompanion.InstalledVersion!), warn: true, seconds: 15, onClick: () => _ = SetupWindow.TurnAdminOn());
-        };
-        t.Start();
     }
 
     /// <summary>A copy or a move is not over, paused or not: Wander must not be removed now.</summary>

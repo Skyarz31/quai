@@ -33,7 +33,7 @@ internal static class SettingsRepair
         var d = new AppSettings();
         s.Language ??= d.Language; s.Theme ??= d.Theme; s.Palette ??= ""; s.Density ??= d.Density; s.GroupBy ??= d.GroupBy;
         s.SortColumn ??= d.SortColumn; s.LastPattern ??= d.LastPattern; s.RightPath ??= "";
-        s.KnownLatest ??= ""; s.AnnouncedUpdate ??= ""; s.CompanionReminder ??= ""; s.LastRunVersion ??= "";
+        s.KnownLatest ??= ""; s.AnnouncedUpdate ??= ""; s.HiddenUpdate ??= ""; s.CompanionReminder ??= ""; s.LastRunVersion ??= "";
         if (s.View is not ("details" or "list" or "icons")) s.View = d.View;
 
         s.Tabs = Texts(s.Tabs); s.Favorites = Texts(s.Favorites); s.RunHistory = Texts(s.RunHistory);

@@ -71,7 +71,7 @@ Wander is a single `.exe` file: there is no installer and nothing to set up. Win
 5. **Pin it** (optional). While Wander is running, right-click its icon in the taskbar and choose **Pin to taskbar**. You can also create a shortcut on your desktop or in the Start menu.
 6. **Choose what Wander takes over.** At the first start, a window explains each part (staying ready, folders and Win+E, administrator rights) before anything changes. If you keep administrator rights on, Windows then shows its own prompt: choose **Yes**. **Not now** leaves everything as it was, and you can change each part later in **Settings** (bottom of the sidebar).
 
-Wander checks for new versions at most every 12 hours (you can turn it off) and shows a small badge next to **Settings** when one is out. Nothing is installed without your click, see [Updates](#updates).
+Wander checks for new versions once an hour (you can turn it off). When one is out, an **Update available** card stays at the bottom of the sidebar, with a button that does everything. Nothing is installed without your click, see [Updates](#updates).
 
 ### Which file?
 
@@ -208,7 +208,7 @@ Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already
 
 Wander can tell you when a new version is out, and lets you install any published version, older ones included.
 
-- **What it does**: at most once every 12 hours it asks `api.github.com` for the public list of this repository's releases (one anonymous request, no identifier, nothing else is sent). Only stable releases count; drafts and pre-releases are ignored. You can turn it off in Settings → Updates and still check by hand in the Versions window.
+- **What it does**: at most once an hour it asks `api.github.com` for the public list of this repository's releases (one anonymous request, no identifier, nothing else is sent). Only stable releases count; drafts and pre-releases are ignored. You can turn it off in Settings → Updates and still check by hand in the Versions window.
 - **Nothing is installed without your click.** The Versions window shows each release with its date, the size you would download, and its notes (in your language when a translation is published, in English otherwise).
 - **Verification**: the download must come from a GitHub host over HTTPS, match the published size and SHA-256 (the release asset digest or `SHA256SUMS.txt`), be a Windows program, and report the version it is supposed to be. Otherwise nothing is replaced.
 - **Rollback**: the running exe is renamed to `Wander.exe.old`, the new one takes its place, Wander restarts, and the `.old` file is deleted at the next start. Your settings are untouched.

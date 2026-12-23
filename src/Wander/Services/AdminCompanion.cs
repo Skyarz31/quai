@@ -78,6 +78,20 @@ public static partial class AdminCompanion
     /// <summary>The copy is older than this Wander: it does not follow the updates by itself, because replacing it takes the Windows prompt.</summary>
     public static bool Outdated => InstalledVersion is { } v && typeof(AdminCompanion).Assembly.GetName().Version is { } mine && v < new Version(mine.Major, mine.Minor, mine.Build);
 
+    /// <summary>It only answers the Wander it was set up for: one that was moved or renamed since must be introduced again.</summary>
+    private static bool KnowsThisWander
+    {
+        get { try { return File.ReadAllLines(ForWhom) is { Length: >= 2 } l && SamePath(l[1], Environment.ProcessPath ?? ""); } catch { return true; } }
+    }
+
+    /// <summary>Installed, but too old or set up for another file: the Windows prompt is needed once more.</summary>
+    public static bool NeedsUpdate => IsInstalled && (Outdated || !KnowsThisWander);
+
+    /// <summary>Set up, updated or removed.</summary>
+    public static event Action? Changed;
+
+    private static bool Report(bool ok) { Changed?.Invoke(); return ok; }
+
     private static Version? VersionOf(string exe)
     {
         try { var i = FileVersionInfo.GetVersionInfo(exe); return new Version(i.FileMajorPart, i.FileMinorPart, i.FileBuildPart); }
@@ -97,10 +111,10 @@ public static partial class AdminCompanion
 
     /// <summary>Shows the Windows prompt and sets the companion up. False when declined or failed.</summary>
     public static Task<bool> InstallAsync() => Task.Run(() =>
-        RunElevated($"{InstallFlag} \"{WindowsIdentity.GetCurrent().Name}\" \"{Environment.ProcessPath}\"") == 0 && IsInstalled && !Outdated);
+        Report(RunElevated($"{InstallFlag} \"{WindowsIdentity.GetCurrent().Name}\" \"{Environment.ProcessPath}\"") == 0 && IsInstalled && !NeedsUpdate));
 
     /// <summary>Shows the Windows prompt and removes the task and the copy.</summary>
-    public static Task<bool> RemoveAsync() => Task.Run(() => !IsInstalled || RunElevated(RemoveFlag) == 0);
+    public static Task<bool> RemoveAsync() => Task.Run(() => Report(!IsInstalled || RunElevated(RemoveFlag) == 0));
 
     private static int RunElevated(string args)
     {

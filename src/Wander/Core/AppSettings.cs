@@ -86,6 +86,7 @@ public sealed class AppSettings
     public string KnownLatest { get; set; } = "";
     /// <summary>The newer version already announced by a message (each new version is announced once).</summary>
     public string AnnouncedUpdate { get; set; } = "";
+    public string HiddenUpdate { get; set; } = "";          // the version whose card in the sidebar was hidden
     /// <summary>The version of Wander that already said its administrator companion is an older one (said once per version).</summary>
     public string CompanionReminder { get; set; } = "";
     public string LastRunVersion { get; set; } = "";
