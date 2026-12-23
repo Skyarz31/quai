@@ -44,9 +44,7 @@ public static class Program
         // "Wander.exe --cleanup": removes every registry entry Wander may have created (Windows startup, default folder handler). Used by uninstall.
         if (Array.IndexOf(args, "--cleanup") >= 0)
         {
-            new DefaultHandler().Disable();
-            StartupRegistration.Set(false);
-            Views.TaskbarMenu.Remove();
+            Uninstaller.TakeBack();
             AdminCompanion.RemoveAsync().GetAwaiter().GetResult();   // shows the Windows prompt, only if it was set up
             return 0;
         }

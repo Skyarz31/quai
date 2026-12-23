@@ -61,9 +61,9 @@ internal static class TaskbarMenu
         return list;
     }
 
-    /// <summary>For <c>--cleanup</c>: Windows forgets the menu.</summary>
+    /// <summary>For <c>--cleanup</c> and "Uninstall Wander": Windows forgets the menu.</summary>
     public static void Remove()
     {
-        try { new Application(); var l = new JumpList(); JumpList.SetJumpList(Application.Current, l); l.Apply(); } catch { }
+        try { if (Application.Current == null) new Application(); var l = new JumpList(); JumpList.SetJumpList(Application.Current, l); l.Apply(); } catch { }
     }
 }

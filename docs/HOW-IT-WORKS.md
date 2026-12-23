@@ -75,7 +75,9 @@ A disk needs time to write a big file: about 50 seconds for 10 GB on a hard disk
 | Favorites and recent folders in the menu of the taskbar button | Windows' list for your account, not written in portable mode |
 | Administrator companion | `C:\Program Files\Wander` and one scheduled task |
 
-To undo everything except your settings, run `Wander.exe --cleanup`.
+**Settings > About > Uninstall…** takes all of it back, in this order: the administrator companion (if you refuse the Windows prompt, nothing changes), your account's registry, your settings if you ticked them, then `Wander.exe` itself. Windows does not delete a running program, so a hidden command line does it a moment after Wander has closed. It refuses to start while files are being copied or moved.
+
+To undo everything except your settings without a window, run `Wander.exe --cleanup`.
 
 ## Starting without .NET
 

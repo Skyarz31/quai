@@ -82,7 +82,7 @@ Each release also publishes `SHA256SUMS.txt` to verify your download.
 
 ### Uninstall
 
-**From version 1.4.4 (the next one):** open **Settings**, **About**, then click the red **Uninstall…** button.
+**From version 1.4.4:** open **Settings**, **About**, then click the red **Uninstall…** button.
 
 - Wander gives Windows its explorer back, then deletes itself. Your files are not touched.
 - Tick **Also delete my settings, favorites and labels** to leave nothing behind.

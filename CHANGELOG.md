@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## Next version
+
+### New
+- **Uninstall Wander from its settings.** A red button in **About** gives Windows its explorer back and deletes Wander, with your settings too if you ask for it. You can say why you are leaving: tick a reason or write your own, and send it on GitHub.
+
 ## 1.4.3
 
 ### New

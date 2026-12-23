@@ -259,6 +259,11 @@ public static class SettingsDialog
             {
                 try { Process.Start(new ProcessStartInfo("https://github.com/" + Updater.Repo) { UseShellExecute = true })?.Dispose(); } catch (Exception ex) { Toast.Show(ex.Message, true); }
             }))));
+        // last, alone and red: nobody clicks it by accident, and nobody has to look for it
+        var uninstall = Dialogs.MakeButton(Tr("Uninstall…"), (Style)Application.Current.Resources["DangerButton"]);
+        uninstall.Margin = new Thickness(0);
+        uninstall.Click += (_, _) => { w.Close(); owner.Dispatcher.BeginInvoke(new Action(() => UninstallWindow.Show(owner))); };
+        root.Children.Add(Card(null, Row(Tr("Uninstall Wander"), Tr("Gives Windows its explorer back and deletes Wander. Your files are not touched."), uninstall)));
         return root;
     }
 

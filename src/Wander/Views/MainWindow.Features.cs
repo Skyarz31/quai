@@ -355,6 +355,7 @@ public sealed partial class MainWindow
                 case "run": ShowRun(); break;
                 case "settings": SettingsDialog.Show(this); break;
                 case "setup": SetupWindow.Show(this); break;
+                case "uninstall": UninstallWindow.Show(this); break;
                 case "delete": Enqueue(new OperationJob(OpKind.Recycle, new[] { Environment.GetEnvironmentVariable("WANDER_DELETE_TEST")! })); break;   // the bench's own file
                 case "queue":   // the test's own folders: the first copy is held, so that the others wait
                     string work = Environment.GetEnvironmentVariable("WANDER_QUEUE_TEST")!;

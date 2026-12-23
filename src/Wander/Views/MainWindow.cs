@@ -475,6 +475,9 @@ public sealed partial class MainWindow : Window
         t.Start();
     }
 
+    /// <summary>A copy or a move is not over, paused or not: Wander must not be removed now.</summary>
+    internal bool HasUnfinishedWork => _queue.Jobs.Any(j => !j.IsFinished);
+
     /// <summary>An operation runs or waits for its turn (a paused one is offered again at the next start).</summary>
     private bool Working => _queue.Jobs.Any(j => !j.IsFinished) && !_queue.Jobs.Any(j => j.State == JobState.Paused);
 
