@@ -184,6 +184,11 @@ public sealed partial class MainWindow : Window
         var hint = new TextBlock { Text = Tr("Filter…"), Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         filterBox.Children.Add(hint);
+        var kinds = new Button { Content = "\uE71C", FontFamily = Skin.Icons, FontSize = 12, Width = 28, Height = 28, Style = (Style)Application.Current.Resources["IconButton"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 0), ToolTip = Tr("Show only images, videos, recent files…"), Focusable = false };
+        System.Windows.Automation.AutomationProperties.SetName(kinds, Tr("Show only images, videos, recent files…"));
+        kinds.Click += (_, _) => QuickFilters.Menu(_filter, kinds).IsOpen = true;
+        _filter.Padding = new Thickness(_filter.Padding.Left, _filter.Padding.Top, 32, _filter.Padding.Bottom);
+        filterBox.Children.Add(kinds);
         _filter.TextChanged += (_, _) => { hint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _view.SetFilter(_filter.Text); };
         var searchBtn = IconBtn("\uE721", Tr("Search in subfolders (Ctrl+E)"));
         searchBtn.Click += (_, _) => ShowSearch(_filter.Text);

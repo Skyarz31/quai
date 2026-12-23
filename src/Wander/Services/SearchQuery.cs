@@ -12,7 +12,7 @@ namespace Wander.Services;
 /// </summary>
 public sealed class SearchQuery
 {
-    public List<string> Words { get; } = new();
+    public List<string> Words { get; private set; } = new();
     public HashSet<string> Extensions { get; } = new(StringComparer.OrdinalIgnoreCase);
     public bool FoldersOnly { get; set; }
     public bool FilesOnly { get; set; }
@@ -25,9 +25,72 @@ public sealed class SearchQuery
     public bool HasFilters => Extensions.Count > 0 || FoldersOnly || FilesOnly || MinSize >= 0 || MaxSize >= 0 || From != null || To != null;
     public bool IsEmpty => Words.Count == 0 && !HasFilters && Content == null;
 
+    /// <summary>The same query with words that are compared without their accents (see <see cref="Fold"/>).</summary>
+    public SearchQuery Folded()
+    {
+        var q = (SearchQuery)MemberwiseClone();
+        q.Words = Words.Select(Fold).ToList();
+        return q;
+    }
+
+    private static readonly char[] Bases = MakeBases();
+    private static char[] MakeBases()
+    {
+        var map = new char[0x250];
+        for (int i = 0; i < map.Length; i++)
+        {
+            char c = char.ToLowerInvariant((char)i);
+            string parts = c < 0xC0 ? "" : c.ToString().Normalize(System.Text.NormalizationForm.FormD);
+            map[i] = parts.Length > 1 ? parts[0] : c;
+        }
+        return map;
+    }
+
+    /// <summary>Lower case without accents, one character for one: "École" and "ecole" are both "ecole". What people type to find a file rarely has every accent.</summary>
+    public static void Fold(ReadOnlySpan<char> text, Span<char> to)
+    {
+        text.ToLowerInvariant(to);
+        for (int i = 0; i < text.Length; i++) { char c = to[i]; if (c >= 0xC0 && c < Bases.Length) to[i] = Bases[c]; }
+    }
+
+    public static string Fold(string text)
+    {
+        // names written by a Mac keep the accent as a character of its own
+        foreach (char c in text) if (c is >= '\u0300' and <= '\u036F') { text = text.Normalize(System.Text.NormalizationForm.FormC); break; }
+        return string.Create(text.Length, text, (to, s) => Fold(s, to));
+    }
+
+    /// <summary>Does this item have every word in its name and pass the filters? For a short list; the search in subfolders has its own index.</summary>
+    public bool Matches(string name, bool isDir, long size, DateTime modified)
+    {
+        string plain = Fold(name);
+        foreach (var w in Words)
+        {
+            string word = Fold(w);
+            if (word.IndexOfAny(Wildcards) >= 0 ? !SearchIndex.Glob(plain, word) : !plain.Contains(word, StringComparison.Ordinal)) return false;
+        }
+        return !HasFilters || Accepts(plain, isDir, size, modified);
+    }
+    private static readonly char[] Wildcards = { '*', '?' };
+
+    /// <summary>The words of the filters in French; English ones always work.</summary>
+    private static string Plain(string v) => Fold(v) switch
+    {
+        "dossier" or "dossiers" or "folders" => "folder", "fichier" or "fichiers" or "files" => "file",
+        "images" or "photo" or "photos" or "picture" or "pictures" => "image", "videos" or "film" or "films" => "video",
+        "musique" or "music" or "son" or "sons" => "audio", "documents" => "document", "archives" => "archive",
+        "aujourd'hui" => "today", "hier" => "yesterday", "semaine" => "week", "mois" => "month", "an" or "annee" => "year",
+        var s => s,
+    };
+
+    private static bool TryDate(string v, out DateTime day) =>
+        DateTime.TryParseExact(v, new[] { "yyyy-MM-dd", "yyyy-M-d", "yyyy-MM" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out day)
+        || DateTime.TryParse(v, CultureInfo.CurrentCulture, DateTimeStyles.None, out day)              // 31/12/2025 as the user writes it
+        || DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out day);
+
     private static readonly Dictionary<string, string[]> Types = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["image"] = new[] { "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg", "ico", "heic", "raw" },
+        ["image"] = new[] { "png", "jpg", "jpeg", "gif", "bmp", "webp", "tif", "tiff", "svg", "ico", "heic", "raw", "jfif", "avif" },
         ["video"] = new[] { "mp4", "mkv", "avi", "mov", "wmv", "webm", "flv", "m4v", "mpg", "mpeg" },
         ["audio"] = new[] { "mp3", "wav", "flac", "ogg", "m4a", "aac", "wma", "opus" },
         ["document"] = new[] { "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "odt", "ods", "txt", "rtf", "md" },
@@ -43,6 +106,7 @@ public sealed class SearchQuery
             int colon = tok.IndexOf(':');
             string key = colon > 0 ? tok.Substring(0, colon).ToLowerInvariant() : "";
             string val = colon > 0 ? tok.Substring(colon + 1).Trim('"') : "";
+            if (key is "type" or "date") val = Plain(val);
             switch (key)
             {
                 case "type" when val.Length > 0:
@@ -123,10 +187,10 @@ public sealed class SearchQuery
             case "month": From = today.AddMonths(-1); return true;
             case "year": From = today.AddYears(-1); return true;
         }
-        if (v.StartsWith('>') && DateTime.TryParse(v.TrimStart('>', '='), CultureInfo.InvariantCulture, DateTimeStyles.None, out var after)) { From = after; return true; }
-        if (v.StartsWith('<') && DateTime.TryParse(v.TrimStart('<', '='), CultureInfo.InvariantCulture, DateTimeStyles.None, out var before)) { To = before; return true; }
+        if (v.StartsWith('>') && TryDate(v.TrimStart('>', '='), out var after)) { From = after; return true; }
+        if (v.StartsWith('<') && TryDate(v.TrimStart('<', '='), out var before)) { To = before; return true; }
         if (v.Length == 4 && int.TryParse(v, out int year) && year is > 1900 and < 3000) { From = new DateTime(year, 1, 1); To = new DateTime(year + 1, 1, 1); return true; }
-        if (DateTime.TryParse(v, CultureInfo.InvariantCulture, DateTimeStyles.None, out var day)) { From = day.Date; To = day.Date.AddDays(1); return true; }
+        if (TryDate(v, out var day)) { From = day.Date; To = day.Date.AddDays(1); return true; }
         return false;
     }
 

@@ -75,6 +75,66 @@ public class BrowseTests
         Assert.Equal("", PreviewFiles.Decode(new byte[4], 0));
     }
 
+    [Theory]
+    [InlineData("ecole", true)]
+    [InlineData("ÉCOLE", true)]
+    [InlineData("*.pdf", true)]
+    [InlineData("pdf ecole", true)]
+    [InlineData("type:document", true)]
+    [InlineData("type:documents ecole", true)]
+    [InlineData("type:image", false)]
+    [InlineData("type:dossier", false)]
+    [InlineData("date:semaine", true)]
+    [InlineData("date:hier", false)]
+    [InlineData("size:>100mb", false)]
+    [InlineData("*.txt", false)]
+    public void The_filter_knows_kinds_dates_and_forgets_accents(string text, bool shown) =>
+        Assert.Equal(shown, SearchQuery.Parse(text).Matches("Mon école.pdf", false, 1000, DateTime.Now));
+
+    [Fact]
+    public void Accents_do_not_matter_and_a_mac_name_is_found()
+    {
+        Assert.Equal("ecole", SearchQuery.Fold("ÉcoLe"));
+        Assert.Equal("ecole", SearchQuery.Fold("e\u0301cole"));
+        Assert.Equal("naive œuf 日本", SearchQuery.Fold("Naïve Œuf 日本"));
+        string d = Folder(), other = Folder();
+        try
+        {
+            File.WriteAllText(Path.Combine(d, "E\u0301cole.txt"), ""); File.WriteAllText(Path.Combine(d, "école 2.txt"), "");
+            File.WriteAllBytes(Path.Combine(other, "ecole 3.txt"), new byte[] { (byte)'u', (byte)'n', (byte)' ', 0xE9, (byte)'t', 0xE9 });
+            var index = new SearchIndex(d, other);            // two folders in one index, like the drives of This PC
+            index.BuildAsync(default).GetAwaiter().GetResult();
+            Assert.Equal(3, index.Search("ecole", 10, default).Count);
+            Assert.Equal(3, index.Search("école", 10, default).Count);
+            Assert.Equal(other, index.Search("ecole 3", 10, default).Single().Dir);
+            if (PreviewFiles.Ansi.CodePage == 1252) Assert.Equal("1: un été", SearchIndex.FindInFile(Path.Combine(other, "ecole 3.txt"), "été", default));
+        }
+        finally { Directory.Delete(d, true); Directory.Delete(other, true); }
+    }
+
+    [Fact]
+    public void Dates_can_be_written_in_the_language_of_the_user()
+    {
+        var before = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo("fr-BE");
+            Assert.Equal(new DateTime(2025, 2, 1), SearchQuery.Parse("date:>1/02/2025").From);
+            Assert.Equal(new DateTime(2025, 2, 1), SearchQuery.Parse("date:>2025-02-01").From);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = before; }
+    }
+
+    [Fact]
+    public void Quick_filters_write_in_the_box()
+    {
+        Assert.Equal("cat type:image", QuickFilters.Toggle("cat", "type:image"));
+        Assert.Equal("cat type:video", QuickFilters.Toggle("cat type:image", "type:video"));
+        Assert.Equal("cat", QuickFilters.Toggle("cat type:video", "type:video"));
+        Assert.Equal("type:video date:week", QuickFilters.Toggle("type:video", "date:week"));
+        foreach (var (_, word) in QuickFilters.Choices().SelectMany(g => g)) Assert.True(SearchQuery.Parse(word).HasFilters, word);
+    }
+
     [Fact]
     public void Media_clock() => Assert.Equal(("0:07", "12:05", "1:02:03"), (MediaView.Clock(TimeSpan.FromSeconds(7)), MediaView.Clock(new TimeSpan(0, 12, 5)), MediaView.Clock(new TimeSpan(1, 2, 3))));
 }

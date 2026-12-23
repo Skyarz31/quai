@@ -47,6 +47,7 @@ public sealed partial class FolderView : Grid
     private string _path = "";
     private string? _selectName;
     private string _filter = "";
+    private SearchQuery? _query;
     private bool _loaded;
     private string _view = "";
 
@@ -314,7 +315,7 @@ public sealed partial class FolderView : Grid
     public Action<FileItem>? FileActivated { get; set; }
 
     private bool Passes(FileItem i) =>
-        (_itemFilter == null || i.IsDir || _itemFilter(i)) && (_filter.Length == 0 || i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+        (_itemFilter == null || i.IsDir || _itemFilter(i)) && (_query == null || _query.Matches(i.Name, i.IsDir, i.Size, i.Modified));
 
     private void UpdateMessage()
     {
@@ -423,6 +424,8 @@ public sealed partial class FolderView : Grid
         text = text.Trim();
         if (text == _filter) return;
         _filter = text;
+        _query = text.Length == 0 ? null : SearchQuery.Parse(text);          // the words of the search window work here too: *.pdf, type:image, date:week
+        if (_query is { Content: { } inside }) { _query.Words.Add(inside.ToLowerInvariant()); _query.Content = null; }      // only names are looked at here
         if (!_loaded) return;
         var keep = Selected;
         ReplaceShown();
@@ -454,8 +457,10 @@ public sealed partial class FolderView : Grid
         SortChanged?.Invoke(column);                     // the window resorts this view
     }
 
-    /// <summary>By name; the Downloads folder shows what came last first.</summary>
-    internal static (string Column, bool Descending) DefaultSort(string path) => IsDownloads(path) ? ("date", true) : ("name", false);
+    private static readonly string RecentPath = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+
+    /// <summary>By name; the Downloads folder shows what came last first, and Recent what was opened last.</summary>
+    internal static (string Column, bool Descending) DefaultSort(string path) => IsDownloads(path) || (RecentPath.Length > 0 && string.Equals(path, RecentPath, StringComparison.OrdinalIgnoreCase)) ? ("date", true) : ("name", false);
 
     /// <summary>By date, Downloads is in order of arrival (see <see cref="Sorting.Arrived"/>).</summary>
     internal static string OrderOf(string path, string column) => column == "date" && IsDownloads(path) ? Sorting.Arrived : column;
@@ -1258,7 +1263,7 @@ public sealed partial class FolderView : Grid
         item.Icon = null;
         var cmp = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
         _all.Insert(Sorting.InsertIndex(_all, item, cmp), item);
-        if (shown || (_filter.Length > 0 && newName.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)))
+        if (shown || Passes(item))
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
         _list.SelectedItem = item;
         ScrollTo(item);

@@ -957,15 +957,15 @@ public class SearchReferenceTests
                     var q = SearchQuery.Parse(text);
                     var expected = all.Where(f =>
                     {
-                        var n = f.Name.ToLowerInvariant();
-                        return q.Words.All(w => w.IndexOfAny(new[] { '*', '?' }) >= 0 ? SearchIndex.Glob(n, w) : n.Contains(w, StringComparison.Ordinal))
+                        var n = SearchQuery.Fold(f.Name);
+                        return q.Folded().Words.All(w => w.IndexOfAny(new[] { '*', '?' }) >= 0 ? SearchIndex.Glob(n, w) : n.Contains(w, StringComparison.Ordinal))
                             && q.Accepts(n, f is DirectoryInfo, f is FileInfo fi ? fi.Length : 0, f.LastWriteTime);
                     })
-                    .OrderBy(f => Rank(f.Name.ToLowerInvariant(), q.Words.Count > 0 ? q.Words[0] : ""))
+                    .OrderBy(f => Rank(SearchQuery.Fold(f.Name), q.Words.Count > 0 ? SearchQuery.Fold(q.Words[0]) : ""))
                     .ThenBy(f => Math.Min(f.Name.Length, 500))
                     .ThenBy(f => f.FullName.Count(c => c == '\\'))
-                    .ThenBy(f => f.Name.ToLowerInvariant(), StringComparer.Ordinal)
-                    .ThenBy(f => Path.GetDirectoryName(f.FullName), StringComparer.Ordinal)
+                    .ThenBy(f => SearchQuery.Fold(f.Name), StringComparer.Ordinal)
+                    .ThenBy(f => Path.GetDirectoryName(f.FullName), StringComparer.Ordinal).ThenBy(f => f.Name, StringComparer.Ordinal)
                     .Take(max).Select(f => f.FullName).ToList();
                     var got = index.Search(q, max, default).Select(h => Path.Combine(h.Dir, h.Name)).ToList();
                     Assert.True(expected.SequenceEqual(got), $"'{text}' max {max}: expected {expected.Count}, got {got.Count}, first {expected.FirstOrDefault()} / {got.FirstOrDefault()}");
