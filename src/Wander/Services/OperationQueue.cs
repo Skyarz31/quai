@@ -573,7 +573,7 @@ public static class FileOperations
                 dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, Tr(" - Copy"), job.InFlight.ContainsKey));
                 goto free;
             }
-            if (!busy && (job.ResumeMode || job.Only != null) && LooksFinished(src, dest) && (!move || SameContent(job, src, dest)))
+            if (!busy && (job.ResumeMode || job.Only != null) && LooksFinished(src, dest) && (!move && !job.ResumeMode || SameContent(job, src, dest)))      // after a power cut a file can have its size and date but only zeros inside
             {
                 // already copied: a move still has to remove the original
                 if (move)
@@ -585,6 +585,12 @@ public static class FileOperations
                 Interlocked.Add(ref job.DoneBytes, known is FileInfo kd ? kd.Length : SafeLength(dest));
                 Interlocked.Increment(ref job.DoneItems);
                 return;
+            }
+            // a small file cut short by the interruption: finished without a question, it holds nothing that the source has not
+            if (!busy && job.ResumeMode && HalfWritten(src, dest))
+            {
+                File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); File.Delete(PathUtil.ToLong(dest));
+                goto free;
             }
             // merging two folders that hold the very same file: nothing to ask
             if (!busy && !move && known != null && job.ResolveFolder != null && job.Remembered == null && LooksFinished(src, dest) && SameContent(job, src, dest)) { Skipped(); return; }
@@ -683,6 +689,26 @@ public static class FileOperations
         {
             FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
             return s.Length == d.Length && Math.Abs((s.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds) < 2;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Whether a file holds only the beginning of another, or zeros where the rest was to be written. Big files are written under another name.</summary>
+    internal static bool HalfWritten(string src, string dest)
+    {
+        try
+        {
+            FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
+            if (d.Length > s.Length || d.Length > 64 << 20 || (d.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            using var a = s.OpenRead();
+            using var b = d.OpenRead();
+            byte[] x = new byte[1 << 16], y = new byte[1 << 16];
+            for (int n; (n = b.ReadAtLeast(y, y.Length, false)) > 0;)
+            {
+                a.ReadExactly(x, 0, n);
+                for (int i = 0; i < n; i++) if (y[i] != 0 && y[i] != x[i]) return false;
+            }
+            return true;
         }
         catch { return false; }
     }

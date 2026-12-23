@@ -175,6 +175,24 @@ public class ReplaceAndLinkTests
     }
 
     [Fact]
+    public void Resuming_finishes_half_written_files_without_asking_but_asks_for_the_users_own()
+    {
+        using var t = new TempDir();
+        foreach (var n in new[] { "empty", "begun", "zeros", "mine", "longer" }) t.Write("s/" + n, "content");
+        t.Write("d/s/empty", ""); t.Write("d/s/begun", "cont"); t.Write("d/s/zeros", "con\0\0\0\0"); t.Write("d/s/mine", "other"); t.Write("d/s/longer", "content and more");
+        var asked = new List<string>();
+        var job = new OperationJob(OpKind.Copy, new[] { t.Combine("s") }, t.Combine("d"))
+        {
+            ResumeMode = true,
+            ResolveConflict = i => { lock (asked) asked.Add(Path.GetFileName(i.Dest)); return Task.FromResult(Say(ConflictChoice.Skip)); },
+        };
+        FileOperations.Run(job);
+        Assert.Equal(new[] { "longer", "mine" }, asked.OrderBy(n => n));
+        foreach (var n in new[] { "empty", "begun", "zeros" }) Assert.Equal("content", File.ReadAllText(t.Combine("d", "s", n)));
+        Assert.Equal("other", File.ReadAllText(t.Combine("d", "s", "mine")));
+    }
+
+    [Fact]
     public void A_retry_goes_on_in_the_folder_that_was_given_another_name()
     {
         using var t = new TempDir();

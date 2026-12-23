@@ -20,6 +20,8 @@ public sealed class ReplacedFiles
     private readonly FastRecycle.Session _bin = new();
     private readonly List<(string Path, BinInfo Bin)> _kept = new();
 
+    private bool _room;
+
     public int Count { get { lock (_gate) return _kept.Count; } }
 
     /// <summary>Whether this file would go to the bin (asked before the question is shown).</summary>
@@ -36,7 +38,8 @@ public sealed class ReplacedFiles
         path = PathUtil.Plain(path);
         lock (_gate)
         {
-            if (!Room(path) || _bin.Link(path) is not { } b) return null;
+            if (_kept.Count % 64 == 0) _room = Room(path);      // asked now and then: thousands of small files in a row
+            if (!_room || _bin.Link(path) is not { } b) return null;
             _kept.Add((path, b));
             return b;
         }
