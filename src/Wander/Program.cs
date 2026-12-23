@@ -33,6 +33,9 @@ public static class Program
             companion.InitializeComponent();
             return companion.Run();
         }
+        // "Wander.exe --give-back pid": shows again the windows of other programs that this Wander hid, if it is stopped before it answers (see HiddenWindows). No window.
+        int gb = Array.IndexOf(args, HiddenWindows.Flag);
+        if (gb >= 0) return gb + 1 < args.Length && int.TryParse(args[gb + 1], out int guarded) ? HiddenWindows.Guard(guarded) : 1;
         // "Wander.exe --cleanup": removes every registry entry Wander may have created (Windows startup, default folder handler). Used by uninstall.
         if (Array.IndexOf(args, "--cleanup") >= 0)
         {

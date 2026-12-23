@@ -87,6 +87,13 @@ public sealed class Sidebar : Grid
         _ = LoadDrivesAsync();
     }
 
+    /// <summary>Its window is closed for good: nothing keeps it in memory.</summary>
+    public void Detach()
+    {
+        NavRow.ChevronClicked -= OnChevron;
+        _driveTimer.Stop();
+    }
+
     private NavNode? NodeAt(MouseEventArgs e)
     {
         var c = ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) as ListBoxItem;

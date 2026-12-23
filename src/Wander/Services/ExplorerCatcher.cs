@@ -94,6 +94,7 @@ public static class ExplorerCatcher
     {
         long style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         if ((style & WS_EX_LAYERED) != 0 || !Concealed.Add(hwnd)) return;      // not one of ours to change, or done already
+        HiddenWindows.Mark(hwnd);      // if Wander is stopped right now, the next one shows it again
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(style | WS_EX_LAYERED));
         SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
     }
@@ -101,9 +102,8 @@ public static class ExplorerCatcher
     private static void Reveal(IntPtr hwnd)
     {
         if (!Concealed.Remove(hwnd) || !IsWindow(hwnd)) return;
-        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_LAYERED));
-        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x400 /* INVALIDATE | ERASE | ALLCHILDREN | FRAME */);
+        HiddenWindows.Unmark(hwnd);
+        HiddenWindows.ShowAgain(hwnd);
     }
 
     private enum Look { NotYet, Leave, Taken }
@@ -192,6 +192,5 @@ public static class ExplorerCatcher
     [DllImport("user32.dll")] private static extern long GetWindowLongPtrW(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
-    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
     [DllImport("user32.dll")] private static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
 }

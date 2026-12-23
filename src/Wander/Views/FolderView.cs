@@ -1409,6 +1409,7 @@ public sealed partial class FolderView : Grid
 
     public void Detach()
     {
+        AppSettings.Changed -= OnSettingsChanged;      // or every Open and Save window would stay in memory
         _cts?.Cancel();
         _cloudCts?.Cancel(); _cloudTimer.Stop();
         if (_watcher != null) { _watcher.EnableRaisingEvents = false; _watcher.Dispose(); _watcher = null; }
