@@ -12,7 +12,7 @@ public sealed record Palette(
     Color Bg, Color Panel, Color Raised, Color Hover, Color Line, Color LineStrong,
     Color Text, Color Muted, Color Faint, Color Accent, Color OnAccent,
     Color Danger, Color Warn, Color Ok, Color Thumb, Color Accent2,
-    Color? Select = null);
+    Color? Select = null, Color? Fill = null, Color? Link = null);
 
 public static class Skin
 {
@@ -21,19 +21,19 @@ public static class Skin
 
     public static readonly Palette Snow = new("snow", false,
         C("F6F6F9"), C("ECECF1"), C("FFFFFF"), C("E5E5EB"), C("E0E0E7"), C("C6C6CE"),
-        C("1D1D1F"), C("66666C"), C("8E8E96"), C("0071E3"), C("FFFFFF"),
+        C("1D1D1F"), C("66666C"), C("74747C"), C("0071E3"), C("FFFFFF"),
         C("E5372E"), C("946F00"), C("248A3D"), C("FFFFFF"), C("0071E3"));
 
     public static readonly Palette Midnight = new("midnight", true,
         C("1C1C1E"), C("252527"), C("2C2C2E"), C("3A3A3C"), C("38383B"), C("545458"),
-        C("F5F5F7"), C("A2A2A9"), C("77777E"), C("0A84FF"), C("FFFFFF"),
+        C("F5F5F7"), C("A2A2A9"), C("8E8E96"), C("0A84FF"), C("FFFFFF"),
         C("FF453A"), C("FFD60A"), C("30D158"), C("636366"), C("0A84FF"));
 
     // Vice City = the two colors of the GTA VI logo: blue #395FCE and pink #FF8395. Light and flat (no neon, no glow, no purple, no dark navy):
     // a pale blue window, white cards, blue for everything that is "active" (links, sort arrow, buttons, focus), pink for selection and gradients.
     public static readonly Palette ViceDay = new("vice-day", false,
         C("E4EBFF"), C("D3DEFC"), C("FFFFFF"), C("D9E3FF"), C("C3D1F5"), C("97ACE6"),
-        C("101B45"), C("45558F"), C("7A89BA"), C("395FCE"), C("FFFFFF"),
+        C("101B45"), C("45558F"), C("6071AB"), C("395FCE"), C("FFFFFF"),
         C("C23A2E"), C("A86200"), C("1E8A6E"), C("395FCE"), C("FF8395"),
         Select: Color.FromArgb(66, 0xFF, 0x83, 0x95));
 
@@ -91,7 +91,7 @@ public static class Skin
 
     public static void ApplyFromSettings()
     {
-        Apply(PaletteFor(AppSettings.Current.Theme));
+        Apply(Accents.Over(PaletteFor(AppSettings.Current.Theme), AppSettings.Current.Accent));
     }
 
     /// <summary>
@@ -125,8 +125,8 @@ public static class Skin
         bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
         // White text on a filled button, or colored text on a card, needs a contrast of 4.5: the vivid tones are not enough, hence these
         // darker (fills) and lighter (texts) variants. Same values as SZ Uninstaller.
-        Set("TFill", dark ? C("0868D2") : p.Accent); Set("TDangerFill", vice ? p.Danger : C("D32F26"));
-        Set("TLink", dark ? C("6CB4FF") : vice ? p.Accent : C("0060C2"));
+        Set("TFill", p.Fill ?? (dark ? C("0868D2") : p.Accent)); Set("TDangerFill", vice ? p.Danger : C("D32F26"));
+        Set("TLink", p.Link ?? (dark ? C("6CB4FF") : vice ? p.Accent : C("0060C2")));
         Set("TDanger", dark ? C("FF6961") : vice ? p.Danger : C("D32F26")); Set("TWarn", p.Warn); Set("TOk", p.Ok);
         Set("TThumb", p.Thumb); Set("TAccent2", p.Accent2);
         var grad = new LinearGradientBrush(p.Accent, p.Accent2, 0);
@@ -170,7 +170,7 @@ public static class Skin
         var white = Colors.White;
         var d = new ResourceDictionary();
         void Set(string key, Color c) { d[key + "Brush"] = Freeze(c); d[key + "Color"] = c; }
-        Set("TText", white); Set("TMuted", A(white, 225)); Set("TFaint", A(white, 170));
+        Set("TText", white); Set("TMuted", A(white, 225)); Set("TFaint", A(white, 205));
         Set("TSelect", p.Accent2); Set("TOverlay", A(white, 40)); Set("TLine", A(white, 60)); Set("TLineStrong", A(white, 90));
         Set("TAccent", p.Text); Set("TOnAccent", p.Accent); Set("TLink", p.Text);
         var g = new LinearGradientBrush(white, p.Accent2, 45); g.Freeze(); d["TAccentGradBrush"] = g;

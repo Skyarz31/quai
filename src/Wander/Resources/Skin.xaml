@@ -904,6 +904,36 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <!-- Dot of the accent color picker: a ring around the chosen one -->
+    <Style x:Key="ColorDot" TargetType="RadioButton">
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="RadioButton">
+                    <Grid Width="30" Height="30" Background="Transparent">
+                        <Ellipse x:Name="Ring" Stroke="{TemplateBinding Background}" StrokeThickness="2" Margin="1" Opacity="0" />
+                        <Ellipse x:Name="Dot" Fill="{TemplateBinding Background}" Width="18" Height="18" RenderTransformOrigin="0.5,0.5"><Ellipse.RenderTransform><ScaleTransform x:Name="Size" /></Ellipse.RenderTransform></Ellipse>
+                        <TextBlock Text="{TemplateBinding Content}" Foreground="White" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" />
+                        <Ellipse x:Name="Focus" Stroke="{DynamicResource TTextBrush}" StrokeThickness="1" StrokeDashArray="2 2" Visibility="Collapsed" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Trigger.EnterActions><BeginStoryboard><Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Size" Storyboard.TargetProperty="ScaleX" To="1.15" Duration="0:0:0.12" /><DoubleAnimation Storyboard.TargetName="Size" Storyboard.TargetProperty="ScaleY" To="1.15" Duration="0:0:0.12" />
+                            </Storyboard></BeginStoryboard></Trigger.EnterActions>
+                            <Trigger.ExitActions><BeginStoryboard><Storyboard>
+                                <DoubleAnimation Storyboard.TargetName="Size" Storyboard.TargetProperty="ScaleX" To="1" Duration="0:0:0.15" /><DoubleAnimation Storyboard.TargetName="Size" Storyboard.TargetProperty="ScaleY" To="1" Duration="0:0:0.15" />
+                            </Storyboard></BeginStoryboard></Trigger.ExitActions>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Ring" Property="Opacity" Value="1" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Focus" Property="Visibility" Value="Visible" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="ThemeTile" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="Cursor" Value="Hand" />

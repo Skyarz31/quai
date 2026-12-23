@@ -1,7 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 
 namespace Wander.Views;
 
@@ -33,6 +36,37 @@ internal static class Motion
         var t = Shift(e);
         t.BeginAnimation(TranslateTransform.XProperty, dx == 0 ? null : Anim(dx, 0, ms));
         t.BeginAnimation(TranslateTransform.YProperty, dy == 0 ? null : Anim(dy, 0, ms));
+    }
+
+    /// <summary>
+    /// Changes the colors of the whole application under a picture of what was there, which then fades: a new theme flows in instead of flashing.
+    /// </summary>
+    public static void CrossFade(Action change)
+    {
+        var covers = new List<(Panel Host, Image Cover)>();
+        if (Skin.AnimationsOn)
+            foreach (Window w in Application.Current.Windows)
+            {
+                if (!w.IsVisible || w.WindowState == WindowState.Minimized || w.Content is not Grid root || root.ActualWidth < 1 || root.ActualHeight < 1) continue;
+                try
+                {
+                    var dpi = VisualTreeHelper.GetDpi(root);
+                    var size = new Size(root.ActualWidth, root.ActualHeight);
+                    var draw = new DrawingVisual();
+                    using (var dc = draw.RenderOpen()) dc.DrawRectangle(new VisualBrush(root) { Stretch = Stretch.Fill }, null, new Rect(size));
+                    var shot = new RenderTargetBitmap((int)Math.Ceiling(size.Width * dpi.DpiScaleX), (int)Math.Ceiling(size.Height * dpi.DpiScaleY), dpi.PixelsPerInchX, dpi.PixelsPerInchY, PixelFormats.Pbgra32);
+                    shot.Render(draw);
+                    shot.Freeze();
+                    var cover = new Image { Source = shot, Stretch = Stretch.Fill, IsHitTestVisible = false };
+                    Panel.SetZIndex(cover, 1000);
+                    Grid.SetColumnSpan(cover, Math.Max(1, root.ColumnDefinitions.Count)); Grid.SetRowSpan(cover, Math.Max(1, root.RowDefinitions.Count));
+                    root.Children.Add(cover);
+                    covers.Add((root, cover));
+                }
+                catch { /* no picture (memory): the colors change at once */ }
+            }
+        change();
+        foreach (var (host, cover) in covers) Leave(cover, () => host.Children.Remove(cover), ms: 260);
     }
 
     /// <summary>Fades out towards (dx, dy), then runs <paramref name="done"/> (at once when animations are off).</summary>

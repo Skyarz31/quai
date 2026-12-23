@@ -32,6 +32,7 @@ public sealed class AppSettings
 {
     public string Language { get; set; } = "auto";       // auto | en | fr
     public string Theme { get; set; } = "vice";          // vice | system | light | dark
+    public string Accent { get; set; } = "";             // "" = the color of the theme, or "RRGGBB"
     public string Palette { get; set; } = "v2";          // obsolete (older versions: vice | classic), kept as a migration marker
     public string Density { get; set; } = "comfortable"; // comfortable | compact
     public string View { get; set; } = "details";        // details | list | icons

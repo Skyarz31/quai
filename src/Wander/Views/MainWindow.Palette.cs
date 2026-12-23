@@ -123,7 +123,7 @@ public sealed partial class MainWindow
     public void SetTheme(string theme)
     {
         AppSettings.Current.Theme = theme;
-        Skin.ApplyFromSettings();
+        Motion.CrossFade(Skin.ApplyFromSettings);
         AppSettings.Notify(raise: false);
     }
 

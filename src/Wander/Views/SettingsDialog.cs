@@ -130,7 +130,7 @@ public static class SettingsDialog
             tile.Children.Add(new TextBlock { Text = name, FontSize = 13, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 9, 0, 0) });
             var b = new RadioButton { Style = (Style)Application.Current.Resources["ThemeTile"], Content = tile, GroupName = "Themes", IsChecked = s.Theme == v, Margin = new Thickness(0, 0, 10, 0) };
             AutomationProperties.SetName(b, name);
-            b.Checked += (_, _) => { s.Theme = v; Skin.ApplyFromSettings(); AppSettings.Notify(raise: false); _changed?.Invoke(); };
+            b.Checked += (_, _) => { s.Theme = v; Motion.CrossFade(Skin.ApplyFromSettings); AppSettings.Notify(raise: false); _changed?.Invoke(); };
             themes.Children.Add(b);
         }
         var themeBox = new StackPanel();
@@ -143,6 +143,7 @@ public static class SettingsDialog
         var langs = new List<(string, string)> { ("auto", Tr("System")) };
         langs.AddRange(Loc.Languages.Select(l => (l.Code, l.Name)));
         root.Children.Add(Card(null,
+            Row(Tr("Accent color"), Tr("Buttons, links and selection."), AccentDots(s)),
             Row(Tr("Language"), Tr("Applies after a restart of Wander."), Choice(langs.ToArray(), s.Language,
                 v => { s.Language = v; AppSettings.Notify(raise: false); _needsRestart = true; })),
             Row(Tr("Interface size"), Tr("Enlarges every text and button."), Segmented(new[] { ("100", "100 %"), ("115", "115 %"), ("130", "130 %"), ("150", "150 %") }, s.UiScale.ToString(),
@@ -150,6 +151,29 @@ public static class SettingsDialog
             Row(Tr("Density"), Tr("Compact fits more files on the screen."), Segmented(new[] { ("comfortable", Tr("Comfortable")), ("compact", Tr("Compact")) }, s.Density,
                 v => { s.Density = v; AppSettings.Notify(); }))));
         return root;
+    }
+
+    /// <summary>One dot per accent color; the first gives the theme its own color back.</summary>
+    private static FrameworkElement AccentDots(AppSettings s)
+    {
+        var dots = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (hex, name) in Accents.All)
+        {
+            string v = hex, label = Tr(name);
+            var b = new RadioButton { Style = (Style)Application.Current.Resources["ColorDot"], GroupName = "Accent", IsChecked = string.Equals(s.Accent, v, StringComparison.OrdinalIgnoreCase), ToolTip = label };
+            void Paint() => b.Background = new SolidColorBrush(Accents.Parse(v) ?? Skin.PaletteFor(s.Theme).Accent);
+            Paint();
+            if (v.Length == 0)
+            {
+                b.Content = "A";      // "automatic"
+                Skin.Applied += Paint;
+                b.Unloaded += (_, _) => Skin.Applied -= Paint;
+            }
+            AutomationProperties.SetName(b, label);
+            b.Checked += (_, _) => { s.Accent = v; Motion.CrossFade(Skin.ApplyFromSettings); AppSettings.Notify(raise: false); _changed?.Invoke(); };
+            dots.Children.Add(b);
+        }
+        return dots;
     }
 
     private static UIElement Files()

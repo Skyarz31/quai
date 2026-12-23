@@ -20,7 +20,7 @@ Each palette has 18 roles. Vice City is a single light palette (the dark Vice ni
 | LineStrong (window border, menus) | `#97ACE6` | `#97ACE6` | `#545458` | `#C6C6CE` |
 | Text | `#101B45` | `#101B45` | `#F5F5F7` | `#1D1D1F` |
 | Muted | `#45558F` | `#45558F` | `#A2A2A9` | `#66666C` |
-| Faint | `#7A89BA` | `#7A89BA` | `#77777E` | `#8E8E96` |
+| Faint | `#6071AB` | `#6071AB` | `#8E8E96` | `#74747C` |
 | Accent | `#395FCE` | `#395FCE` | `#0A84FF` | `#0071E3` |
 | OnAccent | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` | `#FFFFFF` |
 | Accent2 (gradient end) | `#FF8395` | `#FF8395` | `#0A84FF` | `#0071E3` |
@@ -125,7 +125,11 @@ Family: `Segoe UI Variable Text, Segoe UI, Microsoft YaHei UI, Microsoft JhengHe
 
 **Search field.** `ui:TextBox`, width 260, placeholder, clear cross; `Line` border, focus: Accent border. Toolbar in a `WrapPanel`, items spaced 14 px between groups and 6 px under each line.
 
-**Scroll bars.** The thin WPF-UI theme bar, which overlays the content (no width reserved in lists). No custom style: the colors come from the overridden theme keys (`ControlStrongFillColorDefault` = Muted, disabled = Faint).
+**Scroll bars.** 12 px overlay strip, thumb `Faint` at 55 %, 4 px wide at rest and 8 px under the mouse (120 ms). The Details columns stop 14 px before the edge so the bar never covers a size.
+
+**Accent color.** `Accents.Over` lays the user's color over a theme and moves it until white text on it has a contrast of 4.5. Vice City turns to the chosen hue as a whole.
+
+**Motion.** `Motion.Enter` / `Leave` / `CrossFade`: 120 to 260 ms, ease out, never in the way of the content, off when Windows animations are off.
 
 **Tooltips.** WPF-UI tooltip, system font (global override of `TextElement`, `TextBlock`, `ContextMenu`, `MenuItem`, `ToolTip`); no custom style, colors inherited from the overridden theme keys (`Raised` background, `Line` border, Text text). A tooltip explains the "why" (e.g. the "to check" badge).
 

@@ -29,4 +29,40 @@ public class InterfaceTests
         var narrow = ColumnModel.Fit(420);
         Assert.Equal(0, narrow[type]); Assert.True(narrow[size] > 0); Assert.True(narrow[date] > 0); Assert.True(narrow[0] >= ColumnModel.All[0].MinWidth);
     }
+
+    [Fact]
+    public void Every_accent_color_stays_readable_in_every_theme()
+    {
+        foreach (string theme in new[] { "light", "dark", "vice" })
+            foreach (var (hex, name) in Accents.All)
+            {
+                var p = Accents.Over(Skin.PaletteFor(theme), hex);
+                if (hex.Length == 0) { Assert.Same(Skin.PaletteFor(theme), p); continue; }
+                string at = $"{name} on {theme}";
+                Assert.True(Accents.Contrast(p.Fill!.Value, p.OnAccent) >= 4.5, "button text, " + at);
+                Assert.True(Accents.Contrast(p.Link!.Value, p.Panel) >= 4.5, "link, " + at);
+                Assert.True(Accents.Contrast(p.Text, p.Bg) >= 7, "text, " + at);
+                Assert.True(Accents.Contrast(p.Muted, p.Raised) >= 4.5, "secondary text, " + at);
+                Assert.True(Accents.Contrast(p.Faint, p.Raised) >= 4, "faint text, " + at);
+            }
+        Assert.Null(Accents.Parse("not a color")); Assert.Null(Accents.Parse("12345Z")); Assert.Null(Accents.Parse(null));
+    }
+
+    [Theory]
+    [InlineData(new[] { 40.0, 60, 50 }, 200, 0)]
+    [InlineData(new[] { 40.0, 60, 50 }, 130, 1)]
+    [InlineData(new[] { 40.0, 60, 50 }, 75, 2)]
+    [InlineData(new[] { 40.0, 60, 500 }, 75, 2)]
+    [InlineData(new[] { 500.0 }, 75, 0)]
+    public void The_address_leaves_out_whole_folders_from_the_start(double[] parts, double room, int hidden) =>
+        Assert.Equal(hidden, TailPanel.Hide(parts, 20, room));
+
+    [Fact]
+    public void Shortcut_page_has_no_empty_line_and_no_double()
+    {
+        var rows = ShortcutSheet.Groups().SelectMany(g => g.Rows).ToList();
+        Assert.All(rows, r => { Assert.NotEqual("", r.What); Assert.NotEqual("", r.Keys); });
+        Assert.Equal(rows.Count, rows.Select(r => r.What).Distinct().Count());
+        Assert.Equal("Ctrl+Shift+Del", KeyNames.Local("Ctrl+Shift+Del"));      // tests run in English
+    }
 }
