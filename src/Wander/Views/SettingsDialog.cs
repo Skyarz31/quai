@@ -204,14 +204,14 @@ public static class SettingsDialog
                     bool ok = exe != null && (on ? dh.Enable(exe) : dh.Disable());
                     if (!ok) Toast.Show(Tr("Could not change the folder association."), true);
                     else { s.DefaultHandler = on; AppSettings.Notify(raise: false); }
-                }), Tr("Off by default. When on, Wander becomes the default action for folders and drives for programs that open them (keys HKCU\\Software\\Classes\\Directory and Drive, no administrator rights). Win+E, This PC and the Recycle Bin open in Wander too. Turn it off here to restore everything exactly as before. The desktop, the taskbar and the Control Panel stay with Windows.")),
+                }), Tr("Off by default. When on, Wander becomes the default action for folders and drives for programs that open them, without administrator rights. Win+E, This PC and the Recycle Bin open in Wander too. Turn it off here to restore everything exactly as before. The desktop, the taskbar and the Control Panel stay with Windows.")),
             Row(Tr("Open and Save windows in Wander"), Tr("When Chrome, Word or another program asks for a file."), Switch(s.WanderFileDialogs, on => { s.WanderFileDialogs = on; AppSettings.Notify(raise: false); if (on && SystemWatch.Leading) DialogCatcher.Start(); else DialogCatcher.Stop(); }),
                 Tr("On by default, while Wander runs. When a program (Chrome, Word…) opens the Windows Open, Save as or Select folder window, Wander shows its own in its place and hands your choice back to it. Nothing is installed in the programs and nothing is written to Windows. Programs running as administrator keep the Windows window, unless the option below is on."))));
         root.Children.Add(Card(Tr("In the background"),
             Row(Tr("Start Wander with Windows"), Tr("One entry in your session, removed when you turn this off."), Switch(StartupRegistration.IsEnabled(), on =>
                 {
                     if (!StartupRegistration.Set(on)) Toast.Show(Tr("Could not change the startup setting."), true);
-                }), Tr("Off by default. When on, Wander adds a single entry to your session (HKCU\\…\\Run), without administrator rights; turn it off here to remove it.")),
+                }), Tr("Off by default. When on, Wander starts with your session, without administrator rights; turn it off here to remove it.")),
             Row(Tr("Stay ready in the background"), Tr("Closing the window keeps Wander near the clock. Right-click its icon to quit."), Switch(s.StayReady, on => { s.StayReady = on; AppSettings.Notify(raise: false); App.SyncBackground(); }),
                 Tr("When on, closing the window keeps Wander near the clock, so folders and the Open and Save windows always come up in Wander. With “Start Wander with Windows”, it starts there without opening a window. Right-click its icon to quit."))));
         if (AdminCompanion.AccountCanElevate())
@@ -443,7 +443,7 @@ public static class SettingsDialog
         e.BeginAnimation(UIElement.OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { EasingFunction = ease });
     }
 
-    /// <summary>Hidden until something changes, then offers the restart.</summary>
+    /// <summary>Hidden until a change needs a restart, then offers it.</summary>
     private static UIElement RestartBar(Window w, Window owner)
     {
         var text = Text("", 13, "TTextBrush");
@@ -463,7 +463,8 @@ public static class SettingsDialog
         var bar = new Border { Style = (Style)Application.Current.Resources["Card"], CornerRadius = new CornerRadius(16), Padding = new Thickness(18, 10, 10, 10), Margin = new Thickness(28, 8, 24, 16), Child = g, Visibility = Visibility.Collapsed };
         _changed = () =>
         {
-            text.Text = _needsRestart ? Tr("Restart Wander to apply the language.") : Tr("Changes are saved and applied. Restart Wander to start fresh with them.");
+            if (!_needsRestart) return;      // everything else applies at once: nothing to ask
+            text.Text = Tr("Restart Wander to apply the language.");
             if (bar.Visibility == Visibility.Visible) return;
             bar.Visibility = Visibility.Visible;
             Enter(bar, 14);

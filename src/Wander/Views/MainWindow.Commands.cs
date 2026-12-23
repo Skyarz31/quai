@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         var prev = _queue.Journal.Previous;
         if (prev.Count == 0 || App.Secondary) return;
         _ = System.Threading.Tasks.Task.Run(() => QueueJournal.RemoveUnfinished(prev));
-        var names = prev.Select(e => Tr("{0}: {1} item(s) → {2}", Tr(e.Kind), e.Sources.Count, e.DestDir.Length > 0 ? e.DestDir : "…")).ToList();
+        var names = prev.Select(e => Tr("{0}: {1} → {2}", Tr(e.Kind), Format.Count(e.Sources.Count, "item", "items"), e.DestDir.Length > 0 ? e.DestDir : "…")).ToList();
         bool resume = Dialogs.Confirm(this, Tr("Interrupted operations"),
             Tr("Wander was closed while these operations were running. Resume them? Files already copied are skipped."), names, Tr("Resume"), false);
         _queue.Journal.Reset();
@@ -116,6 +116,7 @@ public sealed partial class MainWindow
     private void Enqueue(OperationJob job)
     {
         job.ResolveConflict = info => ConflictDialog.AskFile(this, info, job.Kind == OpKind.Move);
+        job.SpaceShort = (need, free) => Dispatcher.BeginInvoke(() => Toast.Show(Tr("Not enough room on {0}: {1} needed, {2} free.", System.IO.Path.GetPathRoot(job.DestDir)!.TrimEnd('\\'), Format.Size(need), Format.Size(free)), true));
         job.ResolveFolder = info => ConflictDialog.AskFolder(this, info);
         job.Replaced = new ReplacedFiles();
         job.Verify = AppSettings.Current.VerifyCopies;
@@ -303,8 +304,10 @@ public sealed partial class MainWindow
     {
         string dest = into ?? _view.Path;
         if (FolderReader.IsVirtual(dest) || dest.Length == 0) return;
-        var files = ClipboardFiles.Get(out bool cut).Where(PathUtil.Exists).ToArray();
-        if (files.Length == 0) { Toast.Show(Tr("Nothing to paste.")); return; }
+        var copied = ClipboardFiles.Get(out bool cut).ToArray();
+        var files = copied.Where(PathUtil.Exists).ToArray();
+        if (files.Length == 0) { Toast.Show(copied.Length > 0 ? Tr("These files are no longer where you copied them from.") : Tr("Nothing to paste."), copied.Length > 0); return; }
+        if (files.Length < copied.Length) Toast.Show(Tr("Not pasted, no longer there: {0}.", Format.Count(copied.Length - files.Length, "item", "items")), true);
         Enqueue(new OperationJob(cut ? OpKind.Move : OpKind.Copy, files, dest));
         if (cut) { try { Clipboard.Clear(); } catch { } }
     }
@@ -464,14 +467,15 @@ public sealed partial class MainWindow
     //  Bulk rename and undo / redo
     // ============================================================================================
 
-    public void BulkRenameSelection()
+    public async void BulkRenameSelection()
     {
         var sel = Targets();
         if (sel.Count < 2) { Toast.Show(Tr("Select at least two items.")); return; }
         var entries = sel.Select(i => new RenameEntry(i.Dir, i.Name, i.IsDir, i.Modified)).ToList();
         var plan = BulkRenameDialog.Show(this, entries);
         if (plan == null) return;
-        var done = BulkRename.Apply(plan, out string? err);
+        string? err = null;
+        var done = await Task.Run(() => BulkRename.Apply(plan, out err));      // thousands of names, or a slow drive: the window stays alive
         if (err != null) Toast.Show(Tr("Renaming stopped: {0}", err), true);
         if (done.Count > 0)
         {

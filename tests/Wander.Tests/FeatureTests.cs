@@ -120,22 +120,6 @@ public class LocalizationTests
     [InlineData("", "fr-FR", "fr")]
     public void Language_resolution(string setting, string system, string expected) => Assert.Equal(expected, Loc.Resolve(setting, system));
 
-    [Fact]
-    public void Tr_falls_back_to_English_and_formats()
-    {
-        Loc.Init("en");
-        Assert.Equal("Open", Tr("Open"));
-        Assert.Equal("3 files in this folder", Tr("{0} files in this folder", 3));
-        Loc.Init("fr");
-        try
-        {
-            Assert.Equal("Annuler", Tr("Cancel"));
-            Assert.Equal("Not translated yet", Tr("Not translated yet"));
-            Assert.Equal("5 fichiers dans ce dossier", Tr("{0} files in this folder", 5));
-            Assert.Equal("1 élément", Format.Count(1, "item", "items"));
-        }
-        finally { Loc.Init("en"); }
-    }
 }
 
 public class SearchQueryTests
@@ -1228,5 +1212,27 @@ public sealed class KeptOriginalTests : IDisposable
         File.WriteAllBytes(Original, _data);
         using (new FileStream(Original, FileMode.Open, FileAccess.Read, FileShare.Read)) Assert.False(KeptOriginals.Keep(Original, Dest, _dir));
         Assert.True(Whole(Original)); Assert.Equal(0, Notes);
+    }
+}
+
+/// <summary>Changes the language of the whole program: a sort by type running at that moment would see its group names change.</summary>
+[Collection("alone")]
+public class LanguageSwitchTests
+{
+    [Fact]
+    public void Tr_falls_back_to_English_and_formats()
+    {
+        Loc.Init("en");
+        Assert.Equal("Open", Tr("Open"));
+        Assert.Equal("3 files in this folder", Tr("{0} files in this folder", 3));
+        Loc.Init("fr");
+        try
+        {
+            Assert.Equal("Annuler", Tr("Cancel"));
+            Assert.Equal("Not translated yet", Tr("Not translated yet"));
+            Assert.Equal("5 fichiers dans ce dossier", Tr("{0} files in this folder", 5));
+            Assert.Equal("1 élément", Format.Count(1, "item", "items"));
+        }
+        finally { Loc.Init("en"); }
     }
 }

@@ -139,6 +139,9 @@ public sealed class OperationJob
     public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveConflict { get; set; }
     /// <summary>Two folders of the same name, or a file and a folder. Without it, folders are merged and the other case is an error.</summary>
     public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveFolder { get; set; }
+    /// <summary>The drive has less room than the files need: (needed, free). Called on a worker thread; the copy goes on.</summary>
+    public Action<long, long>? SpaceShort { get; set; }
+    internal readonly List<(string Source, string DestDir)> Late = new();
     public event Action<OperationJob>? Finished;
 
     internal readonly CancellationTokenSource Cts = new();
@@ -358,6 +361,7 @@ public static class FileOperations
                 });
             }
             job.TotalBytes = needBytes ? bytes : 0; job.TotalItems = items;
+            if (needBytes && !job.ResumeMode && job.Only == null && FreeSpace(job.DestDir) is { } free && free + job.DoneBytes < bytes) job.SpaceShort?.Invoke(bytes, free);
         }, job.Token);
         try { scan.Wait(250); } catch (AggregateException) { }     // small jobs: exact totals from the first frame
 
@@ -373,6 +377,18 @@ public static class FileOperations
                 catch (OperationCanceledException) { throw; }
                 catch (Exception ex) { job.AddProblem(src, ex); }
             }
+            pool?.WaitIdle(job.Token);
+            while (job.Late.Count > 0)      // names taken by another operation in the meantime: asked about now
+            {
+                var late = job.Late.ToArray(); job.Late.Clear();
+                foreach (var (src, dir) in late)
+                {
+                    try { Process(job, src, dir, move, null); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex) { job.AddProblem(src, ex); }
+                }
+                pool?.WaitIdle(job.Token);
+            }
             pool?.Drain();
             if (move) foreach (var dir in job.SourceDirs.OrderByDescending(d => d.Length)) { try { Directory.Delete(PathUtil.ToLong(dir)); } catch { /* not empty (errors or skipped files): left in place */ } }
             foreach (var (dir, date) in job.FolderDates) { try { Directory.SetLastWriteTimeUtc(PathUtil.ToLong(dir), date); } catch { } }     // last: each file put in a folder changes its date
@@ -383,6 +399,8 @@ public static class FileOperations
     }
 
     /// <param name="add">Receives the items and bytes of each folder, from several threads.</param>
+    private static long? FreeSpace(string dir) { try { return new DriveInfo(System.IO.Path.GetPathRoot(PathUtil.Plain(dir))!).AvailableFreeSpace; } catch { return null; } }      // a network folder does not say
+
     private static void Scan(string path, CancellationToken ct, Action<int, long> add)
     {
         try
@@ -618,9 +636,9 @@ public static class FileOperations
 
         if (move && PathUtil.SameVolume(src, dest))
         {
-            TakePlace(job, src, dest, overwrite);
+            try { TakePlace(job, src, dest, overwrite); }
+            catch (IOException ex) when (!overwrite && TakenMeanwhile(ex, dest)) { lock (job.Gate) job.Late.Add((src, destDir)); return; }
             lock (job.Gate) job.Moved.Add((src, dest));
-            Interlocked.Add(ref job.DoneBytes, 0);
             Interlocked.Increment(ref job.DoneItems);
             return;
         }
@@ -658,8 +676,12 @@ public static class FileOperations
             else lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
         }
         catch (OperationCanceledException) { throw; }
+        catch (IOException ex) when (!overwrite && TakenMeanwhile(ex, dest)) { lock (job.Gate) job.Late.Add((src, System.IO.Path.GetDirectoryName(dest)!)); }
         catch (Exception ex) { job.AddProblem(src, ex); }
     }
+
+    /// <summary>Another operation or program created this name after it was found free: a question to ask, not an error.</summary>
+    private static bool TakenMeanwhile(IOException ex, string dest) => (ex.HResult & 0xFFFF) is 80 or 183 && PathUtil.Exists(dest);
 
     /// <summary>Where the original of a moved file may wait: beside the item that was moved, because its own folder may be about to go.</summary>
     private static string PlaceFor(OperationJob job, string src)

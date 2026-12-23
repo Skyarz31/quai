@@ -299,6 +299,7 @@
     </Style>
 
     <!-- Icon button (toolbar): Segoe Fluent Icons glyph -->
+    <sys:Boolean x:Key="TKeyNav" xmlns:sys="clr-namespace:System;assembly=mscorlib">False</sys:Boolean>
     <Style x:Key="IconButton" TargetType="Button">
         <!-- screen readers: the button only shows a symbol, its tip says what it does -->
         <Setter Property="AutomationProperties.Name" Value="{Binding ToolTip, RelativeSource={RelativeSource Self}}" />
@@ -308,7 +309,8 @@
         <Setter Property="FontFamily" Value="{DynamicResource TIcons}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Focusable" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusRing}" />
+        <Setter Property="Focusable" Value="{DynamicResource TKeyNav}" />
         <Setter Property="shell:WindowChrome.IsHitTestVisibleInChrome" Value="True" />
         <Setter Property="Template">
             <Setter.Value>
@@ -340,7 +342,8 @@
         <Setter Property="FontFamily" Value="{DynamicResource TIcons}" />
         <Setter Property="FontSize" Value="14" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Focusable" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusRing}" />
+        <Setter Property="Focusable" Value="{DynamicResource TKeyNav}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">
@@ -377,7 +380,8 @@
         <Setter Property="Width" Value="34" />
         <Setter Property="Height" Value="26" />
         <Setter Property="Cursor" Value="Hand" />
-        <Setter Property="Focusable" Value="False" />
+        <Setter Property="FocusVisualStyle" Value="{DynamicResource FocusRing}" />
+        <Setter Property="Focusable" Value="{DynamicResource TKeyNav}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ToggleButton">

@@ -167,7 +167,7 @@ public sealed class Updater
             {
                 var buf = new byte[1 << 16];
                 long done = 0; int n;
-                while ((n = await src.ReadAsync(buf, ct)) > 0)
+                while ((n = await ReadAsync(src, buf, ct)) > 0)
                 {
                     done += n;
                     if (done > r.AssetSize) throw new InvalidDataException(Tr("The download is larger than announced."));
@@ -279,12 +279,21 @@ public sealed class Updater
         await using var s = await resp.Content.ReadAsStreamAsync(ct);
         using var ms = new MemoryStream();
         var buf = new byte[16 * 1024]; int n;
-        while ((n = await s.ReadAsync(buf, ct)) > 0)
+        while ((n = await ReadAsync(s, buf, ct)) > 0)
         {
             ms.Write(buf, 0, n);
             if (ms.Length > max) throw new InvalidDataException(Tr("The response is too large."));
         }
         return System.Text.Encoding.UTF8.GetString(ms.ToArray());
+    }
+
+    /// <summary>A connection that goes silent ends with an error: the download would otherwise wait for ever.</summary>
+    internal static async Task<int> ReadAsync(Stream s, byte[] buf, CancellationToken ct, int silenceMs = 45000)
+    {
+        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        quiet.CancelAfter(silenceMs);
+        try { return await s.ReadAsync(buf, quiet.Token); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IOException(Tr("The connection stopped answering. Try again.")); }
     }
 
     private static void EnsureOk(HttpResponseMessage resp)

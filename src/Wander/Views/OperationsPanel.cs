@@ -138,7 +138,7 @@ public sealed class OperationsPanel : Border
                     Finish(3);
                     break;
                 case JobState.Failed:
-                    _title.Text = Tr("{0}: {1} problem(s)", j.Title, j.Errors.Count + j.RecycleFailures.Count);
+                    _title.Text = j.Title + ": " + Format.Count(j.Errors.Count + j.RecycleFailures.Count, "problem", "problems");
                     var first = j.Errors.FirstOrDefault() ?? (j.RecycleFailures.Count > 0 ? Tr("{0}: could not be moved to the Recycle Bin", System.IO.Path.GetFileName(j.RecycleFailures[0])) : "");
                     _sub.Text = first;
                     ToolTip = string.Join("\n", j.Errors.Concat(j.RecycleFailures.Select(System.IO.Path.GetFileName!)).Take(15));

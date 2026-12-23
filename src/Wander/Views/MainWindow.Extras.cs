@@ -104,7 +104,7 @@ public sealed partial class MainWindow
         _viewL.SelectWhere(_ => true, false); _viewR.SelectWhere(_ => true, false);
         _viewL.SelectWhere(i => l.Contains(i.Name), true);
         _viewR.SelectWhere(i => r.Contains(i.Name), true);
-        Toast.Show(l.Count + r.Count == 0 ? Tr("The two folders are identical (names, sizes, dates).") : Tr("{0} differing item(s) on the left, {1} on the right: selected. F5 copies the left selection, Tab then F5 the right one.", l.Count, r.Count));
+        Toast.Show(l.Count + r.Count == 0 ? Tr("The two folders are identical (names, sizes, dates).") : Tr("Different: {0} on the left, {1} on the right: selected. F5 copies the left selection, Tab then F5 the right one.", l.Count, r.Count));
     }
 
     // ---------- Workspaces: a named set of tabs and panes ----------

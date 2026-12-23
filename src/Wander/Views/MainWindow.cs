@@ -333,6 +333,9 @@ public sealed partial class MainWindow : Window
 
         AppSettings.Changed += OnSettingsChanged;
         PreviewKeyDown += OnPreviewKeyDown;
+        // The buttons of the bar can be reached with Tab, but a click never takes the keyboard away from the files.
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Tab) Skin.KeyNav(true); };
+        PreviewMouseDown += (_, _) => Skin.KeyNav(false);
         PreviewTextInput += OnQuestionMark;
         PreviewMouseDown += OnMouseNav;
         StateChanged += (_, _) => { };

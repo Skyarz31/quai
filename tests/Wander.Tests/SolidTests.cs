@@ -126,7 +126,7 @@ public class SolidTests
         string exe = Path.Combine(Path.GetDirectoryName(typeof(Updater).Assembly.Location)!, "Wander.exe");
         var v = Updater.Current;
         Updater.VerifyExecutable(exe, v);
-        Assert.Throws<InvalidDataException>(() => Updater.VerifyExecutable(exe, new Version(v.Major, v.Minor, v.Build / 10)));
+        Assert.Throws<InvalidDataException>(() => Updater.VerifyExecutable(exe, new Version(v.Major, v.Minor, v.Build >= 10 ? v.Build / 10 : v.Build + 1)));
     }
 }
 

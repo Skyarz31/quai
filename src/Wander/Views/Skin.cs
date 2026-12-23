@@ -89,6 +89,13 @@ public static class Skin
             Run("Glide", 1.3, true);
         }));
 
+    /// <summary>Whether the buttons of the bars can take the keyboard (styles IconButton, IconToggle and Segment).</summary>
+    public static void KeyNav(bool on)
+    {
+        var r = Application.Current.Resources;
+        if (r["TKeyNav"] is not bool now || now != on) r["TKeyNav"] = on;
+    }
+
     public static void ApplyFromSettings()
     {
         Apply(Accents.Over(PaletteFor(AppSettings.Current.Theme), AppSettings.Current.Accent));
