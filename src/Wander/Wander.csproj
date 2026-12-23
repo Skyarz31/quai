@@ -14,6 +14,8 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\wander.ico</ApplicationIcon>
     <Version>1.4.0</Version>
+    <!-- The published file does not say where on the developer's disk it was built. -->
+    <PathMap>$(MSBuildProjectDirectory)=/Wander</PathMap>
     <Product>Wander</Product>
     <Description>A fast, minimal file explorer for Windows</Description>
     <!-- the self-contained exe must carry WPF's native libraries inside: without this it does not start when it is alone in its folder -->
