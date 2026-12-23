@@ -17,7 +17,7 @@ namespace Wander.Services;
 internal static class MenuTimer
 {
     public const string Flag = "--time-menu";
-    internal const int SlowMs = 150, LimitMs = 15000;
+    internal const int SlowMs = 100, LimitMs = 15000;
 
     /// <param name="Ms">The time it adds to each right-click; the first one, which loads it, is not counted. -1: it never answered.</param>
     public sealed record Result(string Name, double Ms);

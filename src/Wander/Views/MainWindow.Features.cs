@@ -356,6 +356,16 @@ public sealed partial class MainWindow
                 case "settings": SettingsDialog.Show(this); break;
                 case "setup": SetupWindow.Show(this); break;
                 case "delete": Enqueue(new OperationJob(OpKind.Recycle, new[] { Environment.GetEnvironmentVariable("WANDER_DELETE_TEST")! })); break;   // the bench's own file
+                case "queue":   // the test's own folders: the first copy is held, so that the others wait
+                    string work = Environment.GetEnvironmentVariable("WANDER_QUEUE_TEST")!;
+                    foreach (var (name, first) in new[] { ("first", true), ("second", false), ("third", false) })
+                    {
+                        var copy = new OperationJob(OpKind.Copy, new[] { Path.Combine(work, name) }, Path.Combine(work, "out"));
+                        if (first) copy.PauseGate.Reset();
+                        Enqueue(copy);
+                    }
+                    Enqueue(ArchiveJobs.Zip(new[] { Path.Combine(work, "fourth") }, Path.Combine(work, "out")));
+                    break;
                 case "dual": ToggleDualPane(); break;
                 case "drives": _side.ClickHeaderForTest("drives"); break;
                 case "sizes":
