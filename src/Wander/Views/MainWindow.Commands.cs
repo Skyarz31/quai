@@ -44,7 +44,7 @@ public sealed partial class MainWindow
         if (ctrl && key == Key.Tab) { CycleTab(shift ? -1 : 1); e.Handled = true; return; }
         if (ctrl && !alt && key is Key.D1 or Key.D2 or Key.D3 && !shift) { SetView(key == Key.D1 ? "details" : key == Key.D2 ? "list" : "icons"); e.Handled = true; return; }
         if (ctrl && key == Key.H) { ToggleHidden(); e.Handled = true; return; }
-        if (ctrl && key == Key.F) { _filter.Focus(); _filter.SelectAll(); e.Handled = true; return; }
+        if (ctrl && key == Key.F) { FocusFilter(); e.Handled = true; return; }
         if (key == Key.F3 && !ctrl && !alt) { ToggleDualPane(); e.Handled = true; return; }
         if (alt && !ctrl && key == Key.P) { TogglePreview(); e.Handled = true; return; }
         if (_dual && !ctrl && !alt && !shift && key is Key.F5 or Key.F6 && Keyboard.FocusedElement is not TextBox) { TransferToOtherPane(key == Key.F6); e.Handled = true; return; }

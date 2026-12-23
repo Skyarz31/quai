@@ -15,28 +15,55 @@ using Wander.Services;
 
 namespace Wander.Views;
 
-/// <summary>Panel that always keeps the end of the path visible: if everything does not fit, the beginning is clipped on the left.</summary>
+/// <summary>
+/// Panel that always keeps the end of the path visible. What does not fit leaves by whole folders, from the start, and the first child ("…", a menu
+/// of those folders) takes their place; a last folder too long for the room is shortened.
+/// </summary>
 public sealed class TailPanel : Panel
 {
+    /// <summary>Folders left out at the start (the "…" child is not counted).</summary>
+    public int HiddenCount { get; private set; }
+
+    /// <summary>How many of the parts of these widths must leave so that the rest, and the "…" when needed, fits. The last one always stays.</summary>
+    internal static int Hide(IReadOnlyList<double> parts, double dots, double room)
+    {
+        double total = parts.Sum();
+        if (total <= room + 0.5) return 0;
+        int n = 0;
+        while (n < parts.Count - 1 && total + dots > room + 0.5) total -= parts[n++];
+        return n;
+    }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         double w = 0, h = 0;
         foreach (UIElement c in InternalChildren)
         {
             c.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-            w += c.DesiredSize.Width; h = Math.Max(h, c.DesiredSize.Height);
+            if (!ReferenceEquals(c, InternalChildren[0])) w += c.DesiredSize.Width;
+            h = Math.Max(h, c.DesiredSize.Height);
+        }
+        if (InternalChildren.Count > 1 && w > availableSize.Width)
+        {
+            var last = InternalChildren[InternalChildren.Count - 1];      // alone and still too long: shortened (never measured again while arranging, that would loop)
+            double left = Math.Max(0, availableSize.Width - (InternalChildren.Count > 2 ? InternalChildren[0].DesiredSize.Width : 0));
+            if (last.DesiredSize.Width > left) last.Measure(new Size(left, availableSize.Height));
         }
         return new Size(Math.Min(w, double.IsInfinity(availableSize.Width) ? w : availableSize.Width), h);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double total = InternalChildren.Cast<UIElement>().Sum(c => c.DesiredSize.Width);
-        double x = Math.Min(0, finalSize.Width - total);
-        foreach (UIElement c in InternalChildren)
+        var all = InternalChildren.Cast<UIElement>().ToList();
+        if (all.Count < 2) return finalSize;
+        double dots = all[0].DesiredSize.Width, x = 0;
+        int hidden = HiddenCount = Hide(all.Skip(1).Select(c => c.DesiredSize.Width).ToList(), dots, finalSize.Width);
+        for (int i = 0; i < all.Count; i++)
         {
-            c.Arrange(new Rect(x, 0, c.DesiredSize.Width, finalSize.Height));
-            x += c.DesiredSize.Width;
+            bool shown = i == 0 ? hidden > 0 : i > hidden;
+            double w = all[i].DesiredSize.Width;
+            all[i].Arrange(new Rect(shown ? x : -10000, 0, w, finalSize.Height));
+            if (shown) x += w;
         }
         return finalSize;
     }
@@ -133,6 +160,8 @@ public sealed class Breadcrumb : Border
     private void Rebuild()
     {
         _segments.Children.Clear();
+        _hiddenParts.Clear();
+        _segments.Children.Add(MakeDots());
         _segments.Children.Add(MakeSegment(Tr("This PC"), FolderReader.ThisPc, includeChevron: _path != FolderReader.ThisPc));
         if (_path == FolderReader.ThisPc || _path.Length == 0) return;
         if (_path == FolderReader.RecycleBin) { _segments.Children.Add(MakeSegment(Tr("Recycle Bin"), _path, includeChevron: false)); return; }
@@ -156,17 +185,43 @@ public sealed class Breadcrumb : Border
             _segments.Children.Add(MakeSegment(parts[i].Label, parts[i].Full, includeChevron: i < parts.Count - 1 || true));
     }
 
+    private readonly List<(string Label, string Full)> _hiddenParts = new();     // every part, in the order of the panel
+
+    /// <summary>"…": the folders that did not fit, nearest first.</summary>
+    private UIElement MakeDots()
+    {
+        var text = new TextBlock { Text = "…", VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(8, 0, 8, 0), Tag = "seg" };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
+        btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
+        btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
+        btn.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            var menu = MenuUnder(btn);
+            foreach (var (label, full) in _hiddenParts.Take(_segments.HiddenCount).Reverse())
+            {
+                var mi = new MenuItem { Header = label.Replace("_", "__") };
+                mi.Click += (_, _) => PathSubmitted?.Invoke(full);
+                menu.Items.Add(mi);
+            }
+            menu.IsOpen = true;
+        };
+        return btn;
+    }
+
     private UIElement MakeSegment(string label, string full, bool includeChevron)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
-        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(7, 0, 7, 0) };
+        _hiddenParts.Add((label, full));
+        var row = new DockPanel { Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
+        var text = new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280, VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(7, 0, 7, 0) };
         var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg" };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
         text.Tag = "seg";
         btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
         btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
         btn.MouseLeftButtonUp += (_, e) => { if (e.ChangedButton == MouseButton.Left && !_editing) PathSubmitted?.Invoke(full); };
-        row.Children.Add(btn);
+        if (label.Length > 30) btn.ToolTip = label;
         if (includeChevron && full != FolderReader.ThisPc || (full == FolderReader.ThisPc && includeChevron))
         {
             var chev = new Border { Width = 18, Height = 26, CornerRadius = new CornerRadius(6), Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg" };
@@ -181,9 +236,23 @@ public sealed class Breadcrumb : Border
             chev.MouseEnter += (_, _) => chev.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
             chev.MouseLeave += (_, _) => chev.Background = Brushes.Transparent;
             chev.MouseLeftButtonUp += (_, e) => { if (!_editing) ShowChildren(chev, full); e.Handled = true; };
+            DockPanel.SetDock(chev, Dock.Right);
             row.Children.Add(chev);
         }
+        row.Children.Add(btn);
         return row;
+    }
+
+    /// <summary>Placed from the window's content, not from the segment: the menu would take the inset colors of the toolbar and lose its lines.</summary>
+    private static ContextMenu MenuUnder(FrameworkElement anchor)
+    {
+        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
+        if (Window.GetWindow(anchor)?.Content is FrameworkElement root)
+        {
+            menu.PlacementTarget = root;
+            menu.PlacementRectangle = anchor.TransformToAncestor(root).TransformBounds(new Rect(anchor.RenderSize));
+        }
+        return menu;
     }
 
     private async void ShowChildren(FrameworkElement anchor, string full)
@@ -192,12 +261,12 @@ public sealed class Breadcrumb : Border
         if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
         else if (full == FolderReader.Network) dirs = NetworkBrowser.MappedDrives().Select(d => d.FullPath).ToList();
         else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
-        var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
+        var menu = MenuUnder(anchor);
         if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = Tr("(no subfolders)"), IsEnabled = false });
         foreach (var d in dirs)
         {
             string label = full == FolderReader.ThisPc ? d.TrimEnd('\\') : System.IO.Path.GetFileName(d);
-            var mi = new MenuItem { Header = label };
+            var mi = new MenuItem { Header = label.Replace("_", "__") };
             string target = d;
             mi.Click += (_, _) => PathSubmitted?.Invoke(target);
             menu.Items.Add(mi);

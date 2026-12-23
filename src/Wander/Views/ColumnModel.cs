@@ -34,9 +34,9 @@ public static class ColumnModel
     {
         new ColumnDef { Id = "name", Title = Tr("Name"), Width = 0, MinWidth = 180 },
         new ColumnDef { Id = "orig", Title = Tr("Original location"), Width = 260, CompactWidth = 120, DropRank = 3, BinOnly = true },
-        new ColumnDef { Id = "deleted", Title = Tr("Date deleted"), Width = 150, CompactWidth = 118, DropRank = 2, BinOnly = true },
-        new ColumnDef { Id = "date", Title = Tr("Date modified"), Width = 150, CompactWidth = 118, DropRank = 2, HideInBin = true },
-        new ColumnDef { Id = "created", Title = Tr("Date created"), Width = 150, CompactWidth = 118, DropRank = 5, Visible = false, HideInBin = true },
+        new ColumnDef { Id = "deleted", Title = Tr("Date deleted"), Width = 150, CompactWidth = 134, DropRank = 2, BinOnly = true },
+        new ColumnDef { Id = "date", Title = Tr("Date modified"), Width = 150, CompactWidth = 134, DropRank = 2, HideInBin = true },
+        new ColumnDef { Id = "created", Title = Tr("Date created"), Width = 150, CompactWidth = 134, DropRank = 5, Visible = false, HideInBin = true },
         new ColumnDef { Id = "type", Title = Tr("Type"), Width = 150, CompactWidth = 100, DropRank = 4 },
         new ColumnDef { Id = "size", Title = Tr("Size"), Width = 150, CompactWidth = 84, DropRank = 1, RightAlign = true },
         new ColumnDef { Id = "dims", Title = Tr("Dimensions"), Width = 110, CompactWidth = 96, DropRank = 6, Visible = false, Sortable = false },

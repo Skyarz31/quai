@@ -114,6 +114,7 @@ public sealed partial class MainWindow : Window
         var pill = new Image { Width = 32, Height = 32, Source = AppIcon.Image };
         RenderOptions.SetBitmapScalingMode(pill, BitmapScalingMode.HighQuality);
         var name = new TextBlock { Text = "Wander", FontSize = 18, FontWeight = FontWeights.SemiBold, Margin = new Thickness(11, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        name.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");      // white on the blue rail
         brand.Children.Add(pill); brand.Children.Add(name);
         railGrid.Children.Add(brand);
 
@@ -203,11 +204,12 @@ public sealed partial class MainWindow : Window
         }
         seg.Child = segRow;
         right.Children.Add(seg);
-        right.Children.Add(_hiddenBtn); right.Children.Add(_extBtn);
+        right.Children.Add(_hiddenBtn); right.Children.Add(_extBtn); right.Children.Add(_more);
         var gear = IconBtn("\uE713", Tr("Settings (Ctrl+,)"));
         gear.Margin = new Thickness(6, 0, 0, 0);
         gear.Click += (_, _) => SettingsDialog.Show(this);
         right.Children.Add(gear);
+        WireToolbar(tools, nav, filterBox, seg);
         tools.Children.Add(right);
 
         // The toolbar is one floating rounded card; the fields inside it take the window's tone so they read as inset, not as more white boxes.

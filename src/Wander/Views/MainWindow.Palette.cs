@@ -47,9 +47,9 @@ public sealed partial class MainWindow
     {
         var t = RunCommand.Resolve(q, _view.Path);
         if (t.Kind == RunKind.Folder) yield return new PaletteItem(Tr("Go to {0}", t.Target), Tr("Folder"), "", () => Navigate(t.Target), "\uE8DA");
-        yield return new PaletteItem(Tr("Run “{0}”", q), "Win+R", "", () => RunText(q), "\uE7C1");
+        yield return new PaletteItem(Tr("Run “{0}”", q), Tr("Run"), "", () => RunText(q), "\uE7C1");
         if (t.Kind is RunKind.Program)
-            yield return new PaletteItem(Tr("Run “{0}” as administrator", q), "UAC", "", () => RunText(q, true), "\uEA18");
+            yield return new PaletteItem(Tr("Run “{0}” as administrator", q), Tr("Administrator"), "", () => RunText(q, true), "\uEA18");
     }
 
     private IEnumerable<PaletteItem> Commands()
@@ -98,7 +98,7 @@ public sealed partial class MainWindow
         C("Open in Terminal", "Files", "", () => ShellExtras.OpenTerminal(_view.Path), "\uE756", real);
         C("Select all", "Files", "Ctrl+A", () => _view.SelectAll(), "\uE8B3");
         C("Invert selection", "Files", "", () => _view.InvertSelection(), "\uE8B3");
-        C("Filter this folder", "Files", "Ctrl+F", () => { _filter.Focus(); _filter.SelectAll(); }, "\uE71C");
+        C("Filter this folder", "Files", "Ctrl+F", FocusFilter, "\uE71C");
 
         C("Details view", "View", "Ctrl+1", () => SetView("details"), "\uE80A");
         C("List view", "View", "Ctrl+2", () => SetView("list"), "\uE8FD");
