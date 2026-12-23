@@ -40,14 +40,22 @@ public sealed class OperationsPanel : Border
         var row = new JobRow(job, () => Remove(job));
         _rows[job] = row;
         _stack.Children.Add(row);
-        Visibility = Visibility.Visible;
+        if (Visibility != Visibility.Visible) { Visibility = Visibility.Visible; Motion.Enter(this, dy: 18, ms: 200); }
+        else Motion.Enter(row, dy: 8);
         if (!_timer.IsEnabled) _timer.Start();
     }
 
     private void Remove(OperationJob job)
     {
-        if (_rows.Remove(job, out var row)) _stack.Children.Remove(row);
-        if (_rows.Count == 0) { Visibility = Visibility.Collapsed; _timer.Stop(); }
+        if (!_rows.Remove(job, out var row)) return;
+        if (_rows.Count == 0)
+        {
+            // the last one takes the panel away with it, unless another operation starts meanwhile
+            _timer.Stop();
+            Motion.Leave(this, () => { _stack.Children.Remove(row); if (_rows.Count == 0) Visibility = Visibility.Collapsed; }, dy: 12, ms: 160);
+            return;
+        }
+        _stack.Children.Remove(row);
     }
 
     private void Tick()
@@ -61,7 +69,7 @@ public sealed class OperationsPanel : Border
         private readonly TextBlock _title = new() { FontWeight = FontWeights.SemiBold, FontSize = 13.5 };
         private readonly TextBlock _sub = new() { FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis };
         private readonly ProgressBar _bar = new() { Style = (Style)Application.Current.Resources["Gauge"], Margin = new Thickness(0, 7, 0, 0) };
-        private readonly Button _pause = Glyph("", "Pause");
+        private readonly Button _pause = Glyph("", Tr("Pause"));
         private readonly Button _cancel = Glyph("", Tr("Cancel"));
         private readonly Action _remove;
         private DateTime _doneAt;
@@ -104,7 +112,7 @@ public sealed class OperationsPanel : Border
                     string state = j.State == JobState.Paused ? Tr("Paused") + " · " : "";
                     _sub.Text = $"{state}{(int)(j.Progress * 100)} %{speed} · {j.Current}";
                     _pause.Content = j.State == JobState.Paused ? "" : "";
-                    _pause.ToolTip = j.State == JobState.Paused ? Tr("Resume") : "Pause";
+                    _pause.ToolTip = j.State == JobState.Paused ? Tr("Resume") : Tr("Pause");
                     _pause.Visibility = Visibility.Visible;
                     break;
                 case JobState.Done:

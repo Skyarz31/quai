@@ -24,7 +24,8 @@ public static class Toast
         void Do()
         {
             var host = _host!;
-            if (_current != null) host.Children.Remove(_current);
+            var old = _current;
+            if (old != null) host.Children.Remove(old);
             var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap, MaxWidth = 520, FontSize = 13 };
             text.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
             var bar = new Border { Width = 3, CornerRadius = new CornerRadius(2), Margin = new Thickness(0, 0, 10, 0) };
@@ -48,11 +49,16 @@ public static class Toast
                 b.Cursor = System.Windows.Input.Cursors.Hand;
                 b.MouseLeftButtonUp += (_, _) => { host.Children.Remove(b); if (_current == b) _current = null; onClick(); };
             }
+            System.Windows.Automation.AutomationProperties.SetLiveSetting(text, error ? System.Windows.Automation.AutomationLiveSetting.Assertive : System.Windows.Automation.AutomationLiveSetting.Polite);
             host.Children.Add(b);
             _current = b;
+            Motion.Enter(b, dy: old != null ? 0 : 16, ms: 200);
+            // a screen reader says the message
+            if (System.Windows.Automation.Peers.AutomationPeer.ListenerExists(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged))
+                System.Windows.Automation.Peers.UIElementAutomationPeer.CreatePeerForElement(text)?.RaiseAutomationEvent(System.Windows.Automation.Peers.AutomationEvents.LiveRegionChanged);
             _timer?.Stop();
             _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(seconds > 0 ? seconds : error ? 6 : 3) };
-            _timer.Tick += (_, _) => { _timer.Stop(); if (_current == b) { host.Children.Remove(b); _current = null; } };
+            _timer.Tick += (_, _) => { _timer.Stop(); if (_current == b) { _current = null; Motion.Leave(b, () => host.Children.Remove(b), dy: 10, ms: 180); } };
             _timer.Start();
         }
         if (Application.Current.Dispatcher.CheckAccess()) Do();

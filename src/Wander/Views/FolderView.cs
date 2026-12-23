@@ -180,6 +180,7 @@ public sealed partial class FolderView : Grid
         _restore = state?.Path == path ? state : null;
         if (path != _path) _current = _anchor = null;
         bool sameFolder = path == _path;
+        if (!sameFolder) _arrive = _path.Length == 0 ? null : Below(path, _path) ? 14 : Below(_path, path) ? -14 : 0;
         _path = path;
         _selectName = selectName;
         _loaded = false;
@@ -236,12 +237,24 @@ public sealed partial class FolderView : Grid
         }, cts.Token);
     }
 
+    private double? _arrive;
+    private static bool Below(string path, string parent) => parent == FolderReader.ThisPc ? !FolderReader.IsVirtual(path) : path.StartsWith(parent.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A new folder slides in a little: from the right when going deeper, from the left when going back up. A refresh does not move.</summary>
+    private void Arrive()
+    {
+        if (_arrive is not { } dx) return;
+        _arrive = null;
+        Motion.Enter(_list, dx: dx, ms: 160, opacity: 0.25);
+    }
+
     public void Refresh() => Load(_path, null, keepSelection: true);
 
     private void OnBatch(IReadOnlyList<FileItem> items, bool final)
     {
         _loadingTimer.Stop();
         _skeleton.Stop();
+        Arrive();
         if (LastFirstPaintMs == 0) LastFirstPaintMs = _loadClock.Elapsed.TotalMilliseconds;
         if (!final)
         {

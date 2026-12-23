@@ -22,15 +22,15 @@ public sealed class CommandPalette : Grid
     private readonly Func<string, IEnumerable<PaletteItem>> _extra;
     private readonly Action _closed;
     private List<PaletteItem> _all = new();
+    private readonly Border _card;
 
     public CommandPalette(Func<IEnumerable<PaletteItem>> items, Func<string, IEnumerable<PaletteItem>> extra, Action closed, string? placeholder = null)
     {
         _items = items; _extra = extra; _closed = closed; placeholder ??= Tr("Type a command, a folder or a program…");
         SetResourceReference(BackgroundProperty, "TSmokeBrush");
-        Background = (Brush)Application.Current.Resources["TSmokeBrush"];
         MouseDown += (_, e) => { if (e.OriginalSource == this) Close(); };
 
-        var card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 600, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 80, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };
+        var card = _card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 600, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 80, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };
         var stack = new StackPanel();
         var hint = new TextBlock { Text = placeholder, Margin = new Thickness(16, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 16 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
@@ -46,7 +46,7 @@ public sealed class CommandPalette : Grid
         card.Child = stack;
         Children.Add(card);
 
-        _box.TextChanged += (_, _) => { hint.Visibility = _box.Text.Length == 0 ? Visibility.Collapsed : Visibility.Collapsed; Refresh(); };
+        _box.TextChanged += (_, _) => { hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; Refresh(); };
         _box.PreviewKeyDown += OnKey;
         _list.PreviewMouseLeftButtonUp += (_, e) =>
         {
@@ -70,6 +70,8 @@ public sealed class CommandPalette : Grid
         Refresh();
         _box.Focus();
         Keyboard.Focus(_box);
+        Motion.Enter(this, ms: 120);
+        Motion.Enter(_card, dy: -12);
     }
 
     public void Close()
@@ -168,7 +170,7 @@ public sealed class CommandPalette : Grid
             DataContextChanged += (_, e) =>
             {
                 if (e.NewValue is not PaletteItem p) return;
-                _icon.Text = p.Glyph; _title.Text = p.Title; _group.Text = p.Group; _keys.Text = p.Keys;
+                _icon.Text = p.Glyph; _title.Text = p.Title; _group.Text = p.Group; _keys.Text = Wander.Services.KeyNames.Local(p.Keys);
             };
         }
     }
