@@ -17,6 +17,7 @@ public static class AppRestart
         try { Process.Start(new ProcessStartInfo(exe, $"--wait-pid {Environment.ProcessId}{extra}") { UseShellExecute = false }); }
         catch { return false; }
         App.Quitting = true;   // the window must really close, not wait near the clock
+        Wander.Views.FileDialogWindow.GiveAllBack();
         var app = Application.Current;
         foreach (var w in app.Windows.Cast<Window>().Where(w => !ReferenceEquals(w, app.MainWindow)).ToList()) w.Close();
         app.MainWindow?.Close();

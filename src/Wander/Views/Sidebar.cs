@@ -90,6 +90,13 @@ public sealed class Sidebar : Grid
         _ = LoadDrivesAsync();
     }
 
+    /// <summary>Its window is closed for good: nothing keeps it in memory.</summary>
+    public void Detach()
+    {
+        NavRow.ChevronClicked -= OnChevron;
+        _driveTimer.Stop();
+    }
+
     private NavNode? NodeAt(MouseEventArgs e)
     {
         var c = ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) as ListBoxItem;
@@ -327,9 +334,6 @@ public sealed class Sidebar : Grid
         }
         return IntPtr.Zero;
     }
-
-    /// <summary>The window is closed for good: nothing that lasts as long as Wander keeps this sidebar in memory.</summary>
-    public void Detach() { NavRow.ChevronClicked -= OnChevron; _driveTimer.Stop(); }
 
     // Bench / test hooks
     internal IEnumerable<string> NodeNames() => _nodes.Where(n => n.Section != "drives" || n.Kind == NavKind.Header).Select(n => n.Name);

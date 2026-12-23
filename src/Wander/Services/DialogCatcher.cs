@@ -93,25 +93,29 @@ public static class DialogCatcher
     }
 
     /// <summary>Transparent at once. Only a window that already has the file view of the common file dialog inside: message boxes are never touched.</summary>
-    private static void Conceal(IntPtr hwnd)
+    private static void Conceal(IntPtr hwnd, bool question = false)
     {
         lock (Gate) if (Concealed.Contains(hwnd)) return;
         long style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         if ((style & WS_EX_LAYERED) != 0) return;                                              // the program uses this itself
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(style | WS_EX_LAYERED));
         if ((GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_LAYERED) == 0) return;               // refused: a program running as administrator
+        HiddenWindows.Mark(hwnd);
         SetLayeredWindowAttributes(hwnd, 0, 0, LWA_ALPHA);
         lock (Gate) Concealed.Add(hwnd);
-        _ = RevealIfUnusedAsync(hwnd);
+        if (!question) _ = RevealIfUnusedAsync(hwnd);
     }
+
+    /// <summary>The dialogs that are being given an answer: a question Windows asks about it stays out of sight until Wander has dealt with it.</summary>
+    private static readonly HashSet<IntPtr> Answering = new();
+    internal static void BeginAnswer(IntPtr dialog) { lock (Gate) Answering.Add(dialog); }
+    internal static void EndAnswer(IntPtr dialog) { lock (Gate) Answering.Remove(dialog); }
 
     private static void Reveal(IntPtr hwnd)
     {
         lock (Gate) if (!Concealed.Remove(hwnd)) return;
-        if (!IsWindow(hwnd)) return;
-        SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA);
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, (IntPtr)(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & ~WS_EX_LAYERED));
-        RedrawWindow(hwnd, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x4 | 0x80 | 0x400 /* INVALIDATE | ERASE | ALLCHILDREN | FRAME */);
+        HiddenWindows.Unmark(hwnd);
+        HiddenWindows.ShowAgain(hwnd);
     }
 
     /// <summary>A dialog Wander did not take must never stay invisible.</summary>
@@ -128,7 +132,13 @@ public static class DialogCatcher
         if (ev == EVENT_OBJECT_CREATE)
         {
             // Windows gives the numbers of closed windows to new ones
-            if (cls == "#32770") { lock (Gate) { Seen.Remove(hwnd); Concealed.Remove(hwnd); } return; }
+            if (cls == "#32770")
+            {
+                bool question;
+                lock (Gate) { Seen.Remove(hwnd); Concealed.Remove(hwnd); question = Answering.Contains(OtherWindow.GetWindow(hwnd, 4 /* GW_OWNER */)); }
+                if (question) Conceal(hwnd, question: true);
+                return;
+            }
             if (cls != "DUIViewWndClassName") return;
             // the file view has just been put in a dialog that is not shown yet: the moment to make it transparent
             IntPtr dialog = GetAncestor(hwnd, 2 /* GA_ROOT */);
@@ -158,6 +168,7 @@ public static class DialogCatcher
                 await d.ReadFolderAsync();
                 taken = true;
                 Caught?.Invoke(d);
+                _ = Task.Run(HiddenWindows.StartGuard);      // after: the user waits for the window, not for the guard
                 return;
             }
         }
@@ -170,7 +181,6 @@ public static class DialogCatcher
     [DllImport("user32.dll")] private static extern long GetWindowLongPtrW(IntPtr h, int index);
     [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtrW(IntPtr h, int index, IntPtr value);
     [DllImport("user32.dll")] private static extern bool SetLayeredWindowAttributes(IntPtr h, uint key, byte alpha, uint flags);
-    [DllImport("user32.dll")] private static extern bool RedrawWindow(IntPtr h, IntPtr rect, IntPtr region, uint flags);
     private const uint EVENT_OBJECT_CREATE = 0x8000, EVENT_OBJECT_SHOW = 0x8002, WINEVENT_OUTOFCONTEXT = 0, WINEVENT_SKIPOWNPROCESS = 2;
     private delegate void WinEventProc(IntPtr hook, uint ev, IntPtr hwnd, int idObject, int idChild, uint thread, uint time);
     [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint min, uint max, IntPtr module, WinEventProc proc, uint pid, uint tid, uint flags);
@@ -196,7 +206,7 @@ public sealed class NativeFileDialog
     /// <summary>Where the Windows window was, in screen pixels: Wander's window takes its place.</summary>
     public OtherWindow.RECT Bounds { get; }
 
-    private readonly IntPtr _nameEdit, _ok, _address;
+    private readonly IntPtr _nameEdit, _ok, _address, _types;
 
     private NativeFileDialog(IntPtr hwnd, FileDialogMode mode, IntPtr nameEdit, IntPtr ok, IntPtr address, IntPtr types)
     {
@@ -206,20 +216,20 @@ public sealed class NativeFileDialog
         FileName = OtherWindow.Text(nameEdit);
         OtherWindow.GetWindowRect(hwnd, out var r); Bounds = r;
         OtherWindow.GetWindowThreadProcessId(hwnd, out uint pid); ProcessId = pid;
+        _types = types;
         if (types != IntPtr.Zero)
         {
-            int n = (int)OtherWindow.SendMessageW(types, 0x146 /* CB_GETCOUNT */, IntPtr.Zero, IntPtr.Zero);
-            for (int i = 0; i < n && i < 64; i++)
-            {
-                int len = (int)OtherWindow.SendMessageW(types, 0x149 /* CB_GETLBTEXTLEN */, (IntPtr)i, IntPtr.Zero);
-                if (len <= 0 || len > 1000) continue;
-                var sb = new StringBuilder(len + 2);
-                OtherWindow.SendMessageW(types, 0x148 /* CB_GETLBTEXT */, (IntPtr)i, sb);
-                Types.Add((sb.ToString(), Patterns(sb.ToString())));
-            }
-            TypeIndex = Math.Max(0, (int)OtherWindow.SendMessageW(types, 0x147 /* CB_GETCURSEL */, IntPtr.Zero, IntPtr.Zero));
+            foreach (string label in OtherWindow.ListOf(types)) Types.Add((label, Patterns(label)));
+            TypeIndex = OtherWindow.ChosenIn(types);
         }
+        Options = DialogOption.Read(OtherWindow.Descendants(hwnd), h => h == types || h == nameEdit || h == OtherWindow.GetParent(nameEdit), out bool more);
+        HasMoreOptions = more;
     }
+
+    /// <summary>What the program itself added to its window (a box to tick, a list such as the encoding of Notepad): shown in Wander's window too.</summary>
+    public List<DialogOption> Options { get; }
+    /// <summary>It also added something Wander cannot show (a button, a field).</summary>
+    public bool HasMoreOptions { get; }
 
     /// <summary>The patterns in the last parentheses of "PDF (*.pdf;*.PDF)"; none means every file.</summary>
     internal static string[] Patterns(string label)
@@ -257,12 +267,18 @@ public sealed class NativeFileDialog
         IntPtr nameCombo = combos.FirstOrDefault(c => OtherWindow.Descendants(c).Any(e => OtherWindow.ClassOf(e) == "Edit"));
         if (nameCombo == IntPtr.Zero) return null;
         IntPtr nameEdit = OtherWindow.Descendants(nameCombo).First(e => OtherWindow.ClassOf(e) == "Edit");
-        IntPtr typeCombo = combos.FirstOrDefault(c => c != nameCombo);
+        // the types are as wide as the name; a narrower list was added by the program (an encoding...)
+        int nameWidth = OtherWindow.WidthOf(nameCombo);
+        IntPtr typeCombo = combos.FirstOrDefault(c => c != nameCombo && OtherWindow.WidthOf(c) * 10 >= nameWidth * 6);
         return new NativeFileDialog(hwnd, FileDialogMode.Save, nameEdit, ok, address, typeCombo);
     }
 
     /// <summary>Moves the Windows window out of sight. False when Windows refuses (a program running as administrator).</summary>
-    internal bool Hide() => OtherWindow.SetWindowPos(Hwnd, IntPtr.Zero, -32000, -32000, 0, 0, 0x1 | 0x4 | 0x10 /* NOSIZE|NOZORDER|NOACTIVATE */);
+    internal bool Hide()
+    {
+        HiddenWindows.MarkPlace(Hwnd, Bounds.Left, Bounds.Top);
+        return OtherWindow.SetWindowPos(Hwnd, IntPtr.Zero, -32000, -32000, 0, 0, 0x1 | 0x4 | 0x10 /* NOSIZE|NOZORDER|NOACTIVATE */);
+    }
 
     /// <summary>Puts the Windows window back where it was, in front, and leaves it to the user (with its message, if it shows one).</summary>
     public void Restore()
@@ -272,6 +288,7 @@ public sealed class NativeFileDialog
         OtherWindow.SetWindowPos(Hwnd, IntPtr.Zero, b.Left, b.Top, 0, 0, 0x1 | 0x4);
         if (Message != IntPtr.Zero && OtherWindow.IsWindow(Message))
         {
+            DialogCatcher.Ignore(Message);
             OtherWindow.GetWindowRect(Message, out var m);
             int w = m.Right - m.Left, h = m.Bottom - m.Top;
             OtherWindow.SetWindowPos(Message, IntPtr.Zero, b.Left + (b.Right - b.Left - w) / 2, b.Top + (b.Bottom - b.Top - h) / 2, 0, 0, 0x1 | 0x4);
@@ -285,14 +302,29 @@ public sealed class NativeFileDialog
 
     public bool Alive => OtherWindow.IsWindow(Hwnd);
 
+    /// <summary>The program accepts several files. Asked to the list of the Windows window; true when it does not say.</summary>
+    internal bool TakesSeveral()
+    {
+        if (Mode != FileDialogMode.Open) return false;
+        try
+        {
+            IntPtr view = OtherWindow.Descendants(Hwnd).FirstOrDefault(h => OtherWindow.ClassOf(h) == "DirectUIHWND" && OtherWindow.ClassOf(OtherWindow.GetParent(h)) == "SHELLDLL_DefView");
+            if (view == IntPtr.Zero) return true;
+            var list = System.Windows.Automation.AutomationElement.FromHandle(view).FindFirst(System.Windows.Automation.TreeScope.Subtree,
+                new System.Windows.Automation.PropertyCondition(System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.List));
+            return list?.GetCurrentPropertyValue(System.Windows.Automation.SelectionPattern.CanSelectMultipleProperty) is not false;
+        }
+        catch { return true; }
+    }
+
     /// <summary>The folder the window shows ("Address: C:\…", or the name of a known folder such as Downloads).</summary>
     internal async Task ReadFolderAsync()
     {
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 75; i++)      // a long wait between two looks would show in every dialog
         {
             string f = FolderFromAddress(_address == IntPtr.Zero ? "" : OtherWindow.Text(_address));
             if (f.Length > 0) { Folder = f; return; }
-            await Task.Delay(50);
+            await Task.Delay(8);
         }
         Folder = KnownFolders().FirstOrDefault(k => k.Name == "Downloads").Path ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
@@ -338,9 +370,13 @@ public sealed class NativeFileDialog
         return _known = l;
     }
 
-    /// <summary>Presses Cancel in the Windows window: the program gets "canceled", as if the user had clicked it.</summary>
-    public void Cancel()
+    /// <summary>
+    /// Presses Cancel in the Windows window: the program gets "canceled", as if the user had clicked it. First back in the place of Wander's window, still
+    /// transparent: Windows remembers where a dialog was closed, and would open the next one of this program in the corner of another screen.
+    /// </summary>
+    public void Cancel(IntPtr cover = default)
     {
+        PutBehind(cover);
         IntPtr cancel = OtherWindow.GetDlgItem(Hwnd, 2);
         OtherWindow.PostMessageW(Hwnd, 0x111 /* WM_COMMAND */, (IntPtr)2, cancel);
     }
@@ -351,20 +387,49 @@ public sealed class NativeFileDialog
     /// (the caller then gives the window back to the user); the "replace it?" question is answered Yes when
     /// <paramref name="overwriteConfirmed"/>, since Wander already asked.
     /// </summary>
-    public async Task<bool> SubmitAsync(string text, bool overwriteConfirmed, IntPtr cover = default)
+    /// <param name="type">The file type chosen in Wander: programs such as Word or Paint go by it, not by the extension.</param>
+    public Task<bool> SubmitAsync(string text, bool overwriteConfirmed, IntPtr cover = default, int type = -1) => Task.Run(async () =>
     {
-        // back on its screen, exactly behind Wander's window: a question Windows asks then opens there, never in the middle of another screen
+        // on another thread: a program that is busy would freeze the whole of Wander
+        DialogCatcher.BeginAnswer(Hwnd);
+        try { return await AnswerAsync(text, overwriteConfirmed, cover, type).ConfigureAwait(false); }
+        finally { DialogCatcher.EndAnswer(Hwnd); }
+    });
+
+    /// <summary>Exactly where Wander's window is: a question Windows asks then opens there, never in the middle of another screen.</summary>
+    private void PutBehind(IntPtr cover)
+    {
         if (cover != IntPtr.Zero && OtherWindow.GetWindowRect(cover, out var c))
             OtherWindow.SetWindowPos(Hwnd, cover, c.Left, c.Top, c.Right - c.Left, c.Bottom - c.Top, 0x10 /* NOACTIVATE */);
-        OtherWindow.SendMessageW(_nameEdit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, text);
+    }
+
+    private async Task<bool> AnswerAsync(string text, bool overwriteConfirmed, IntPtr cover, int type)
+    {
+        PutBehind(cover);
+        if (type >= 0 && type != TypeIndex && _types != IntPtr.Zero)
+        {
+            OtherWindow.Choose(_types, type);
+            // the dialog has just changed the name itself: typed over it as a person would, or it keeps its own
+            OtherWindow.Send(_nameEdit, 0xC5 /* EM_SETLIMITTEXT */, (IntPtr)32000, IntPtr.Zero);
+            OtherWindow.Send(_nameEdit, 0xB1 /* EM_SETSEL */, IntPtr.Zero, (IntPtr)(-1));
+            if (!OtherWindow.Send(_nameEdit, 0xC2 /* EM_REPLACESEL */, (IntPtr)1, text)) return false;
+        }
+        else if (!OtherWindow.Send(_nameEdit, 0x000C /* WM_SETTEXT */, IntPtr.Zero, text)) return false;
         OtherWindow.PostMessageW(Hwnd, 0x111, (IntPtr)1 /* IDOK, BN_CLICKED */, _ok);
         var answered = new HashSet<IntPtr>();
+        int since = 0;
         for (int i = 0; i < 200; i++)
         {
-            await Task.Delay(15);
+            await Task.Delay(15).ConfigureAwait(false);
             if (!OtherWindow.IsWindow(Hwnd)) return true;
             IntPtr box = OtherWindow.OwnedPopup(Hwnd);
-            if (box == IntPtr.Zero || answered.Contains(box)) continue;
+            if (box == IntPtr.Zero) continue;
+            if (answered.Contains(box))
+            {
+                if (++since < 40) continue;
+                Message = box;       // not the question it was taken for, and it is still there: for the user
+                return false;
+            }
             // Windows' own question: out of sight at once (its owner is out of sight, so it would appear in the middle of the main screen)
             OtherWindow.SetWindowPos(box, IntPtr.Zero, -32000, -32000, 0, 0, 0x1 | 0x4 | 0x10);
             if (overwriteConfirmed)
@@ -374,7 +439,7 @@ public sealed class NativeFileDialog
                 OtherWindow.PostMessageW(box, 0x400 + 102 /* TDM_CLICK_BUTTON */, (IntPtr)6 /* IDYES */, IntPtr.Zero);
                 IntPtr yes = OtherWindow.GetDlgItem(box, 6);
                 if (yes != IntPtr.Zero) OtherWindow.PostMessageW(box, 0x111, (IntPtr)6, yes);
-                overwriteConfirmed = false;
+                overwriteConfirmed = false; since = 0;
                 continue;
             }
             Message = box;
@@ -384,20 +449,19 @@ public sealed class NativeFileDialog
     }
 
     /// <summary>Opening several files: the window is first taken to their folder, then given their names in quotes.</summary>
-    public async Task<bool> SubmitManyAsync(string folder, IReadOnlyList<string> names, IntPtr cover = default)
+    public Task<bool> SubmitManyAsync(string folder, IReadOnlyList<string> names, IntPtr cover = default, int type = -1) => Task.Run(async () =>
     {
-        if (cover != IntPtr.Zero && OtherWindow.GetWindowRect(cover, out var c))
-            OtherWindow.SetWindowPos(Hwnd, cover, c.Left, c.Top, c.Right - c.Left, c.Bottom - c.Top, 0x10);
-        OtherWindow.SendMessageW(_nameEdit, 0x000C, IntPtr.Zero, folder);
+        PutBehind(cover);
+        if (!OtherWindow.Send(_nameEdit, 0x000C, IntPtr.Zero, folder)) return false;
         OtherWindow.PostMessageW(Hwnd, 0x111, (IntPtr)1, _ok);
         for (int i = 0; i < 30; i++)
         {
-            await Task.Delay(60);
+            await Task.Delay(60).ConfigureAwait(false);
             if (!OtherWindow.IsWindow(Hwnd)) return false;
             if (string.Equals(FolderFromAddress(OtherWindow.Text(_address)), folder, StringComparison.OrdinalIgnoreCase)) break;
         }
-        return await SubmitAsync(string.Join(" ", names.Select(n => "\"" + n + "\"")), false, cover);
-    }
+        return await SubmitAsync(string.Join(" ", names.Select(n => "\"" + n + "\"")), false, cover, type).ConfigureAwait(false);
+    });
 }
 
 /// <summary>The few Win32 calls used on the windows of other programs (messages every standard control understands).</summary>
@@ -450,9 +514,45 @@ public static class OtherWindow
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(IntPtr h, StringBuilder sb, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, StringBuilder l, uint flags, uint timeout, out IntPtr result);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, StringBuilder l);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr SendMessageW(IntPtr h, uint msg, IntPtr w, string l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr SendMessageTimeoutW(IntPtr h, uint msg, IntPtr w, string l, uint flags, uint timeout, out IntPtr result);
+
+    /// <summary>The answer to a message, or -1 when the program does not answer.</summary>
+    public static long Ask(IntPtr h, uint msg, IntPtr w, IntPtr l) => SendMessageTimeoutW(h, msg, w, l, 2 /* SMTO_ABORTIFHUNG */, 500, out var r) == IntPtr.Zero ? -1 : (long)r;
+    /// <summary>Changes something in a control of another program. A program that is busy has ten seconds. False: it did not take it.</summary>
+    public static bool Send(IntPtr h, uint msg, IntPtr w, IntPtr l) => SendMessageTimeoutW(h, msg, w, l, 0, 10_000, out _) != IntPtr.Zero;
+    public static bool Send(IntPtr h, uint msg, IntPtr w, string l) => SendMessageTimeoutW(h, msg, w, l, 0, 10_000, out _) != IntPtr.Zero;
+
+    /// <summary>The lines of a drop-down list (64 at most).</summary>
+    public static List<string> ListOf(IntPtr combo)
+    {
+        var lines = new List<string>();
+        long n = Ask(combo, 0x146 /* CB_GETCOUNT */, IntPtr.Zero, IntPtr.Zero);
+        for (int i = 0; i < n && i < 64; i++)
+        {
+            long len = Ask(combo, 0x149 /* CB_GETLBTEXTLEN */, (IntPtr)i, IntPtr.Zero);
+            var sb = new StringBuilder((int)Math.Clamp(len, 0, 32000) + 2);
+            if (len > 0 && len <= 32000) SendMessageTimeoutW(combo, 0x148 /* CB_GETLBTEXT */, (IntPtr)i, sb, 2, 500, out _);
+            lines.Add(sb.ToString());       // an empty line keeps its place: the numbers must stay those of the program
+        }
+        return lines;
+    }
+
+    public static int ChosenIn(IntPtr combo) => (int)Math.Max(0, Ask(combo, 0x147 /* CB_GETCURSEL */, IntPtr.Zero, IntPtr.Zero));
+
+    /// <summary>Chooses a line of a drop-down list and tells the program, as a click does.</summary>
+    public static void Choose(IntPtr combo, int index)
+    {
+        Send(combo, 0x14E /* CB_SETCURSEL */, (IntPtr)index, IntPtr.Zero);
+        IntPtr parent = GetParent(combo);
+        int id = GetDlgCtrlID(combo);
+        foreach (int what in new[] { 1 /* CBN_SELCHANGE */, 9 /* CBN_SELENDOK */ }) Send(parent, 0x111, (IntPtr)(what << 16 | id & 0xFFFF), combo);
+    }
+
+    public static int WidthOf(IntPtr h) => GetWindowRect(h, out var r) ? r.Right - r.Left : 0;
+    public static long StyleOf(IntPtr h) => GetWindowLongPtrW(h, -16);
+    [DllImport("user32.dll")] private static extern long GetWindowLongPtrW(IntPtr h, int index);
+    [DllImport("user32.dll")] private static extern int GetDlgCtrlID(IntPtr h);
     [DllImport("user32.dll")] public static extern bool PostMessageW(IntPtr h, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] public static extern IntPtr GetDlgItem(IntPtr h, int id);
     [DllImport("user32.dll")] public static extern IntPtr GetParent(IntPtr h);

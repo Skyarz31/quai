@@ -907,6 +907,7 @@ public sealed partial class FolderView : Grid
         _downPoint = e.GetPosition(_list);
         var it = ItemAt(e.OriginalSource as DependencyObject);
         _dragArmed = false; _dragItem = null;
+        if (Renaming || FileVisual.InNameBox(e.OriginalSource)) { _slowCandidate = null; return; }      // a press in the name box selects text: the file itself must not leave with the mouse
         if (it == null)
         {
             if (Keyboard.Modifiers == ModifierKeys.None) _list.UnselectAll();
@@ -914,7 +915,7 @@ public sealed partial class FolderView : Grid
             return;
         }
         _dragItem = it;
-        _dragArmed = true;
+        _dragArmed = e.Timestamp != FileVisual.RenameEndedAt;      // the press that ends a rename only ends it
         bool onName = e.OriginalSource is TextBlock { Tag: "name" };
         _slowCandidate = onName && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None
                          && _list.SelectedItems.Count == 1 && ReferenceEquals(_list.SelectedItem, it) && !it.IsDrive
@@ -1089,6 +1090,7 @@ public sealed partial class FolderView : Grid
     private void OnPreviewMouseMove(object sender, MouseEventArgs e)
     {
         if (_bandActive && e.LeftButton == MouseButtonState.Pressed) { UpdateBand(_bandPointer = e.GetPosition(_list)); return; }
+        if (_dragArmed && Renaming) _dragArmed = false;
         if (_dragArmed && e.LeftButton == MouseButtonState.Pressed && _dragItem != null)
         {
             var p = e.GetPosition(_list);

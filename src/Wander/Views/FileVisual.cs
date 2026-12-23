@@ -225,9 +225,20 @@ public abstract class FileVisual : Grid, IRenameTarget
 
     private Window? _renameWindow;
 
+    /// <summary>Time stamp of the press that ended the last rename: that same press must not start a drag.</summary>
+    internal static int RenameEndedAt { get; private set; } = -1;
+
+    /// <summary>Is this the box where a name is typed, or a part of it?</summary>
+    internal static bool InNameBox(object source)
+    {
+        for (var d = source as DependencyObject; d is Visual; d = VisualTreeHelper.GetParent(d)) if (d is TextBox) return true;
+        return false;
+    }
+
     private void OnClickWhileRenaming(object sender, MouseButtonEventArgs e)
     {
-        if (_edit == null || _edit.IsMouseOver) return;   // a click in the box places the caret
+        if (_edit == null || _edit.IsMouseOver || InNameBox(e.OriginalSource)) return;   // a click in the box places the caret
+        RenameEndedAt = e.Timestamp;
         FinishRename(true);
     }
 
