@@ -21,8 +21,110 @@ internal static class VirtualDrop
 
     public static bool Has(System.Windows.IDataObject data)
     {
-        try { return !data.GetDataPresent(System.Windows.DataFormats.FileDrop) && data.GetDataPresent(Descriptor); } catch (COMException) { return false; }
+        try { return data.GetDataPresent(System.Windows.DataFormats.FileDrop) ? IsLater(data) : data.GetDataPresent(Descriptor); } catch (COMException) { return false; }
     }
+
+    // ---------------------------------------------------------------------------------- files that are only downloaded once dropped
+
+    /// <summary>
+    /// An attachment dragged from a web mail: the browser announces a file but has none yet. It downloads it when asked after the drop, and only by a
+    /// program that says it can wait (IDataObjectAsyncCapability), as the Windows explorer does.
+    /// </summary>
+    public static bool IsLater(System.Windows.IDataObject data)
+    {
+        try
+        {
+            if (!data.GetDataPresent(System.Windows.DataFormats.FileDrop) || Files(data) != null) return false;
+            return Source(data) is IAsyncCapability a && a.GetAsyncMode(out bool can) == 0 && can;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException) { return false; }
+    }
+
+    /// <summary>The paths of files already on the disk, or null. A browser that has not downloaded its file yet answers with an error.</summary>
+    public static string[]? Files(System.Windows.IDataObject data)
+    {
+        try { return data.GetData(System.Windows.DataFormats.FileDrop) is string[] { Length: > 0 } paths ? paths : null; }
+        catch (COMException) { return null; }
+    }
+
+    /// <summary>
+    /// Starts at once (the drop is still being answered), waits for the browser away from the window, and gives copies of its files, in a folder of ours
+    /// like the other files of this class.
+    /// </summary>
+    public static System.Threading.Tasks.Task<List<string>> SaveLater(System.Windows.IDataObject data)
+    {
+        object source = Source(data) ?? throw new InvalidCastException();
+        ((IAsyncCapability)source).StartOperation(IntPtr.Zero);
+        var iid = typeof(IComData).GUID;
+        Marshal.ThrowExceptionForHR(CoMarshalInterThreadInterfaceInStream(ref iid, source, out IntPtr parcel));
+        return System.Threading.Tasks.Task.Run(() =>
+        {
+            Marshal.ThrowExceptionForHR(CoGetInterfaceAndReleaseStream(parcel, ref iid, out IntPtr p));
+            object here;
+            try { here = Marshal.GetUniqueObjectForIUnknown(p); } finally { Marshal.Release(p); }
+            string dir = Path.Combine(Root, Guid.NewGuid().ToString("N")[..12]);
+            int result = unchecked((int)0x80004005);
+            try
+            {
+                var f = new FORMATETC { cfFormat = 15 /* CF_HDROP */, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
+                ((IComData)here).GetData(ref f, out var m);        // the browser downloads during this call
+                var files = new List<string>();
+                try
+                {
+                    uint n = DragQueryFileW(m.unionmember, 0xFFFFFFFF, null, 0);
+                    for (uint i = 0; i < n; i++)
+                    {
+                        var name = new StringBuilder((int)DragQueryFileW(m.unionmember, i, null, 0) + 1);
+                        DragQueryFileW(m.unionmember, i, name, (uint)name.Capacity);
+                        files.Add(name.ToString());
+                    }
+                }
+                finally { ReleaseStgMedium(ref m); }
+                Directory.CreateDirectory(dir);
+                foreach (var from in files)
+                {
+                    string to = Path.Combine(dir, PathUtil.UniqueName(dir, Path.GetFileName(from), false));
+                    File.Copy(PathUtil.ToLong(from), PathUtil.ToLong(to));
+                    if (!File.Exists(to + ":Zone.Identifier")) try { File.WriteAllText(to + ":Zone.Identifier", "[ZoneTransfer]\r\nZoneId=3\r\n"); } catch (IOException) { }
+                }
+                result = 0;
+                return Directory.GetFileSystemEntries(dir).ToList();
+            }
+            catch { Forget(dir); throw; }
+            finally
+            {
+                try { ((IAsyncCapability)here).EndOperation(result, IntPtr.Zero, result == 0 ? 1u /* copied */ : 0); } catch (COMException) { }
+                Marshal.FinalReleaseComObject(here);
+            }
+        });
+    }
+
+    /// <summary>The object of the other program itself: WPF wraps it, and its wrapper only passes on the usual interface.</summary>
+    private static object? Source(object? data)
+    {
+        for (int depth = 0; data != null && depth < 4; depth++)
+        {
+            if (Marshal.IsComObject(data)) return data;
+            data = data.GetType().GetField("_innerData", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)?.GetValue(data);
+        }
+        return null;
+    }
+
+    [ComImport, Guid("3D8B0590-F691-11D2-8EA9-006097DF5BD4"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IAsyncCapability
+    {
+        [PreserveSig] int SetAsyncMode([MarshalAs(UnmanagedType.Bool)] bool on);
+        [PreserveSig] int GetAsyncMode([MarshalAs(UnmanagedType.Bool)] out bool on);
+        void StartOperation(IntPtr reserved);
+        [PreserveSig] int InOperation([MarshalAs(UnmanagedType.Bool)] out bool on);
+        [PreserveSig] int EndOperation(int result, IntPtr reserved, uint effects);
+    }
+
+    [DllImport("ole32.dll")] private static extern int CoMarshalInterThreadInterfaceInStream(ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] object o, out IntPtr stream);
+    [DllImport("ole32.dll")] private static extern int CoGetInterfaceAndReleaseStream(IntPtr stream, ref Guid iid, out IntPtr o);
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern uint DragQueryFileW(IntPtr drop, uint index, StringBuilder? name, uint size);
+
+    // ---------------------------------------------------------------------------------- files given at once
 
     /// <summary>Writes the files. Only while the drop is being answered: after it, the other program has forgotten them.</summary>
     public static List<string> Save(System.Windows.IDataObject data)

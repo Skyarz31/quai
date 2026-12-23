@@ -123,9 +123,10 @@ public sealed partial class MainWindow
     internal void Enqueue(OperationJob job, Window? asker = null)
     {
         Window Above() => asker is { IsVisible: true } ? asker : this;
-        job.ResolveConflict = info => Dispatcher.Invoke(() => ConflictDialog.AskFile(Above(), info, job.Kind == OpKind.Move));
+        bool several = job.Sources.Count > 1 || job.Sources.Any(p => System.IO.Directory.Exists(PathUtil.ToLong(p)));
+        job.ResolveConflict = info => Dispatcher.Invoke(() => ConflictDialog.AskFile(Above(), info, job.Kind == OpKind.Move, several));
         job.SpaceShort = (need, free) => Dispatcher.BeginInvoke(() => Toast.Show(Tr("Not enough room on {0}: {1} needed, {2} free.", System.IO.Path.GetPathRoot(job.DestDir)!.TrimEnd('\\'), Format.Size(need), Format.Size(free)), true));
-        job.ResolveFolder = info => Dispatcher.Invoke(() => ConflictDialog.AskFolder(Above(), info));
+        job.ResolveFolder = info => Dispatcher.Invoke(() => ConflictDialog.AskFolder(Above(), info, job.Sources.Count > 1));
         job.Replaced = new ReplacedFiles();
         job.Verify = AppSettings.Current.VerifyCopies;
         job.Finished += OnJobFinished;

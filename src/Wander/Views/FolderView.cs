@@ -1155,10 +1155,16 @@ public sealed partial class FolderView : Grid
     /// <summary>Whether files of a program that does not have them on the disk can be dropped here (a message of Outlook, a picture of a web page).</summary>
     public bool TakesOutside { get; set; } = true;
 
-    /// <summary>Those files, written to the disk. Empty: they could not be, and the user was told why.</summary>
-    internal static string[] Receive(IDataObject data)
+    /// <summary>Those files, written to the disk. Empty: they could not be, and the user was told why. Most are here when this returns; a browser may still have to download.</summary>
+    internal static async System.Threading.Tasks.Task<string[]> Receive(IDataObject data)
     {
-        try { return VirtualDrop.Save(data).ToArray(); }
+        try
+        {
+            if (!VirtualDrop.IsLater(data)) return VirtualDrop.Save(data).ToArray();
+            var coming = VirtualDrop.SaveLater(data);
+            if (await System.Threading.Tasks.Task.WhenAny(coming, System.Threading.Tasks.Task.Delay(500)) != coming) Toast.Show(Tr("Loading…"));
+            return (await coming).ToArray();
+        }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException) { Toast.Show(Tr("These files could not be received: {0}", ex.Message), true); return Array.Empty<string>(); }
     }
 
@@ -1168,10 +1174,11 @@ public sealed partial class FolderView : Grid
         e.Effects = DragDropEffects.None;
         ClearDropHighlight();
         bool outside = TakesOutside && VirtualDrop.Has(e.Data);
-        if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        var paths = outside ? null : VirtualDrop.Files(e.Data);
+        if (!outside && paths == null) return;
         string target = DropTarget(e, out var folder);
         if (target.Length == 0) return;
-        e.Effects = outside ? DragDropEffects.Copy & e.AllowedEffects : EffectOf((string[])e.Data.GetData(DataFormats.FileDrop), target, e);
+        e.Effects = paths == null ? DragDropEffects.Copy & e.AllowedEffects : EffectOf(paths, target, e);
         if (e.Effects != DragDropEffects.None && folder?.Visual is FileVisual v) { _dropVisual = v; v.SetDropHighlight(true); }
     }
 
@@ -1201,12 +1208,18 @@ public sealed partial class FolderView : Grid
         e.Handled = true;
         ClearDropHighlight();
         bool outside = TakesOutside && VirtualDrop.Has(e.Data);
-        if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         string target = DropTarget(e, out _);
         if (target.Length == 0) return;
-        string[] paths = outside ? Receive(e.Data) : (string[])e.Data.GetData(DataFormats.FileDrop);
-        var fx = outside ? DragDropEffects.Copy : EffectOf(paths, target, e);
-        if (fx == DragDropEffects.None || paths.Length == 0) return;
+        if (outside)
+        {
+            e.Effects = DragDropEffects.Copy & e.AllowedEffects;
+            if (e.Effects != DragDropEffects.None) Take();
+            return;
+            async void Take() { if (await Receive(e.Data) is { Length: > 0 } got) DropRequested?.Invoke(got, target, DragDropEffects.Copy); }
+        }
+        if (VirtualDrop.Files(e.Data) is not { } paths) return;
+        var fx = EffectOf(paths, target, e);
+        if (fx == DragDropEffects.None) return;
         e.Effects = fx;
         DropRequested?.Invoke(paths, target, fx);
     }

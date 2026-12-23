@@ -14,8 +14,8 @@ using Wander.Services;
 namespace Wander.Views;
 
 /// <summary>
-/// The questions of a copy or a move when a name is taken. Two files: both are shown with their picture, compared to the byte. Two folders: what a merge
-/// would add, replace and leave is counted first. Each question says whether what is replaced can be found again.
+/// The questions of a copy or a move when a name is taken: small, with the choices. "Compare" shows more: two files with their picture, compared to the
+/// byte; two folders with what a merge would add, replace and leave. A file that would be lost for good is always said.
 /// </summary>
 public static class ConflictDialog
 {
@@ -49,53 +49,99 @@ public static class ConflictDialog
 
     // ------------------------------------------------------------------------------------------------ two files
 
-    public static Task<ConflictAnswer> AskFile(Window owner, ConflictInfo c, bool move) => Ask(owner, o => ShowFile(o, c, move));
+    public static Task<ConflictAnswer> AskFile(Window owner, ConflictInfo c, bool move, bool several = true) => Ask(owner, o => ShowFile(o, c, move, several));
 
-    private static ConflictAnswer ShowFile(Window? owner, ConflictInfo c, bool move)
+    /// <summary>Small, like the question of Windows. "Compare" opens the rest: both files, their dates and sizes, and whether they are the same.</summary>
+    private static ConflictAnswer ShowFile(Window? owner, ConflictInfo c, bool move, bool several)
     {
-        var w = Dialogs.Create(owner, Tr("File already exists"), 720);
-        var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
+        var w = Dialogs.Create(owner, Tr("Replace the file?"), Small);
+        var stack = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
         stack.Children.Add(Head(Tr("“{0}” already exists in the destination folder.", Path.GetFileName(c.Dest))));
-        stack.Children.Add(Dialogs.Muted(PathUtil.Plain(Path.GetDirectoryName(c.Dest) ?? "")));
+        bool keeps = ReplacedFiles.CanKeep(c.Dest);
+        if (!keeps) stack.Children.Add(Dialogs.Muted(Tr("Replace: the existing one is lost for good (no Recycle Bin for it here)."), 13));
 
-        var cards = new Grid { Margin = new Thickness(0, 14, 0, 0) };
-        cards.ColumnDefinitions.Add(new ColumnDefinition()); cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) }); cards.ColumnDefinitions.Add(new ColumnDefinition());
-        double apart = (c.SourceDate - c.DestDate).TotalSeconds;
-        cards.Children.Add(Card(move ? Tr("File to move") : Tr("File to copy"), c.Source, c.SourceSize, c.SourceDate, apart > 2, c.SourceSize > c.DestSize));
-        var there = Card(Tr("Existing file"), c.Dest, c.DestSize, c.DestDate, apart < -2, c.DestSize > c.SourceSize);
-        Grid.SetColumn(there, 2); cards.Children.Add(there);
-        stack.Children.Add(cards);
-
-        bool online = c.SourceSize == c.DestSize && (CloudSync.IsOnlineOnly(c.Source) || CloudSync.IsOnlineOnly(c.Dest));      // not downloaded to be compared
-        var same = Dialogs.Muted(online ? Tr("OneDrive: online only") : c.SourceSize == c.DestSize ? Tr("Comparing their content…") : Tr("Their contents are different."), 13);
-        same.Margin = new Thickness(0, 12, 0, 0);
-        stack.Children.Add(same);
-        var stop = new OperationJob(OpKind.Copy, Array.Empty<string>());
-        if (c.SourceSize == c.DestSize && !online) Compare();
-        async void Compare()
-        {
-            bool? equal = null;
-            try { equal = await Task.Run(() => FileOperations.SameContent(stop, c.Source, c.Dest)); } catch { }
-            same.Text = equal == true ? Tr("The two files are identical: skipping loses nothing.") : equal == false ? Tr("Their contents are different.") : "";
-            if (equal == true) same.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
-        }
-        stack.Children.Add(Dialogs.Muted(ReplacedFiles.CanKeep(c.Dest) ? Tr("Replace: the existing one goes to the Recycle Bin.") : Tr("Replace: the existing one is lost for good (no Recycle Bin for it here)."), 13));
-
-        var all = new CheckBox { Content = Tr("Apply to all following conflicts"), Margin = new Thickness(0, 14, 0, 0) };
-        all.SetResourceReference(Control.ForegroundProperty, "TTextBrush");
-        stack.Children.Add(all);
+        var more = new StackPanel { Visibility = Visibility.Collapsed };
+        stack.Children.Add(more);
+        var all = Following(stack, Tr("Apply to all following conflicts"), several);
         ConflictChoice? picked = null;
-        var row = Buttons(w, x => picked = x, (Tr("Cancel"), ConflictChoice.Cancel, false), (Tr("Skip"), ConflictChoice.Skip, false), (Tr("Keep both"), ConflictChoice.KeepBoth, false),
+        var row = Buttons(w, x => picked = x, (Tr("Skip"), ConflictChoice.Skip, false), (Tr("Keep both"), ConflictChoice.KeepBoth, false),
             (Tr("Replace older only"), ConflictChoice.ReplaceOlder, false), (Tr("Replace"), ConflictChoice.Replace, true));
-        var older = (Button)row.Children[3];      // for one file, the two dates above already say it
+        var older = (Button)row.Children[2];      // for one file, the two dates already say it
         older.ToolTip = Tr("Replaces the existing file only when the one to copy is more recent. The others are skipped.");
+        void Older() => older.Visibility = all.IsChecked == true && more.IsVisible ? Visibility.Visible : Visibility.Collapsed;
         older.Visibility = Visibility.Collapsed;
-        all.Click += (_, _) => older.Visibility = all.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        stack.Children.Add(row);
+        all.Click += (_, _) => Older();
+
+        var stop = new OperationJob(OpKind.Copy, Array.Empty<string>());
+        stack.Children.Add(WithCompare(w, row, more, () =>
+        {
+            more.Children.Add(Dialogs.Muted(PathUtil.Plain(Path.GetDirectoryName(c.Dest) ?? "")));
+            var cards = new Grid { Margin = new Thickness(0, 14, 0, 0) };
+            cards.ColumnDefinitions.Add(new ColumnDefinition()); cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(12) }); cards.ColumnDefinitions.Add(new ColumnDefinition());
+            double apart = (c.SourceDate - c.DestDate).TotalSeconds;
+            cards.Children.Add(Card(move ? Tr("File to move") : Tr("File to copy"), c.Source, c.SourceSize, c.SourceDate, apart > 2, c.SourceSize > c.DestSize));
+            var there = Card(Tr("Existing file"), c.Dest, c.DestSize, c.DestDate, apart < -2, c.DestSize > c.SourceSize);
+            Grid.SetColumn(there, 2); cards.Children.Add(there);
+            more.Children.Add(cards);
+
+            bool online = c.SourceSize == c.DestSize && (CloudSync.IsOnlineOnly(c.Source) || CloudSync.IsOnlineOnly(c.Dest));      // not downloaded to be compared
+            var same = Dialogs.Muted(online ? Tr("OneDrive: online only") : c.SourceSize == c.DestSize ? Tr("Comparing their content…") : Tr("Their contents are different."), 13);
+            same.Margin = new Thickness(0, 12, 0, 0);
+            more.Children.Add(same);
+            if (keeps) more.Children.Add(Dialogs.Muted(Tr("Replace: the existing one goes to the Recycle Bin."), 13));
+            if (c.SourceSize == c.DestSize && !online) Compare();
+            async void Compare()
+            {
+                bool? equal = null;
+                try { equal = await Task.Run(() => FileOperations.SameContent(stop, c.Source, c.Dest)); } catch { }
+                same.Text = equal == true ? Tr("The two files are identical: skipping loses nothing.") : equal == false ? Tr("Their contents are different.") : "";
+                if (equal == true) same.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
+            }
+        }, Older));
         w.Content = stack;
         w.ShowDialog();
         stop.Cancel();
         return new ConflictAnswer(picked ?? ConflictChoice.Cancel, all.IsChecked == true && picked is not (null or ConflictChoice.Cancel));
+    }
+
+    private const double Small = 480, Wide = 720;
+
+    /// <summary>"The same for the others", shown only when there can be others.</summary>
+    private static CheckBox Following(StackPanel stack, string text, bool several)
+    {
+        var all = new CheckBox { Content = text, Margin = new Thickness(0, 14, 0, 0), Visibility = several ? Visibility.Visible : Visibility.Collapsed };
+        all.SetResourceReference(Control.ForegroundProperty, "TTextBrush");
+        stack.Children.Add(all);
+        return all;
+    }
+
+    /// <summary>The row of buttons, with "Compare" on its left: it fills and opens <paramref name="more"/>, and the window widens around its middle.</summary>
+    private static Grid WithCompare(Window w, StackPanel buttons, StackPanel more, Action fill, Action? opened = null)
+    {
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(Tr("Compare"))) { TextDecorations = null };
+        link.SetResourceReference(System.Windows.Documents.TextElement.ForegroundProperty, "TTextBrush");
+        var text = new TextBlock(link) { FontSize = 13, VerticalAlignment = VerticalAlignment.Bottom, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 8) };
+        link.MouseEnter += (_, _) => link.TextDecorations = TextDecorations.Underline;
+        link.MouseLeave += (_, _) => link.TextDecorations = null;
+        link.Click += (_, _) =>
+        {
+            text.Visibility = Visibility.Collapsed;
+            fill();
+            more.Visibility = Visibility.Visible;
+            w.SizeToContent = SizeToContent.Manual;        // a window that follows its content keeps its width otherwise
+            w.Left -= (Wide - w.ActualWidth) / 2;
+            w.Width = Wide;
+            w.SizeToContent = SizeToContent.Height;
+            more.BeginAnimation(UIElement.OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(160)));
+            opened?.Invoke();
+        };
+        var g = new Grid();
+        g.ColumnDefinitions.Add(new ColumnDefinition { MinWidth = 20 }); g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(buttons, 1);
+        g.Children.Add(text); g.Children.Add(buttons);
+        g.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        w.Width = Math.Clamp(g.DesiredSize.Width + 100, Small, Wide);      // long words of some languages
+        return g;
     }
 
     private static Border Card(string caption, string path, long size, DateTime date, bool newer, bool larger)
@@ -120,23 +166,25 @@ public static class ConflictDialog
 
     // ------------------------------------------------------------------------------------------------ two folders, or a file and a folder
 
-    public static Task<ConflictAnswer> AskFolder(Window owner, ConflictInfo c) => Ask(owner, o => c.IsDir && c.DestIsDir && !FolderLink.Is(c.Source) ? ShowMerge(o, c) : ShowOther(o, c));
+    public static Task<ConflictAnswer> AskFolder(Window owner, ConflictInfo c, bool several = true) => Ask(owner, o => c.IsDir && c.DestIsDir && !FolderLink.Is(c.Source) ? ShowMerge(o, c, several) : ShowOther(o, c));
 
-    private static ConflictAnswer ShowMerge(Window? owner, ConflictInfo c)
+    private static ConflictAnswer ShowMerge(Window? owner, ConflictInfo c, bool several)
     {
-        var w = Dialogs.Create(owner, Tr("Folder already exists"), 720);
+        var w = Dialogs.Create(owner, Tr("Folder already exists"), Small);
         var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
         stack.Children.Add(Head(Tr("A folder “{0}” already exists in the destination folder.", Path.GetFileName(c.Dest))));
-        stack.Children.Add(Dialogs.Muted(PathUtil.Plain(Path.GetDirectoryName(c.Dest) ?? "")));
+        var more = new StackPanel { Visibility = Visibility.Collapsed };
+        more.Children.Add(Dialogs.Muted(PathUtil.Plain(Path.GetDirectoryName(c.Dest) ?? "")));
+        stack.Children.Add(more);
 
         var card = new Border { Style = Res("Card"), Padding = new Thickness(14, 11, 14, 11), Margin = new Thickness(0, 14, 0, 0), Background = Brushes.Transparent };
         var lines = new StackPanel(); card.Child = lines;
         lines.Children.Add(new TextBlock { Text = Tr("Merging them would:"), FontWeight = FontWeights.SemiBold, FontSize = 13, Margin = new Thickness(0, 0, 0, 4) });
         TextBlock Line() { var t = Dialogs.Muted("", 13); t.Margin = new Thickness(0, 2, 0, 0); lines.Children.Add(t); return t; }
         TextBlock added = Line(), same = Line(), different = Line(), stay = Line();
-        stack.Children.Add(card);
+        more.Children.Add(card);
         var list = new ListBox { Style = Res("WanderList"), MaxHeight = 150, Margin = new Thickness(0, 6, 0, 0), Visibility = Visibility.Collapsed };
-        stack.Children.Add(list);
+        more.Children.Add(list);
 
         // one choice for all the files both folders have, made here rather than file by file
         var choice = new StackPanel { Margin = new Thickness(0, 12, 0, 0), Visibility = Visibility.Collapsed };
@@ -150,7 +198,7 @@ public static class ConflictDialog
             seg.Children.Add(r);
         }
         choice.Children.Add(new Border { Style = Res("SegTrack"), Child = seg, HorizontalAlignment = HorizontalAlignment.Left });
-        stack.Children.Add(choice);
+        more.Children.Add(choice);
 
         void Say(FolderCompare r)
         {
@@ -164,7 +212,6 @@ public static class ConflictDialog
         }
         var cts = new CancellationTokenSource();
         Say(new FolderCompare());
-        Preview();
         async void Preview()
         {
             try
@@ -187,11 +234,10 @@ public static class ConflictDialog
             catch (Exception e) when (e is OperationCanceledException or IOException or UnauthorizedAccessException) { }      // the copy itself will say what cannot be read
         }
 
-        var all = new CheckBox { Content = Tr("Do the same for the following folders"), Margin = new Thickness(0, 14, 0, 0) };
-        all.SetResourceReference(Control.ForegroundProperty, "TTextBrush");
-        stack.Children.Add(all);
+        var all = Following(stack, Tr("Do the same for the following folders"), several);
         ConflictChoice? picked = null;
-        stack.Children.Add(Buttons(w, x => picked = x, (Tr("Cancel"), ConflictChoice.Cancel, false), (Tr("Skip"), ConflictChoice.Skip, false), (Tr("Keep both"), ConflictChoice.KeepBoth, false), (Tr("Merge"), ConflictChoice.Replace, true)));
+        var row = Buttons(w, x => picked = x, (Tr("Skip"), ConflictChoice.Skip, false), (Tr("Keep both"), ConflictChoice.KeepBoth, false), (Tr("Merge"), ConflictChoice.Replace, true));
+        stack.Children.Add(WithCompare(w, row, more, Preview));
         w.Content = stack;
         w.ShowDialog();
         cts.Cancel();

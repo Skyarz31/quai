@@ -729,8 +729,7 @@ public sealed class Sidebar : Grid
             if (DropNode(e) is { Kind: NavKind.Folder } to && !FolderReader.IsVirtual(to.Path)) e.Effects = DragDropEffects.Copy & e.AllowedEffects;
             return;
         }
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-        var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+        if (VirtualDrop.Files(e.Data) is not { } paths) return;
         var n = DropNode(e);
         if (IsPinTarget(n) && paths.All(Directory.Exists)) { e.Effects = DragDropEffects.Link; return; }
         if (n is { Kind: NavKind.Folder, Path: FolderReader.RecycleBin }) { e.Effects = DragDropEffects.Move & e.AllowedEffects; return; }   // drop = move to the Recycle Bin
@@ -747,11 +746,13 @@ public sealed class Sidebar : Grid
         e.Handled = true;
         if (TakesOutside && VirtualDrop.Has(e.Data))
         {
-            if (DropNode(e) is { Kind: NavKind.Folder } to && !FolderReader.IsVirtual(to.Path) && FolderView.Receive(e.Data) is { Length: > 0 } got) DropRequested?.Invoke(got, to.Path, DragDropEffects.Copy);
+            if (DropNode(e) is not { Kind: NavKind.Folder } to || FolderReader.IsVirtual(to.Path)) return;
+            e.Effects = DragDropEffects.Copy & e.AllowedEffects;
+            if (e.Effects != DragDropEffects.None) Take();
             return;
+            async void Take() { if (await FolderView.Receive(e.Data) is { Length: > 0 } got) DropRequested?.Invoke(got, to.Path, DragDropEffects.Copy); }
         }
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
-        var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+        if (VirtualDrop.Files(e.Data) is not { } paths) return;
         var n = DropNode(e);
         if (IsPinTarget(n) && paths.All(Directory.Exists))
         {
