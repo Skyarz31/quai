@@ -55,6 +55,7 @@ public sealed class Sidebar : Grid
 
     public Sidebar()
     {
+        System.Windows.Automation.AutomationProperties.SetName(_list, Tr("Sidebar"));
         _list.ItemsSource = _nodes;
         _list.BorderThickness = new Thickness(0);
         _list.Background = Brushes.Transparent;

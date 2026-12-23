@@ -48,6 +48,7 @@ public sealed class SearchOverlay : Grid
         var top = new Grid { Margin = new Thickness(8) };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        System.Windows.Automation.AutomationProperties.SetName(_box, Tr("Search in subfolders"));
         top.Children.Add(_box);
         _scope.Style = (Style)Application.Current.Resources["WanderButton"];
         _scope.Margin = new Thickness(8, 0, 4, 0);

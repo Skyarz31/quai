@@ -110,6 +110,7 @@ public sealed partial class FolderView : Grid
         RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         BuildBinBar();
         SetRow(_header, 1);
+        System.Windows.Automation.AutomationProperties.SetName(_list, Tr("Files"));
         Children.Add(_header);
         _header.SortRequested += OnSortRequested;
 

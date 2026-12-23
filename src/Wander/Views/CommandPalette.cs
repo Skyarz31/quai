@@ -46,6 +46,7 @@ public sealed class CommandPalette : Grid
         card.Child = stack;
         Children.Add(card);
 
+        System.Windows.Automation.AutomationProperties.SetName(_box, placeholder);
         _box.TextChanged += (_, _) => { hint.Visibility = _box.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; Refresh(); };
         _box.PreviewKeyDown += OnKey;
         _list.PreviewMouseLeftButtonUp += (_, e) =>

@@ -98,6 +98,7 @@ public sealed class Breadcrumb : Border
         SetResourceReference(BackgroundProperty, "TRaisedBrush");
 
         MouseLeftButtonDown += (_, e) => { if (!_editing && e.OriginalSource is not TextBlock && !IsOverSegment(e.OriginalSource)) { BeginEdit(); e.Handled = true; } };
+        System.Windows.Automation.AutomationProperties.SetName(_edit, Tr("Address"));
         _edit.PreviewKeyDown += OnEditKey;
         _edit.LostKeyboardFocus += (_, e) => { if (!_popup.IsKeyboardFocusWithin && !_suggest.IsKeyboardFocusWithin) EndEdit(); };
         _edit.TextChanged += (_, _) => { if (_editing) { _suggestTimer.Stop(); _suggestTimer.Start(); } };
@@ -298,7 +299,6 @@ public sealed class Breadcrumb : Border
         _edit.Visibility = Visibility.Visible;
         _edit.Text = _path == FolderReader.ThisPc ? "" : _path == FolderReader.RecycleBin || _path == FolderReader.Network ? PathUtil.DisplayTitle(_path) : _path;
         SetResourceReference(BorderBrushProperty, "TAccentBrush");
-        System.Windows.Automation.AutomationProperties.SetName(_edit, Tr("Address"));
         _edit.Focus();
         Keyboard.Focus(_edit);
         _edit.SelectAll();
