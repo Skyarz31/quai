@@ -61,7 +61,7 @@ public static class FolderReader
 
         var options = new EnumerationOptions
         {
-            IgnoreInaccessible = true,
+            IgnoreInaccessible = false,      // a folder Windows refuses to open is said to be refused, not empty
             RecurseSubdirectories = false,
             ReturnSpecialDirectories = false,
             AttributesToSkip = 0,
