@@ -15,28 +15,45 @@ using Wander.Services;
 
 namespace Wander.Views;
 
-/// <summary>Panel that always keeps the end of the path visible: if everything does not fit, the beginning is clipped on the left.</summary>
+/// <summary>
+/// Panel that always keeps the end of the path visible: if everything does not fit, the first folders give way to the first child, a "…" that
+/// is only there then.
+/// </summary>
 public sealed class TailPanel : Panel
 {
+    /// <summary>How many folders are behind the "…".</summary>
+    public int Hidden { get; private set; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         double w = 0, h = 0;
         foreach (UIElement c in InternalChildren)
         {
             c.Measure(new Size(double.PositiveInfinity, availableSize.Height));
-            w += c.DesiredSize.Width; h = Math.Max(h, c.DesiredSize.Height);
+            if (c != InternalChildren[0]) w += c.DesiredSize.Width;
+            h = Math.Max(h, c.DesiredSize.Height);
         }
         return new Size(Math.Min(w, double.IsInfinity(availableSize.Width) ? w : availableSize.Width), h);
     }
 
     protected override Size ArrangeOverride(Size finalSize)
     {
-        double total = InternalChildren.Cast<UIElement>().Sum(c => c.DesiredSize.Width);
-        double x = Math.Min(0, finalSize.Width - total);
-        foreach (UIElement c in InternalChildren)
+        Hidden = 0;
+        if (InternalChildren.Count == 0) return finalSize;
+        var more = InternalChildren[0];
+        var parts = InternalChildren.Cast<UIElement>().Skip(1).ToList();
+        double total = parts.Sum(c => c.DesiredSize.Width), x = 0;
+        bool tight = total > finalSize.Width;
+        if (tight)
         {
-            c.Arrange(new Rect(x, 0, c.DesiredSize.Width, finalSize.Height));
-            x += c.DesiredSize.Width;
+            x = more.DesiredSize.Width;
+            while (Hidden < parts.Count - 1 && x + total > finalSize.Width) total -= parts[Hidden++].DesiredSize.Width;
+        }
+        more.Arrange(new Rect(tight ? 0 : -10000, 0, more.DesiredSize.Width, finalSize.Height));
+        for (int i = 0; i < parts.Count; i++)
+        {
+            parts[i].Arrange(new Rect(i < Hidden ? -10000 : x, 0, parts[i].DesiredSize.Width, finalSize.Height));
+            if (i >= Hidden) x += parts[i].DesiredSize.Width;
         }
         return finalSize;
     }
@@ -133,6 +150,7 @@ public sealed class Breadcrumb : Border
     private void Rebuild()
     {
         _segments.Children.Clear();
+        _segments.Children.Add(MakeMore());
         _segments.Children.Add(MakeSegment(Tr("This PC"), FolderReader.ThisPc, includeChevron: _path != FolderReader.ThisPc));
         if (_path == FolderReader.ThisPc || _path.Length == 0) return;
         if (_path == FolderReader.RecycleBin) { _segments.Children.Add(MakeSegment(Tr("Recycle Bin"), _path, includeChevron: false)); return; }
@@ -156,9 +174,34 @@ public sealed class Breadcrumb : Border
             _segments.Children.Add(MakeSegment(parts[i].Label, parts[i].Full, includeChevron: i < parts.Count - 1 || true));
     }
 
+    /// <summary>"…": the folders at the beginning of a path that is too long for the bar, in a menu.</summary>
+    private UIElement MakeMore()
+    {
+        var text = new TextBlock { Text = "…", VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(7, 0, 7, 0), Tag = "seg" };
+        text.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
+        var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg", ToolTip = Tr("Folders above") };
+        btn.MouseEnter += (_, _) => btn.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
+        btn.MouseLeave += (_, _) => btn.Background = Brushes.Transparent;
+        btn.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            if (_editing) return;
+            var menu = new ContextMenu { PlacementTarget = btn, Placement = PlacementMode.Bottom, MaxHeight = 420 };
+            foreach (var row in _segments.Children.OfType<StackPanel>().Take(_segments.Hidden))
+            {
+                var mi = new MenuItem { Header = ((TextBlock)((Border)row.Children[0]).Child).Text.Replace("_", "__") };
+                string target = (string)row.DataContext;
+                mi.Click += (_, _) => PathSubmitted?.Invoke(target);
+                menu.Items.Add(mi);
+            }
+            menu.IsOpen = true;
+        };
+        return btn;
+    }
+
     private UIElement MakeSegment(string label, string full, bool includeChevron)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Tag = "seg", VerticalAlignment = VerticalAlignment.Center };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Tag = "seg", DataContext = full, VerticalAlignment = VerticalAlignment.Center };
         var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, FontSize = 13, Padding = new Thickness(7, 0, 7, 0) };
         var btn = new Border { Child = text, CornerRadius = new CornerRadius(6), Height = 26, Background = Brushes.Transparent, Cursor = Cursors.Hand, Tag = "seg" };
         text.SetResourceReference(TextBlock.ForegroundProperty, "TTextBrush");
@@ -197,7 +240,7 @@ public sealed class Breadcrumb : Border
         foreach (var d in dirs)
         {
             string label = full == FolderReader.ThisPc ? d.TrimEnd('\\') : System.IO.Path.GetFileName(d);
-            var mi = new MenuItem { Header = label };
+            var mi = new MenuItem { Header = label.Replace("_", "__") };
             string target = d;
             mi.Click += (_, _) => PathSubmitted?.Invoke(target);
             menu.Items.Add(mi);
@@ -256,6 +299,8 @@ public sealed class Breadcrumb : Border
             case Key.Escape:
                 e.Handled = true; EndEdit(); EditEnded?.Invoke(); break;
             case Key.Enter:
+                // the line chosen with the arrows is the one that opens, not the beginning that was typed
+                if (_popup.IsOpen && _suggest.SelectedItem is string chosen) _edit.Text = chosen;
                 e.Handled = true; Submit(); break;
             case Key.Down:
                 if (_popup.IsOpen && _suggest.Items.Count > 0)
@@ -306,11 +351,24 @@ public sealed class Breadcrumb : Border
         return null;
     }
 
+    private static string? UserFolder(string text)
+    {
+        foreach (var (path, names) in new[]
+        {
+            (Known.Desktop, new[] { "desktop", Tr("Desktop") }), (Known.Downloads, new[] { "downloads", Tr("Downloads") }),
+            (Known.Documents, new[] { "documents", Tr("Documents") }), (Known.Pictures, new[] { "pictures", Tr("Pictures") }),
+            (Known.Music, new[] { "music", Tr("Music") }), (Known.Videos, new[] { "videos", Tr("Videos") }),
+        })
+            if (path.Length > 0 && names.Any(n => string.Equals(n, text, StringComparison.CurrentCultureIgnoreCase))) return path;
+        return null;
+    }
+
     private int _submitted;
 
     private async void Submit()
     {
         string text = Environment.ExpandEnvironmentVariables(_edit.Text.Trim().Trim('"'));
+        if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.IsFile) text = uri.LocalPath;
         if (text.Length == 0) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
         if (PlaceByName(text) is { } place) { EndEdit(); PathSubmitted?.Invoke(place); return; }
         if (text.Length == 2 && text[1] == ':') text += "\\";
@@ -338,6 +396,8 @@ public sealed class Breadcrumb : Border
             if (dir != null) PathSubmitted?.Invoke(dir + "|" + System.IO.Path.GetFileName(text));
             return;
         }
+        // "Documents", "Downloads": the folders of the account, unless the open folder has one of that name
+        if (!full && UserFolder(raw.Trim('"')) is { } mine2) { EndEdit(); PathSubmitted?.Invoke(mine2); return; }
         // not a place: a web address, "ms-settings:display" or a program ("cmd", "notepad a.txt") opens, as in the Windows explorer
         if (!full && CommandSubmitted != null && Wander.Services.RunCommand.Resolve(raw, Reach.IsRemote(_path) ? "" : _path) is { } run
             && (run.Kind != Wander.Services.RunKind.Program || !run.Target.Contains('\\') || System.IO.Path.IsPathRooted(run.Target)))
@@ -358,19 +418,26 @@ public sealed class Breadcrumb : Border
         if (!_editing) return;
         string text = _edit.Text;
         int version = ++_suggestVersion;
-        string expanded = Environment.ExpandEnvironmentVariables(text);
+        string expanded = Environment.ExpandEnvironmentVariables(text.TrimStart().TrimStart('"')).Replace('/', '\\');
         string dir, prefix;
+        if (expanded.Length == 2 && expanded[1] == ':') expanded += "\\";
         int slash = expanded.LastIndexOf('\\');
-        if (slash < 0) { _popup.IsOpen = false; return; }
         dir = expanded.Substring(0, slash + 1);
         prefix = expanded.Substring(slash + 1);
+        if (!System.IO.Path.IsPathRooted(dir))
+        {
+            // the beginning of a folder of the open folder
+            if (expanded.Length == 0 || FolderReader.IsVirtual(_path) || Reach.IsRemote(_path)) { _popup.IsOpen = false; return; }
+            try { dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(_path, dir)); } catch { _popup.IsOpen = false; return; }
+        }
+        var names = System.Globalization.CultureInfo.CurrentCulture.CompareInfo;
         var results = await Task.Run(() =>
         {
             try
             {
                 if (!Directory.Exists(dir)) return new List<string>();
                 return SafeDirs(dir)
-                    .Where(d => System.IO.Path.GetFileName(d).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    .Where(d => prefix.Length == 0 || names.IsPrefix(System.IO.Path.GetFileName(d), prefix, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace))
                     .Take(8).ToList();
             }
             catch { return new List<string>(); }
