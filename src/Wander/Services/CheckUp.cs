@@ -33,6 +33,7 @@ internal static class CheckUp
         Try(FolderEntry);
         Try(StartupEntry);
         Try(OtherWanders);
+        Try(() => RightClick(MenuTimer.Run()));
         Try(Errors);
         return l.OrderByDescending(f => f.State).ToList();
     });
@@ -69,6 +70,17 @@ internal static class CheckUp
         var gone = LabelStore.Orphans();
         if (gone.Count == 0) return null;
         return new(Health.Info, Tr("Color labels"), Tr("{0} of them belong to files that no longer exist: {1}", gone.Count, Names(gone)), Tr("Remove"), () => { LabelStore.Set(gone, 0); return null; });
+    }
+
+    /// <summary>The programs that add commands to the right-click menu: which one makes it wait.</summary>
+    internal static Finding? RightClick(List<MenuTimer.Result> all)
+    {
+        if (all.Count == 0) return null;
+        string title = Tr("Right-click menu");
+        static string One(MenuTimer.Result r) => r.Ms < 0 ? Tr("{0} (no answer)", r.Name) : Tr("{0} ({1} ms)", r.Name, r.Ms.ToString("0"));
+        var slow = all.Where(r => r.Ms < 0 || r.Ms >= MenuTimer.SlowMs).Take(3).ToList();
+        if (slow.Count > 0) return new(Health.Problem, title, Tr("These programs slow it down: {0}. Update them, or turn off their right-click command in their own settings.", string.Join(", ", slow.Select(One))));
+        return new(Health.Good, title, Tr("The programs that add commands to it answer quickly. The slowest: {0}.", One(all[0])));
     }
 
     /// <summary>The time each favorite and open tab takes to answer. All at once: a network drive that is off takes 40 s.</summary>
