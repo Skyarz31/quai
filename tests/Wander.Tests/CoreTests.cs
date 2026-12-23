@@ -879,6 +879,8 @@ public class StartPathTests
     [InlineData(new[] { @"/select,C:\a\b.txt" }, @"C:\a|b.txt")]
     [InlineData(new[] { "/select,", @"C:\a\b.txt" }, @"C:\a|b.txt")]
     [InlineData(new[] { "--startup" }, null)]
+    [InlineData(new[] { "C:\"" }, @"C:\")]
+    [InlineData(new[] { "D:" }, @"D:\")]
     public void Parses_explorer_style_arguments(string[] args, string? expected) => Assert.Equal(expected, Wander.App.ParseStartPath(args));
 }
 

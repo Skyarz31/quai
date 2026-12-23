@@ -71,6 +71,8 @@ public partial class App : Application
                 return dir == null ? f : dir + "|" + System.IO.Path.GetFileName(f);
             }
             if (a.StartsWith("/")) continue; /// ignore Explorer options (/e, /root, /n…)
+            // Windows writes a drive as "C:\", where the \" stands for a quote: what arrives is C:" and C: alone is the current folder of that drive, not its root
+            if (a.Length == 2 && a[1] == ':') return a + "\\";
             if (a.Length > 0) return a;
         }
         return null;
