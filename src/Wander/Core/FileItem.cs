@@ -44,6 +44,10 @@ public sealed class FileItem : INotifyPropertyChanged
     private string? _ext;
     public string Ext => IsDir ? "" : (_ext ??= System.IO.Path.GetExtension(Name));
 
+    private byte[]? _nameKey;
+    /// <summary>Place of the name in the alphabet (see <see cref="NameOrder"/>), worked out once.</summary>
+    internal byte[] NameKey => _nameKey ??= NameOrder.Key(Name);
+
     /// <summary>Group label for the current "Group by" mode; read by the list's group headers.</summary>
     public string Group => Grouping.Of(this, AppSettings.Current.GroupBy, DateTime.Now).Label;
 
@@ -79,7 +83,7 @@ public sealed class FileItem : INotifyPropertyChanged
 
     public void Rename(string newName)
     {
-        Name = newName; _full = null; _ext = null;
+        Name = newName; _full = null; _ext = null; _nameKey = null;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Name)));
     }
 
