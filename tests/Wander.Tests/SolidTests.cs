@@ -73,25 +73,6 @@ public class SolidTests
     }
 
     [Fact]
-    public async Task Two_windows_that_both_believe_they_are_first_do_not_burn_the_processor()
-    {
-        string old = SingleInstance.Id;
-        SingleInstance.Id = "Wander.Test." + Guid.NewGuid().ToString("N");
-        try
-        {
-            using var other = new NamedPipeServerStream(SingleInstance.Id, PipeDirection.In, 1);
-            SingleInstance.Listen(_ => { });
-            await Task.Delay(300);
-            var listener = Process.GetCurrentProcess().Threads.Cast<ProcessThread>().ToDictionary(t => t.Id, Cpu);
-            await Task.Delay(1500);
-            double most = Process.GetCurrentProcess().Threads.Cast<ProcessThread>().Max(t => Cpu(t) - (listener.TryGetValue(t.Id, out double b) ? b : 0));
-            Assert.True(most < 700, $"one thread used {most:F0} ms of 1500");
-        }
-        finally { SingleInstance.Id = old; }
-        static double Cpu(ProcessThread t) { try { return t.TotalProcessorTime.TotalMilliseconds; } catch { return 0; } }
-    }
-
-    [Fact]
     public void The_administrator_delete_does_not_follow_a_link_to_the_windows_folder()
     {
         using var t = new TempDir();
@@ -146,5 +127,32 @@ public class SolidTests
         var v = Updater.Current;
         Updater.VerifyExecutable(exe, v);
         Assert.Throws<InvalidDataException>(() => Updater.VerifyExecutable(exe, new Version(v.Major, v.Minor, v.Build / 10)));
+    }
+}
+
+/// <summary>Measures of time or processor: run when no other test does, whose work would be counted too.</summary>
+[CollectionDefinition("alone", DisableParallelization = true)]
+public class Alone { }
+
+[Collection("alone")]
+public class ListenerCostTests
+{
+    [Fact]
+    public async Task Two_windows_that_both_believe_they_are_first_do_not_burn_the_processor()
+    {
+        string old = SingleInstance.Id;
+        SingleInstance.Id = "Wander.Test." + Guid.NewGuid().ToString("N");
+        try
+        {
+            using var other = new NamedPipeServerStream(SingleInstance.Id, PipeDirection.In, 1);
+            SingleInstance.Listen(_ => { });
+            await Task.Delay(300);
+            var listener = Process.GetCurrentProcess().Threads.Cast<ProcessThread>().ToDictionary(t => t.Id, Cpu);
+            await Task.Delay(1500);
+            double most = Process.GetCurrentProcess().Threads.Cast<ProcessThread>().Max(t => Cpu(t) - (listener.TryGetValue(t.Id, out double b) ? b : 0));
+            Assert.True(most < 700, $"one thread used {most:F0} ms of 1500");
+        }
+        finally { SingleInstance.Id = old; }
+        static double Cpu(ProcessThread t) { try { return t.TotalProcessorTime.TotalMilliseconds; } catch { return 0; } }
     }
 }
