@@ -282,6 +282,7 @@ public sealed partial class MainWindow
 
     public void CopySelection(bool cut)
     {
+        if (_view.IsInZip) { if (!cut) CopyFromZip(); return; }
         var t = Targets();
         if (t.Count == 0) return;
         if (cut && _view.IsRecycleBin) { Toast.Show(Tr("Use Restore to take items out of the Recycle Bin."), true); return; }

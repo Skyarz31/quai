@@ -136,5 +136,37 @@ public class BrowseTests
     }
 
     [Fact]
+    public void A_zip_is_walked_like_a_folder_and_never_leaves_its_folder()
+    {
+        string d = Folder(), zip = Path.Combine(d, "a.zip"), outside = Path.Combine(d, "out");
+        try
+        {
+            using (var za = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+                foreach (var name in new[] { "docs/sub/b.txt", "docs/c.txt", "été.txt", "../evil.txt", "empty/" })
+                {
+                    var e = za.CreateEntry(name);
+                    if (name.EndsWith('/')) continue;
+                    using var w = new StreamWriter(e.Open());
+                    w.Write(name);
+                }
+            Assert.True(FolderReader.IsVirtual(zip)); Assert.True(ZipFolder.Is(zip + "\\docs")); Assert.False(ZipFolder.Is(d)); Assert.False(ZipFolder.Is(Path.Combine(d, "none.zip")));
+            string Names(string path) => string.Join(",", ZipFolder.List(path, default).Select(i => i.Name + (i.IsDir ? "/" : "")).OrderBy(n => n, StringComparer.Ordinal));
+            Assert.Equal("docs/,empty/,été.txt", Names(zip));
+            Assert.Equal("c.txt,sub/", Names(zip + "\\docs"));
+            Assert.Equal("", Names(zip + "\\empty"));
+            Assert.Throws<DirectoryNotFoundException>(() => ZipFolder.List(zip + "\\nothing", default));
+            Assert.Equal(20, ZipFolder.List(zip, default).Single(i => i.Name == "docs").FolderSize - 4);
+            var damaged = new System.Collections.Generic.List<string>();
+            Assert.Equal(1, ZipFolder.ExtractTo(zip + "\\docs", new[] { "sub" }, outside, damaged));
+            Assert.Equal("docs/sub/b.txt", File.ReadAllText(Path.Combine(outside, "sub", "b.txt")));
+            Assert.Empty(damaged);
+            Assert.False(File.Exists(Path.Combine(d, "evil.txt")));
+            Assert.Throws<InvalidDataException>(() => ZipFolder.ExtractTo(zip, null, Path.Combine(d, "all"), damaged));
+            Assert.False(File.Exists(Path.Combine(d, "evil.txt")));
+        }
+        finally { Directory.Delete(d, true); }
+    }
+
+    [Fact]
     public void Media_clock() => Assert.Equal(("0:07", "12:05", "1:02:03"), (MediaView.Clock(TimeSpan.FromSeconds(7)), MediaView.Clock(new TimeSpan(0, 12, 5)), MediaView.Clock(new TimeSpan(1, 2, 3))));
 }

@@ -234,6 +234,7 @@ public sealed class Breadcrumb : Border
         List<string> dirs;
         if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
         else if (full == FolderReader.Network) dirs = NetworkBrowser.MappedDrives().Select(d => d.FullPath).ToList();
+        else if (ZipFolder.Is(full)) dirs = await Task.Run(() => { try { return ZipFolder.List(full, default).Where(i => i.IsDir).Select(i => i.FullPath).ToList(); } catch { return new List<string>(); } });
         else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
         var menu = new ContextMenu { PlacementTarget = anchor, Placement = PlacementMode.Bottom, MaxHeight = 420 };
         if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = Tr("(no subfolders)"), IsEnabled = false });
@@ -388,6 +389,8 @@ public sealed class Breadcrumb : Border
             if (mine != _submitted || !_editing || _edit.Text != typed) return;
         }
         else { _submitted++; _edit.Opacity = 1; dirThere = Directory.Exists(text); fileThere = !dirThere && File.Exists(text); }
+        // the inside of an archive (only the main window goes there: a file to open or save cannot be in one)
+        if (!dirThere && CommandSubmitted != null && ZipFolder.Is(text)) dirThere = true;
         if (dirThere) { EndEdit(); PathSubmitted?.Invoke(text); return; }
         if (fileThere)
         {

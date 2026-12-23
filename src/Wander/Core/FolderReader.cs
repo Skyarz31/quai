@@ -24,8 +24,8 @@ public static class FolderReader
         return path.IndexOf('\\', 2) < 0 || path.IndexOf('\\', 2) == path.Length - 1;
     }
 
-    /// <summary>A place that is not a real folder on disk: This PC, the Recycle Bin, the Network, a computer's shares.</summary>
-    public static bool IsVirtual(string path) => path == ThisPc || path == RecycleBin || path == Network || IsServer(path);
+    /// <summary>A place that is not a real folder on disk: This PC, the Recycle Bin, the Network, a computer's shares, the inside of a ZIP file.</summary>
+    public static bool IsVirtual(string path) => path == ThisPc || path == RecycleBin || path == Network || IsServer(path) || Wander.Services.ZipFolder.Is(path);
 
     /// <summary>Size of the first batch published if reading drags on.</summary>
     public const int FirstBatch = 400;
@@ -47,6 +47,7 @@ public static class FolderReader
             if (path == Network) post(NetworkBrowser.MappedDrives(), false);   // mapped drives at once, computers when discovery answers
             List<FileItem> v = path == RecycleBin ? RecycleBinStore.List()
                 : path == Network ? NetworkBrowser.ListComputers(ct)
+                : Wander.Services.ZipFolder.Is(path) ? Wander.Services.ZipFolder.List(path, ct)
                 : NetworkBrowser.ListShares(path);
             ct.ThrowIfCancellationRequested();
             Sorting.Sort(v, sortColumn, descending);

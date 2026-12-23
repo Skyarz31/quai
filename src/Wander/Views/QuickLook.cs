@@ -102,6 +102,13 @@ public sealed class QuickLook
         try
         {
             if (it.IsDir || it.IsDrive) { _body.Children.Add(new Image { Source = IconCache.GetFast(it), Width = 96, Height = 96 }); return; }
+            if (ZipFolder.Is(it.Dir))
+            {
+                string? copy = it.Size > PreviewPane.ZipPreviewMax ? null : await ZipFolder.LocalAsync(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                if (copy == null) { _body.Children.Add(Message(it.Size > PreviewPane.ZipPreviewMax ? Tr("Preview unavailable.") : Tr("This file is damaged or protected by a password."))); return; }
+                it = new FileItem(Path.GetDirectoryName(copy)!, Path.GetFileName(copy), false) { Size = it.Size, Modified = it.Modified };
+            }
             if (Images.Contains(ext))
             {
                 var img = await Task.Run(() => PreviewFiles.LoadImage(it.FullPath, 2400), ct);

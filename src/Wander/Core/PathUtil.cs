@@ -60,7 +60,9 @@ public static class PathUtil
     /// </summary>
     public static string Tidy(string path)
     {
-        if (path.Length < 2 || FolderReader.IsVirtual(path)) return path;
+        if (path.Length < 2) return path;
+        if (Wander.Services.ZipFolder.Is(path)) return path.TrimEnd('\\');
+        if (FolderReader.IsVirtual(path)) return path;
         try
         {
             if (path.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase)) path = @"\\" + path.Substring(8);

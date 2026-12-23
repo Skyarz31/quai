@@ -237,7 +237,7 @@ public sealed class TabBar : Grid
             title.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TTextBrush" : "TMutedBrush");
             var img = grid.Children.OfType<Image>().First();
-            img.Source = FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
+            img.Source = ZipFolder.Is(t.Path) ? IconCache.GetFast(new FileItem("", "x.zip", false)) : FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
             System.Windows.Automation.AutomationProperties.SetName(h, t.Title);
             h.ToolTip = FolderReader.IsVirtual(t.Path) ? PathUtil.DisplayTitle(t.Path) : t.Path;
         }

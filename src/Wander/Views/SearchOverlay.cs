@@ -82,6 +82,7 @@ public sealed class SearchOverlay : Grid
     {
         _release.Stop();
         _folder = _currentFolder();
+        if (ZipFolder.Split(_folder, out var zip, out _)) _folder = Path.GetDirectoryName(zip) ?? _folder;       // from inside an archive: around it
         Visibility = Visibility.Visible;
         _everywhere = FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder);
         _box.Text = initial;

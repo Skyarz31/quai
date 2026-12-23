@@ -289,6 +289,7 @@ public sealed partial class MainWindow : Window
         v.RightPressed += item => PrefetchNativeMenu(v, item);
         v.DropRequested += OnDropped;
         WireRecycleBin(v);
+        WireZip(v);
         v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
         v.SortChanged += _ => v.Resort();
         v.LoadCompleted += () => { if (AppSettings.Current.FolderSizes) StartFolderSizes(v); };

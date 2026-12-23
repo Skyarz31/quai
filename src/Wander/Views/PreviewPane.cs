@@ -23,6 +23,8 @@ public sealed class PreviewPane : Grid
         ".py", ".ps1", ".bat", ".cmd", ".sh", ".c", ".h", ".cpp", ".hpp", ".java", ".kt", ".rs", ".go", ".sql", ".csproj", ".sln", ".gitignore", ".editorconfig", ".tsv", ".srt", ".url",
     };
     private const int MaxText = 24 * 1024;
+    /// <summary>A larger file of an archive is not extracted only to be looked at.</summary>
+    internal const long ZipPreviewMax = 100L * 1024 * 1024;
 
     private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 14, 16, 8) };
     private readonly Grid _body = new() { Margin = new Thickness(12, 0, 12, 0) };
@@ -106,12 +108,23 @@ public sealed class PreviewPane : Grid
                 if (it.Size > 0) { Detail(Tr("Capacity"), Format.Size(it.Size)); if (it.Free >= 0) Detail(Tr("Free"), Format.Size(it.Free)); }
                 return;
             }
+            string place = it.Dir;
+            if (ZipFolder.Is(it.Dir))
+            {
+                Detail(Tr("Type"), IconCache.TypeName(it));
+                if (it.IsDir || it.Size > ZipPreviewMax) { Detail(Tr("Size"), Format.Size(it.IsDir ? it.FolderSize : it.Size)); _body.Children.Add(new Image { Source = IconCache.GetFast(it), Width = 64, Height = 64, VerticalAlignment = VerticalAlignment.Center }); return; }
+                string? copy = await ZipFolder.LocalAsync(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                _details.Children.Clear();
+                if (copy == null) { _body.Children.Add(Muted(Tr("This file is damaged or protected by a password."))); return; }
+                it = new FileItem(Path.GetDirectoryName(copy)!, Path.GetFileName(copy), false) { Size = it.Size, Modified = it.Modified };
+            }
             FileSystemInfo info = it.IsDir ? new DirectoryInfo(PathUtil.ToLong(it.FullPath)) : new FileInfo(PathUtil.ToLong(it.FullPath));
             Detail(Tr("Type"), IconCache.TypeName(it));
             if (!it.IsDir) Detail(Tr("Size"), Format.Size(((FileInfo)info).Length) + $" ({((FileInfo)info).Length:N0} " + Tr("bytes") + ")");
             Detail(Tr("Modified"), Format.Date(info.LastWriteTime));
             Detail(Tr("Created"), Format.Date(info.CreationTime));
-            Detail(Tr("Location"), it.Dir);
+            Detail(Tr("Location"), place);
             Detail(Tr("Attributes"), Attrs(info.Attributes));
 
             if (it.IsDir)

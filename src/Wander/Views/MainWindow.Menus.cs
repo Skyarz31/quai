@@ -51,6 +51,7 @@ public sealed partial class MainWindow
         if (_menuInViewForTest) { menu.Placement = PlacementMode.Relative; menu.HorizontalOffset = 80; menu.VerticalOffset = 80; }
 
         if (_view.IsRecycleBin) { BuildBinMenu(menu, sel); menu.IsOpen = true; return; }
+        if (_view.IsInZip) { BuildZipMenu(menu, sel); menu.IsOpen = true; return; }
         if (_view.IsVirtual && !_view.IsThisPc)
         {
             // Network: computers and shared folders can be opened, nothing else (no delete, no rename).
@@ -299,7 +300,11 @@ public sealed partial class MainWindow
             if (_dual) { menu.Items.Add(Item(Tr("Copy to the other pane"), "\uE8C8", () => TransferToOtherPane(false), "F5")); menu.Items.Add(Item(Tr("Move to the other pane"), "\uE8C6", () => TransferToOtherPane(true), "F6")); }
             if (sel.Count > 1) menu.Items.Add(Item(Tr("Rename in bulk"), "\uE8AC", BulkRenameSelection, "F2"));
             menu.Items.Add(Item(Tr("Compress to ZIP"), "\uF012", ZipSelection));
-            if (single && !first.IsDir && first.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)) menu.Items.Add(Item(Tr("Extract all"), "\uF012", ExtractSelection));
+            if (single && !first.IsDir && first.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)) 
+            {
+                menu.Items.Add(Item(Tr("Browse inside"), "\uE8DA", () => Navigate(first.FullPath)));
+                menu.Items.Add(Item(Tr("Extract all"), "\uF012", ExtractSelection));
+            }
             if (single) menu.Items.Add(Item(Tr("Create shortcut"), "\uE71B", ShortcutToSelection));
             if (oneFolder) menu.Items.Add(Item(Tr("Open in Terminal"), "\uE756", () => ShellExtras.OpenTerminal(first.FullPath)));
             menu.Items.Add(new Separator());

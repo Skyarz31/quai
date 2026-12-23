@@ -105,7 +105,7 @@ public static class CloudSync
     /// <summary>The OneDrive folder that contains this path (or is it), or null.</summary>
     public static string? RootOf(string path)
     {
-        if (path.Length == 0 || FolderReader.IsVirtual(path)) return null;
+        if (path.Length == 0 || (FolderReader.IsVirtual(path) && !Wander.Services.ZipFolder.Is(path))) return null;       // a ZIP file of OneDrive has a state too
         string? best = null;
         foreach (var r in Roots)
             if (string.Equals(Path.TrimEndingDirectorySeparator(path), r, StringComparison.OrdinalIgnoreCase) || PathUtil.IsSubPath(r, path))

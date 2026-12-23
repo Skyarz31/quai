@@ -190,6 +190,7 @@ public sealed partial class FolderView : Grid
         LoadSort(path);
         _header.Update();
         _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
+        ShowZipBar(path);
         StopWatching();
         bool remote = Reach.IsRemote(path);
         if (!remote) Watch(path, MakeWatcher(path));
@@ -835,6 +836,8 @@ public sealed partial class FolderView : Grid
         else if (it.Ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && FileLauncher.ShortcutTarget(it.FullPath) is { } folder && Directory.Exists(folder))
             NavigateRequested?.Invoke(folder);   // a shortcut to a folder opens in Wander, not in the Windows Explorer
         else if (FileActivated != null) FileActivated(it);
+        else if (IsInZip) OpenFromZip(it);
+        else if (it.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase) && ZipFolder.OpensLikeFolder) NavigateRequested?.Invoke(it.FullPath);
         else
         {
             string? err = FileLauncher.Open(it.FullPath);
@@ -1085,7 +1088,7 @@ public sealed partial class FolderView : Grid
             _dragArmed = false;
             _slowCandidate = null; _slowTimer.Stop();
             if (!_list.SelectedItems.Contains(_dragItem)) { _list.UnselectAll(); _list.SelectedItem = _dragItem; }
-            var paths = Selected.Where(i => !i.IsDrive).Select(i => i.FullPath).ToArray();
+            var paths = IsInZip ? TakeOutForDrag() : Selected.Where(i => !i.IsDrive).Select(i => i.FullPath).ToArray();
             if (paths.Length == 0) return;
             var data = new DataObject(DataFormats.FileDrop, paths);
             DragDrop.DoDragDrop(_list, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
