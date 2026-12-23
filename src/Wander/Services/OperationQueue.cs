@@ -163,7 +163,7 @@ public sealed class OperationJob
     {
         get
         {
-            double s = (DateTime.UtcNow - Started).TotalSeconds;
+            double s = ((State == JobState.Paused ? _pausedAt : DateTime.UtcNow) - Started).TotalSeconds;
             return s > 0.5 ? Interlocked.Read(ref DoneBytes) / s : 0;
         }
     }
@@ -194,18 +194,22 @@ public sealed class OperationJob
         };
     }
 
-    public void Pause() { if (State == JobState.Running) { PauseGate.Reset(); State = JobState.Paused; } }
-    public void Resume() { if (State == JobState.Paused) { State = JobState.Running; PauseGate.Set(); } }
+    public void Pause() { if (State == JobState.Running) { PauseGate.Reset(); State = JobState.Paused; _pausedAt = DateTime.UtcNow; } }
+    private DateTime _pausedAt;
+    public void Resume() { if (State == JobState.Paused) { Started += DateTime.UtcNow - _pausedAt; State = JobState.Running; PauseGate.Set(); } }      // a pause does not slow the copy down
     public void Cancel() { Cts.Cancel(); PauseGate.Set(); }
 
     internal void RaiseFinished() => Finished?.Invoke(this);
 }
 
-/// <summary>Operation queue: one operation runs at a time, never on the UI thread.</summary>
+/// <summary>Operation queue: one operation runs at a time, never on the UI thread. One that waits can be started at once by the user.</summary>
 public sealed class OperationQueue
 {
     public ObservableCollection<OperationJob> Jobs { get; } = new();
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _gate = new();
+    private readonly List<OperationJob> _waiting = new();
+    private readonly HashSet<OperationJob> _running = new();
+    private OperationJob? _turn;      // the one whose end starts the next
     public QueueJournal Journal { get; }
 
     public OperationQueue(QueueJournal? journal = null) { Journal = journal ?? new QueueJournal(); }
@@ -215,9 +219,25 @@ public sealed class OperationQueue
         Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
         job.Writing = (temp, begun) => Journal.Writing(job.Id, temp, begun);
         Jobs.Add(job);
-        _ = Task.Run(async () =>
+        lock (_gate)
         {
-            await _gate.WaitAsync();
+            if (_turn == null) { _turn = job; Start(job); }
+            else _waiting.Add(job);
+        }
+        // canceled while it waits: gone at once, not when its turn comes
+        job.Token.Register(() =>
+        {
+            lock (_gate) if (!_waiting.Remove(job)) return;
+            job.State = JobState.Canceled;
+            End(job);
+        });
+    }
+
+    private void Start(OperationJob job)
+    {
+        _running.Add(job);
+        _ = Task.Run(() =>
+        {
             try
             {
                 if (job.Token.IsCancellationRequested) job.State = JobState.Canceled;
@@ -225,12 +245,63 @@ public sealed class OperationQueue
             }
             finally
             {
-                // A job that ended (done, failed or canceled) is no longer "interrupted".
-                Journal.Remove(job.Id);
-                _gate.Release();
-                Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
+                End(job);
+                lock (_gate)
+                {
+                    _running.Remove(job);
+                    if (_turn == job)
+                    {
+                        _turn = _waiting.FirstOrDefault();
+                        if (_turn != null) { _waiting.RemoveAt(0); Start(_turn); }
+                    }
+                }
             }
         });
+    }
+
+    /// <summary>A job that ended (done, failed or canceled) is no longer "interrupted".</summary>
+    private void End(OperationJob job)
+    {
+        Journal.Remove(job.Id);
+        Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
+    }
+
+    /// <summary>
+    /// Starts a waiting job beside the one that runs. False: it has files in common with an operation asked for before it, and must stay after it
+    /// (deleting a folder that is still being copied…), or it does not wait any more.
+    /// </summary>
+    public bool StartNow(OperationJob job)
+    {
+        lock (_gate)
+        {
+            int at = _waiting.IndexOf(job);
+            if (at < 0 || _running.Concat(_waiting.Take(at)).Any(o => Touch(o, job))) return false;
+            _waiting.RemoveAt(at);
+            Start(job);
+            return true;
+        }
+    }
+
+    /// <summary>Whether two jobs have a file or a folder in common, among what they read, write or remove.</summary>
+    internal static bool Touch(OperationJob a, OperationJob b)
+    {
+        static HashSet<string> Places(OperationJob j)
+        {
+            var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in j.Sources)
+            {
+                all.Add(OperationJob.Plain(SameItem.RealPath(s) ?? s));
+                if (j.DestDir.Length > 0) all.Add(OperationJob.Plain(System.IO.Path.Combine(SameItem.RealPath(j.DestDir) ?? j.DestDir, System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(s)))));
+            }
+            return all;
+        }
+        static bool Under(HashSet<string> some, HashSet<string> tops)
+        {
+            foreach (var p in some) for (string? d = p; !string.IsNullOrEmpty(d); d = System.IO.Path.GetDirectoryName(d)) if (tops.Contains(d)) return true;
+            return false;
+        }
+        HashSet<string> x = Places(a), y = Places(b);
+        return Under(x, y) || Under(y, x);
     }
 }
 
@@ -515,6 +586,8 @@ public static class FileOperations
                 Interlocked.Increment(ref job.DoneItems);
                 return;
             }
+            // merging two folders that hold the very same file: nothing to ask
+            if (!busy && !move && known != null && job.ResolveFolder != null && job.Remembered == null && LooksFinished(src, dest) && SameContent(job, src, dest)) { Skipped(); return; }
             var answer = busy ? job.Remembered! : Resolve(job, src, dest);
             var choice = answer.Choice;
             if (choice == ConflictChoice.ReplaceOlder) choice = IsNewer(src, dest) ? ConflictChoice.Replace : ConflictChoice.Skip;

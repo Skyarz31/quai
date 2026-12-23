@@ -18,8 +18,11 @@ public sealed class OperationsPanel : Border
     private readonly Dictionary<OperationJob, JobRow> _rows = new();
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromMilliseconds(120) };
 
+    private readonly OperationQueue _queue;
+
     public OperationsPanel(OperationQueue queue)
     {
+        _queue = queue;
         Style = (Style)Application.Current.Resources["Tile"];
         Width = 360; Padding = new Thickness(14, 12, 14, 12);
         HorizontalAlignment = HorizontalAlignment.Right; VerticalAlignment = VerticalAlignment.Bottom;
@@ -37,7 +40,7 @@ public sealed class OperationsPanel : Border
 
     private void Add(OperationJob job)
     {
-        var row = new JobRow(job, () => Remove(job));
+        var row = new JobRow(job, _queue, () => Remove(job));
         _rows[job] = row;
         _stack.Children.Add(row);
         Visibility = Visibility.Visible;
@@ -68,7 +71,7 @@ public sealed class OperationsPanel : Border
 
         private static Button Glyph(string g, string tip) => new() { Content = g, ToolTip = tip, Style = (Style)Application.Current.Resources["IconButton"], Width = 28, Height = 28, FontSize = 12 };
 
-        public JobRow(OperationJob job, Action remove)
+        public JobRow(OperationJob job, OperationQueue queue, Action remove)
         {
             _job = job; _remove = remove;
             Margin = new Thickness(0, 4, 0, 4);
@@ -82,6 +85,13 @@ public sealed class OperationsPanel : Border
             SetColumn(right, 1);
             right.Children.Add(_pause); right.Children.Add(_cancel);
             Children.Add(right);
+            left.Background = Brushes.Transparent;
+            left.MouseLeftButtonUp += (_, _) => { if (_job.IsFinished && CopyReport.Summary(_job).Length > 0) { CopyReport.Show(Window.GetWindow(this), _job); _remove(); } };
+            _pause.Click += (_, _) =>
+            {
+                if (_job.State != JobState.Queued) return;
+                if (!queue.StartNow(_job) && _job.State == JobState.Queued) Toast.Show(Tr("It uses the same files as an operation before it: it has to wait for its turn."));
+            };
             _pause.Click += (_, _) => { if (_job.State == JobState.Running) _job.Pause(); else if (_job.State == JobState.Paused) _job.Resume(); };
             _cancel.Click += (_, _) => { if (_job.IsFinished) _remove(); else _job.Cancel(); };
             Update();
@@ -95,7 +105,7 @@ public sealed class OperationsPanel : Border
             string count = j.Sources.Count == 1 ? System.IO.Path.GetFileName(j.Sources[0]) : Tr("{0} items", j.Sources.Count);
             switch (j.State)
             {
-                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = Tr("Waiting…"); break;
+                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = Tr("Waiting…"); _pause.Content = "\uE768"; _pause.ToolTip = Tr("Start now, without waiting for the others"); break;
                 case JobState.Running:
                 case JobState.Paused:
                     _title.Text = $"{j.Title} · {count}";
@@ -109,8 +119,11 @@ public sealed class OperationsPanel : Border
                     break;
                 case JobState.Done:
                     _title.Text = Tr("{0} finished", j.Title);
-                    _sub.Text = count;
-                    _bar.Value = 100; Finish(2.5);
+                    string more = CopyReport.Summary(j);
+                    _sub.Text = more.Length > 0 ? more : count;
+                    _bar.Value = 100;
+                    if (more.Length > 0) { Cursor = Cursors.Hand; ToolTip = Tr("Click to see the details"); }
+                    Finish(more.Length > 0 ? 9 : 2.5);
                     break;
                 case JobState.Canceled:
                     _title.Text = Tr("{0} canceled", j.Title); _sub.Text = Tr("Nothing was lost: files already processed stay in place.");
@@ -137,7 +150,7 @@ public sealed class OperationsPanel : Border
         {
             _pause.Visibility = Visibility.Collapsed;
             if (_doneAt == default) _doneAt = DateTime.UtcNow.AddSeconds(seconds);
-            if (DateTime.UtcNow >= _doneAt) _remove();
+            if (DateTime.UtcNow >= _doneAt && !IsMouseOver) _remove();
         }
     }
 }
