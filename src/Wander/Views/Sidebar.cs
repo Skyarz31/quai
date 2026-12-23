@@ -17,8 +17,11 @@ namespace Wander.Views;
 public enum NavKind { Header, Folder }
 
 /// <summary>A row of the tree (flattened list: the indent shows the level).</summary>
-public sealed class NavNode
+public sealed class NavNode : System.ComponentModel.INotifyPropertyChanged
 {
+    /// <summary>Never raised. Without it WPF watches each row through a table that lasts as long as Wander, and the row keeps its whole window in memory.</summary>
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged { add { } remove { } }
+
     public NavKind Kind { get; init; }
     public string Name { get; set; } = "";
     public string Path { get; init; } = "";
@@ -80,7 +83,6 @@ public sealed class Sidebar : Grid
         Build();
         IconCache.PrefetchPaths(_nodes.Where(n => n.Glyph == null && n.Kind == NavKind.Folder && n.Section is "user" or "fav" or "cloud")
             .Select(n => n.Path == FolderReader.ThisPc ? Environment.GetFolderPath(Environment.SpecialFolder.System) : n.Path).ToList());
-        AppSettings.Changed += () => { };
         NavRow.ChevronClicked += OnChevron;
         WatchDrives();
         LookForFolders();
@@ -324,6 +326,9 @@ public sealed class Sidebar : Grid
         }
         return IntPtr.Zero;
     }
+
+    /// <summary>The window is closed for good: nothing that lasts as long as Wander keeps this sidebar in memory.</summary>
+    public void Detach() { NavRow.ChevronClicked -= OnChevron; _driveTimer.Stop(); }
 
     // Bench / test hooks
     internal IEnumerable<string> NodeNames() => _nodes.Where(n => n.Section != "drives" || n.Kind == NavKind.Header).Select(n => n.Name);

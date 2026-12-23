@@ -1411,6 +1411,10 @@ public sealed partial class FolderView : Grid
     {
         _cts?.Cancel();
         _cloudCts?.Cancel(); _cloudTimer.Stop();
+        // these two last as long as Wander: each Open or Save window stayed in memory with its whole list (1.1 MB each)
+        IconCache.ExtWarmed -= OnExtWarmed;
+        AppSettings.Changed -= OnSettingsChanged;
+        _driveTimer.Stop(); _loadingTimer.Stop(); _watchTimer.Stop();
         if (_watcher != null) { _watcher.EnableRaisingEvents = false; _watcher.Dispose(); _watcher = null; }
     }
 }

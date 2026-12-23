@@ -37,7 +37,7 @@ public sealed class FileDialogWindow : Window
     public FileDialogWindow(NativeFileDialog d)
     {
         _d = d;
-        LastForTest = this;
+        if (App.Secondary) LastForTest = this;
         Title = d.Title.Length > 0 ? d.Title : d.Mode switch { FileDialogMode.Save => Tr("Save as"), FileDialogMode.Folder => Tr("Select a folder"), _ => Tr("Open") };
         Style = (Style)Application.Current.Resources["WanderDialog"];
         ResizeMode = ResizeMode.CanResize;
@@ -131,7 +131,7 @@ public sealed class FileDialogWindow : Window
             int w = Math.Max(b.Right - b.Left, 900), hgt = Math.Max(b.Bottom - b.Top, 560);
             SetWindowPos(h.Handle, IntPtr.Zero, b.Left, b.Top, w, hgt, 0x4 | 0x10);
         };
-        Closed += (_, _) => { _view.Detach(); if (!_done) _d.Cancel(); };
+        Closed += (_, _) => { _view.Detach(); _side.Detach(); if (LastForTest == this) LastForTest = null; if (!_done) _d.Cancel(); };
         if (App.Secondary && Environment.GetEnvironmentVariable("WANDER_DIALOG_ACT") is { Length: > 0 } act) Loaded += async (_, _) => await ActForTest(act);
     }
 
