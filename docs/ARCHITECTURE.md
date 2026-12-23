@@ -2,7 +2,7 @@
 
 ## Stack choice
 
-Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`, x64). It is not Electron or any heavy equivalent: **Wander keeps the same stack**, which also lets `Skin.cs` and `Skin.xaml` be reused as they are (see `DESIGN.md`).
+Terminus is a **native .NET 8 / WPF** application (`net8.0-windows10.0.17763.0`, x64). It is not Electron or any heavy equivalent: **Wander keeps the same stack** (on .NET 10 since 1.4.4), which also lets `Skin.cs` and `Skin.xaml` be reused as they are (see `DESIGN.md`).
 
 - **Why WPF and not Tauri?** The Terminus tokens are already written in XAML and C#, and the shell APIs (native context menu, icons, Recycle Bin, `IFileOperation`) are all Win32/COM, better served by .NET (P/Invoke, `ComImport`) than by a Rust → webview bridge.
 - **No WebView**: no extra rendering process, so less RAM and no bridge latency.
@@ -36,7 +36,7 @@ installer/
 
 ## Dependencies (one line of justification each)
 
-The application has **no third-party dependency** (only .NET 8 + WPF). Tests: `xunit` (MIT, test project only).
+The application has **no third-party dependency** (only .NET 10 + WPF). Tests: `xunit` (MIT, test project only).
 
 | Library | License | Status |
 |---|---|---|
@@ -50,7 +50,7 @@ The simplest and fastest choice was kept; it is noted here.
 | Decision | Choice | Why |
 |---|---|---|
 | Project name | **Wander** | Short, in the spirit of "Terminus" (a station platform). |
-| Stack | .NET 8 + WPF | See above. |
+| Stack | .NET 10 + WPF | See above. |
 | Animations | Windows opens, closes, minimizes and restores with the standard Windows animation; menus, tooltips and drop-downs fade in; loading indicators move. All follow the Windows "animation effects" switch | Wander's windows keep the standard caption / frame styles (`WindowStyle=SingleBorderWindow`; `WindowChrome` hides the caption), which is what makes Windows animate them. With `WindowStyle=None` Windows plays nothing. |
 | Repository visibility | Private by default | Can be changed at any time. Note: the update check reads the public release list, so it needs a public repository. |
 | Start with Windows | Option **off by default**, key `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` (value `Wander`, runs `Wander.exe --startup`) | Explicitly requested; reversible from Settings, no administrator rights, never touches `explorer.exe`. |

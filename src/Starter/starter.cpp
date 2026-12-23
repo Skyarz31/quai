@@ -1,10 +1,10 @@
 // The native start of Wander.exe.
 //
-// Wander is a .NET program: without the .NET 8 Desktop Runtime none of its own code can run, not even to say so. This small
+// Wander is a .NET program: without the .NET 10 Desktop Runtime none of its own code can run, not even to say so. This small
 // program is what Windows really starts. It takes the place of the SDK's "apphost" (same markers, same calls), so the published
 // file stays a single Wander.exe:
 //   1. it finds .NET and starts Wander in the same process: nothing more happens when .NET is there;
-//   2. when .NET 8 is missing or damaged, it says so in a small window, downloads Microsoft's installer over HTTPS, checks that it
+//   2. when .NET 10 is missing or damaged, it says so in a small window, downloads Microsoft's installer over HTTPS, checks that it
 //      is signed by Microsoft, runs it (Windows asks for its authorization), then starts Wander.
 // See docs/HOW-IT-WORKS.md.
 #define UNICODE
@@ -59,8 +59,8 @@ static volatile struct { long long offset; unsigned char mark[32]; } g_bundle = 
 
 // ---------------------------------------------------------------- starting Wander
 
-static const wchar_t* Download = L"https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe";   // always the latest 8.0
-static const wchar_t* Page = L"https://dotnet.microsoft.com/download/dotnet/8.0";
+static const wchar_t* Download = L"https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe";   // always the latest 10.0
+static const wchar_t* Page = L"https://dotnet.microsoft.com/download/dotnet/10.0";
 static const wchar_t* Again = L"WANDER_NET_AGAIN";   // set for the start that follows an installation; never seen by Wander
 
 static wstring g_exe, g_dir, g_errors;
@@ -77,12 +77,12 @@ static bool MeansMissing(int code)
         case 0x80008082: case 0x80008083: case 0x80008084:   // hostpolicy or hostfxr: missing or not readable
         case 0x80008087: case 0x80008088:                    // coreclr
         case 0x8000808b: case 0x8000808c:                    // a file listed by the framework
-        case 0x80008096: return true;                        // no .NET 8 Desktop
+        case 0x80008096: return true;                        // no .NET 10 Desktop
     }
     return false;
 }
 
-/// Starts Wander in this process and gives its exit code. missing: .NET 8 is not there, Wander did not start.
+/// Starts Wander in this process and gives its exit code. missing: .NET 10 is not there, Wander did not start.
 static int Run(int argc, wchar_t** argv, bool& missing)
 {
     missing = true;
@@ -128,9 +128,8 @@ static bool StartAgain(const wchar_t* why)
     return true;
 }
 
-// ---------------------------------------------------------------- the settings of Wander, only read: its language, and whether it ran before
+// ---------------------------------------------------------------- the settings of Wander, only read: its language
 
-static bool g_before;
 static int g_lang;
 
 static void ReadSettings()
@@ -147,7 +146,6 @@ static void ReadSettings()
     HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h != INVALID_HANDLE_VALUE)
     {
-        g_before = true;
         std::string s(256 * 1024, 0); DWORD got = 0;
         ReadFile(h, &s[0], (DWORD)s.size(), &got, nullptr); CloseHandle(h); s.resize(got);
         size_t i = s.find("\"Language\"");
@@ -172,6 +170,19 @@ static void ReadSettings()
 }
 
 static const wchar_t* T(int t) { return Texts[g_lang][t]; }
+
+static bool g_before;   // .NET 10 was on this PC and is gone. Not so after an update from a Wander that used .NET 8: nothing was lost then.
+
+/// True when Windows believes that a .NET 10 Desktop Runtime is installed.
+static bool Listed()
+{
+    HKEY k;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\dotnet\\Setup\\InstalledVersions\\x64\\sharedfx\\Microsoft.WindowsDesktop.App", 0, KEY_READ | KEY_WOW64_32KEY, &k) != ERROR_SUCCESS) return false;
+    wchar_t name[256]; DWORD n = _countof(name); bool yes = false;
+    for (DWORD i = 0; !yes && RegEnumValueW(k, i, name, &n, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS; i++, n = _countof(name)) yes = wcsncmp(name, L"10.0.", 5) == 0;
+    RegCloseKey(k);
+    return yes;
+}
 
 // ---------------------------------------------------------------- the installation, on its own thread
 
@@ -261,14 +272,14 @@ static bool Registered(const wstring& installer)
         RRF_RT_ANY | RRF_SUBKEY_WOW6432KEY, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
 }
 
-/// True when the .NET 8 Desktop Runtime is where Windows looks for it. Microsoft's installer can answer "done" without putting back
+/// True when the .NET 10 Desktop Runtime is where Windows looks for it. Microsoft's installer can answer "done" without putting back
 /// files that were deleted by hand (seen when .NET came with Visual Studio or an SDK): a second pass then repairs them.
 static bool Found()
 {
     wchar_t fxr[2048]; size_t n = _countof(fxr);
     if (get_hostfxr_path(fxr, &n, nullptr) != 0) return false;
     wstring dir = Parent(Parent(Parent(Parent(fxr)))) + L"\\shared\\Microsoft.WindowsDesktop.App\\";
-    WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((dir + L"8.0.*").c_str(), &f); bool found = false;
+    WIN32_FIND_DATAW f; HANDLE h = FindFirstFileW((dir + L"10.0.*").c_str(), &f); bool found = false;
     if (h == INVALID_HANDLE_VALUE) return false;
     do found = GetFileAttributesW((dir + f.cFileName + L"\\PresentationFramework.dll").c_str()) != INVALID_FILE_ATTRIBUTES; while (!found && FindNextFileW(h, &f));
     FindClose(h);
@@ -299,7 +310,7 @@ static void Install()
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     wchar_t tmp[MAX_PATH]; GetTempPathW(_countof(tmp), tmp);
     GUID g; CoCreateGuid(&g); wchar_t id[40]; StringFromGUID2(g, id, 40);
-    wstring dir = wstring(tmp) + L"Wander-NET8-" + wstring(id + 1, 36), file = dir + L"\\windowsdesktop-runtime-win-x64.exe";
+    wstring dir = wstring(tmp) + L"Wander-NET10-" + wstring(id + 1, 36), file = dir + L"\\windowsdesktop-runtime-win-x64.exe";
     CreateDirectoryW(dir.c_str(), nullptr);
     HANDLE out = CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     bool got = out != INVALID_HANDLE_VALUE && Fetch(Download, out);
@@ -584,6 +595,7 @@ int wmain(int argc, wchar_t** argv)
     }
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     ReadSettings();
+    g_before = Listed();
     bool ready = Repair(wcscmp(why, L"done") == 0 ? ErrStill : 0, second);
     if (ready) StartAgain(L"done");
     if (one) { ReleaseMutex(one); CloseHandle(one); }

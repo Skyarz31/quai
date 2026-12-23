@@ -81,10 +81,10 @@ To undo everything except your settings without a window, run `Wander.exe --clea
 
 ## Starting without .NET
 
-Wander is a .NET program, so without the .NET 8 Desktop Runtime none of its own code can run. What Windows starts in `Wander.exe` is a small C++ program, [`src/Starter/starter.cpp`](../src/Starter/starter.cpp), used in place of the launcher of the .NET SDK. It is part of the same file.
+Wander is a .NET program, so without the .NET 10 Desktop Runtime none of its own code can run. What Windows starts in `Wander.exe` is a small C++ program, [`src/Starter/starter.cpp`](../src/Starter/starter.cpp), used in place of the launcher of the .NET SDK. It is part of the same file.
 
 1. It looks for .NET with Microsoft's own library (`nethost`) and starts Wander in the same process. When .NET is there, nothing else happens.
-2. If .NET 8 is missing, or a part of it was deleted, a small window says so and downloads `https://aka.ms/dotnet/8.0/windowsdesktop-runtime-win-x64.exe`, Microsoft's address for the latest 8.0 (about 58 MB, HTTPS only, nothing about you or the PC is sent).
+2. If .NET 10 is missing, or a part of it was deleted, a small window says so and downloads `https://aka.ms/dotnet/10.0/windowsdesktop-runtime-win-x64.exe`, Microsoft's address for the latest 10.0 (about 60 MB, HTTPS only, nothing about you or the PC is sent).
 3. The file is opened only if its signature is valid, in the name of Microsoft Corporation, and leads to Microsoft's own root certificate. It stays locked from that check to the end of the installation, so nothing can replace it in between.
 4. Windows asks for your authorization: .NET is installed for the whole PC, by Microsoft's installer. If Windows believes that .NET is still installed although files are gone, the installer repairs it. Wander then checks that the files are really there and, if not, repairs once more (Windows asks a second time).
 5. The downloaded file is deleted and Wander opens with the folder you asked for.

@@ -34,7 +34,7 @@ One file, nothing to set up. Open source. No account, no ads, no telemetry.
 
 ## Before you download
 
-- **It needs .NET 8**, a free Microsoft component. If your PC does not have it, Wander installs it for you.
+- **It needs .NET 10**, a free Microsoft component. If your PC does not have it, Wander installs it for you.
 - **The desktop, the taskbar and the Control Panel stay with Windows.** Wander replaces the file explorer only.
 - **It speaks 12 languages**: English, French, German, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Korean, Simplified and Traditional Chinese.
 
@@ -67,7 +67,7 @@ Wander is a single `.exe` file: there is no installer and nothing to set up. Win
    The hash must match the line for `Wander.exe` in `SHA256SUMS.txt`.
 4. **Run it.** Double-click `Wander.exe`.
    - If **Windows protected your PC** (SmartScreen) appears, click **More info**, then **Run anyway**. This is expected: the executable is not code-signed.
-   - If your PC does not have the **.NET 8 Desktop Runtime** (a free Microsoft component), Wander says so, downloads it from Microsoft and installs it: choose **Yes** when Windows asks. Wander then opens by itself. It does the same later if .NET 8 disappears from the PC.
+   - If your PC does not have the **.NET 10 Desktop Runtime** (a free Microsoft component), Wander says so, downloads it from Microsoft and installs it: choose **Yes** when Windows asks. Wander then opens by itself. It does the same later if .NET 10 disappears from the PC.
 5. **Pin it** (optional). While Wander is running, right-click its icon in the taskbar and choose **Pin to taskbar**. You can also create a shortcut on your desktop or in the Start menu.
 6. **Choose what Wander takes over.** At the first start, a window explains each part (staying ready, folders and Win+E, administrator rights) before anything changes. If you keep administrator rights on, Windows then shows its own prompt: choose **Yes**. **Not now** leaves everything as it was, and you can change each part later in **Settings** (bottom of the sidebar).
 
@@ -75,7 +75,7 @@ Wander checks for new versions at most every 12 hours (you can turn it off) and 
 
 ### Which file?
 
-- **`Wander.exe`** (about 26 MB, recommended): uses the *.NET 8 Desktop Runtime*, and installs it if the PC does not have it. Fastest startup.
+- **`Wander.exe`** (about 26 MB, recommended): uses the *.NET 10 Desktop Runtime*, and installs it if the PC does not have it. Fastest startup.
 - **`Wander-autonome.exe`** (about 228 MB): carries its own .NET, for a PC without Internet or where you may not install anything, but it starts slower (about +600 ms). ("autonome" is French for "standalone".)
 
 Each release also publishes `SHA256SUMS.txt` to verify your download.
@@ -217,7 +217,7 @@ Wander can tell you when a new version is out, and lets you install any publishe
 
 ## Build
 
-You need the [.NET 8 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) on Windows, and the **Desktop development with C++** tools of Visual Studio (or its Build Tools) for the small native start of `Wander.exe` (`src/Starter`). Without them the build works, but that `Wander.exe` does not install .NET 8 by itself.
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) on Windows, and the **Desktop development with C++** tools of Visual Studio (or its Build Tools) for the small native start of `Wander.exe` (`src/Starter`). Without them the build works, but that `Wander.exe` does not install .NET 10 by itself.
 
 ```powershell
 dotnet build src/Wander/Wander.csproj -c Release
