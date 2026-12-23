@@ -394,6 +394,16 @@ public class VersionFormatTests
 
 public class UpdaterTests
 {
+    [Fact]
+    public void New_versions_are_looked_for_every_ten_minutes()
+    {
+        var now = new DateTime(2026, 12, 24, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(VersionsWindow.Due(0, now));                                    // never checked
+        Assert.False(VersionsWindow.Due(now.AddMinutes(-5).Ticks, now));
+        Assert.True(VersionsWindow.Due(now.AddMinutes(-10).Ticks, now));
+        Assert.True(VersionsWindow.Due(now.AddDays(3).Ticks, now));                 // the clock was wrong, then set right
+    }
+
     private const string Sums = "SHA256SUMS.txt";
 
     private sealed class FakeHandler : HttpMessageHandler

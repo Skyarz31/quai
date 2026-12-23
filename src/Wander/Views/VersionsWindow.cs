@@ -36,7 +36,8 @@ public sealed class VersionsWindow
     public static void Show(Window owner, Func<bool> operationsRunning, bool install = false) => new VersionsWindow(owner, operationsRunning) { _installNewest = install };
     private bool _installNewest;
 
-    /// <summary>Background check at startup and every hour while Wander is open (GitHub is asked at most once an hour): only records whether a newer stable release exists.</summary>
+    /// <summary>Background check at startup, every ten minutes while Wander is open and when its window comes back to the front (GitHub is asked at most
+    /// once in ten minutes): only records whether a newer stable release exists.</summary>
     public static async void CheckInBackground()
     {
         var s = AppSettings.Current;
@@ -44,7 +45,8 @@ public sealed class VersionsWindow
         if (App.Secondary && Environment.GetEnvironmentVariable("WANDER_FAKE_UPDATE") is { } fake && Version.TryParse(fake, out var fv)) { SetAvailable(fv); return; }
         if (!s.CheckUpdates || App.Secondary) { return; }
         if (s.KnownLatest.Length > 0 && Version.TryParse(s.KnownLatest, out var known) && known > Updater.Current) SetAvailable(known);
-        if ((DateTime.UtcNow - new DateTime(s.LastUpdateCheck, DateTimeKind.Utc)).TotalMinutes < 55) return;
+        if (!Due(s.LastUpdateCheck, DateTime.UtcNow) || !Due(_lastTry, DateTime.UtcNow)) return;
+        _lastTry = DateTime.UtcNow.Ticks;      // offline: not at each return to the window either
         try
         {
             var list = await new Updater().ListReleasesAsync();
@@ -54,8 +56,13 @@ public sealed class VersionsWindow
             AppSettings.Notify(raise: false);
             SetAvailable(latest != null && latest.Version > Updater.Current ? latest.Version : null);
         }
-        catch { /* offline or rate limited: try again at the next start */ }
+        catch { /* offline or rate limited: try again in ten minutes */ }
     }
+
+    private static long _lastTry;
+
+    /// <summary>Ten minutes have passed since the last check (a little less, for the timer), or the clock of the PC went back.</summary>
+    internal static bool Due(long last, DateTime now) => (now - new DateTime(last, DateTimeKind.Utc)).TotalMinutes is < 0 or >= 9.5;
 
     private static void SetAvailable(Version? v)
     {

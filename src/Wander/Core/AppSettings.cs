@@ -81,7 +81,7 @@ public sealed class AppSettings
     public bool VerifyCopies { get; set; }
     public List<Workspace> Workspaces { get; set; } = new();
     public int UiScale { get; set; } = 100;                 // interface size in percent
-    public bool CheckUpdates { get; set; } = true;          // one anonymous request to api.github.com, at most every 12 hours
+    public bool CheckUpdates { get; set; } = true;          // one anonymous request to api.github.com, at most every 10 minutes
     public long LastUpdateCheck { get; set; }               // UTC ticks
     public string KnownLatest { get; set; } = "";
     /// <summary>The newer version already announced by a message (each new version is announced once).</summary>

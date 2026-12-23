@@ -141,9 +141,10 @@ public sealed partial class MainWindow : Window
         _versionBtn.Click += (_, _) => ShowVersions();
         VersionsWindow.AvailabilityChanged += () => Dispatcher.BeginInvoke(() => { UpdateVersionBadge(); AnnounceUpdate(); });
         UpdateVersionBadge();
-        // Wander often stays open for days: look again every hour
-        var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        // Wander often stays open for days: look again every ten minutes, and when the user comes back to it
+        var updateTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(10) };
         updateTimer.Tick += (_, _) => VersionsWindow.CheckInBackground();
+        Activated += (_, _) => { if (IsLoaded) VersionsWindow.CheckInBackground(); };
         updateTimer.Start();
         Grid.SetColumn(_versionBtn, 1);
         footer.Children.Add(_versionBtn);
