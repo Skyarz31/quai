@@ -118,7 +118,7 @@ public sealed partial class FileDialogWindow : Window
         Grid.SetColumn(buttons, 2); bottom.Children.Add(buttons);
         var windowsLink = new TextBlock { Text = Tr("Use the Windows window"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0), Cursor = Cursors.Hand,
             ToolTip = Tr("Gives this window back to Windows, for a program that needs one of its special options.") };
-        windowsLink.SetResourceReference(TextBlock.ForegroundProperty, d.HasMoreOptions ? "TAccentBrush" : "TMutedBrush");
+        windowsLink.SetResourceReference(TextBlock.ForegroundProperty, d.HasMoreOptions ? "TLinkBrush" : "TMutedBrush");
         if (d.HasMoreOptions) windowsLink.Text = Tr("This program has more options in the Windows window: use it");
         windowsLink.MouseLeftButtonUp += (_, _) => GiveBack();
         var low = new DockPanel();

@@ -732,7 +732,7 @@ public sealed partial class MainWindow : Window
         if (v.CloudRoot == null || !v.ListLoaded && !v.CloudBusy) { _cloudBar.Visibility = Visibility.Collapsed; return; }
         bool syncing = v.CloudPending > 0;
         _cloudGlyph.Text = syncing || v.CloudBusy ? "\uE895" : "\uE73E";
-        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, syncing || v.CloudBusy ? "TAccentBrush" : "TOkBrush");
+        _cloudGlyph.SetResourceReference(TextBlock.ForegroundProperty, syncing || v.CloudBusy ? "TLinkBrush" : "TOkBrush");
         _cloudText.Text = syncing ? Tr("OneDrive: syncing {0}", Format.Count(v.CloudPending, "item", "items"))
             : v.CloudBusy ? Tr("OneDrive: checking…")
             : Tr("OneDrive: everything is up to date");

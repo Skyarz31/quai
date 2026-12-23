@@ -37,6 +37,9 @@ public class InterfaceTests
             foreach (var (hex, name) in Accents.All)
             {
                 var p = Accents.Over(Skin.PaletteFor(theme), hex);
+                foreach (var text in new[] { p.Muted, p.Faint, p.Danger, p.Warn, p.Ok, p.Link ?? p.Accent })
+                    foreach (var under in new[] { p.Bg, p.Panel, p.Raised, p.Hover })
+                        Assert.True(Accents.Contrast(Accents.Readable(text, p), under) >= 4.5, $"{text} on {under}, {name} on {theme}");
                 if (hex.Length == 0) { Assert.Same(Skin.PaletteFor(theme), p); continue; }
                 string at = $"{name} on {theme}";
                 Assert.True(Accents.Contrast(p.Fill!.Value, p.OnAccent) >= 4.5, "button text, " + at);

@@ -119,6 +119,7 @@ public static class Skin
     {
         bool dark = p.Dark;
         Current = p;
+        Color Read(Color c) => Accents.Readable(c, p);
         var res = Application.Current.Resources;
         void Set(string key, Color color)
         {
@@ -127,14 +128,14 @@ public static class Skin
         }
         Set("TBg", p.Bg); Set("TPanel", p.Panel); Set("TRaised", p.Raised); Set("THover", p.Hover);
         Set("TLine", p.Line); Set("TLineStrong", p.LineStrong);
-        Set("TText", p.Text); Set("TMuted", p.Muted); Set("TFaint", p.Faint);
+        Set("TText", p.Text); Set("TMuted", Read(p.Muted)); Set("TFaint", Read(p.Faint));
         Set("TAccent", p.Accent); Set("TOnAccent", p.OnAccent);
         bool vice = p.Name.StartsWith("vice", StringComparison.Ordinal);
         // White text on a filled button, or colored text on a card, needs a contrast of 4.5: the vivid tones are not enough, hence these
         // darker (fills) and lighter (texts) variants. Same values as SZ Uninstaller.
         Set("TFill", p.Fill ?? (dark ? C("0868D2") : p.Accent)); Set("TDangerFill", vice ? p.Danger : C("D32F26"));
-        Set("TLink", p.Link ?? (dark ? C("6CB4FF") : vice ? p.Accent : C("0060C2")));
-        Set("TDanger", dark ? C("FF6961") : vice ? p.Danger : C("D32F26")); Set("TWarn", p.Warn); Set("TOk", p.Ok);
+        Set("TLink", Read(p.Link ?? (dark ? C("6CB4FF") : vice ? p.Accent : C("0060C2"))));
+        Set("TDanger", Read(dark ? C("FF6961") : vice ? p.Danger : C("D32F26"))); Set("TWarn", Read(p.Warn)); Set("TOk", Read(p.Ok));
         Set("TThumb", p.Thumb); Set("TAccent2", p.Accent2);
         var grad = new LinearGradientBrush(p.Accent, p.Accent2, 0);
         grad.Freeze();
@@ -148,9 +149,9 @@ public static class Skin
         res["NameMinimize"] = Tr("Minimize"); res["NameMaximize"] = Tr("Maximize"); res["NameRestore"] = Tr("Restore"); res["NameClose"] = Tr("Close");      // for screen readers
         res["TFont"] = Font;
         res["TIcons"] = Icons;
-        Set("TBandFg", p.Muted);
+        Set("TBandFg", Read(p.Muted));
         Set("TBandHoverBg", A(p.Accent, dark ? (byte)46 : (byte)26));
-        Set("TBandHoverFg", p.Accent);
+        Set("TBandHoverFg", Read(p.Accent));
         Set("TThumbFg", vice ? Colors.White : p.Text);
         Applied?.Invoke();
     }

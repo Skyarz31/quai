@@ -66,6 +66,13 @@ public static class Accents
         return (Math.Max(x, y) + 0.05) / (Math.Min(x, y) + 0.05);
     }
 
+    /// <summary>The nearest tone of a color that can be read as text on every surface of the theme, a row under the mouse included (WCAG AA: 4.5).</summary>
+    public static Color Readable(Color c, Palette p)
+    {
+        foreach (var under in new[] { p.Bg, p.Panel, p.Raised, p.Hover }) c = Until(c, under, 4.5, darker: !p.Dark);
+        return c;
+    }
+
     /// <summary>The nearest tone of a color, darker or lighter, that has this contrast with another one.</summary>
     internal static Color Until(Color c, Color against, double contrast, bool darker)
     {
