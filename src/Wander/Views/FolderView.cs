@@ -29,11 +29,7 @@ public sealed partial class FolderView : Grid
     private readonly BulkCollection _items = new();
     private readonly List<FileItem> _all = new();
     private readonly Dictionary<string, FileItem> _byName = new(StringComparer.OrdinalIgnoreCase);
-    private readonly TextBlock _message = new()
-    {
-        HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 420, IsHitTestVisible = false, Visibility = Visibility.Collapsed,
-    };
+    private readonly EmptyState _message = new();
     private readonly Canvas _overlay = new() { IsHitTestVisible = false };
     private readonly Border _band = new() { BorderThickness = new Thickness(1), Visibility = Visibility.Collapsed };
 
@@ -151,8 +147,6 @@ public sealed partial class FolderView : Grid
         _band.SetResourceReference(Border.BorderBrushProperty, "TAccentBrush");
         _overlay.Children.Add(_band);
         host.Children.Add(_overlay);
-        _message.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
-        _message.FontSize = 14;
         host.Children.Add(_message);
         host.Children.Add(_skeleton);
         SetRow(host, 2);
@@ -328,18 +322,15 @@ public sealed partial class FolderView : Grid
     private void UpdateMessage()
     {
         if (_items.Count > 0) { _message.Visibility = Visibility.Collapsed; return; }
-        ShowMessage(_filter.Length > 0 ? Tr("No item matches the filter.")
-            : IsRecycleBin ? Tr("The Recycle Bin is empty.")
-            : _path == FolderReader.Network ? Tr("No computer found. Type a computer name in the address bar to open one.")
-            : FolderReader.IsServer(_path) ? Tr("No shared folder found on this computer.")
-            : Tr("This folder is empty."));
+        if (_filter.Length > 0) _message.Show("\uE721", Tr("No item matches the filter."), Tr("Esc clears the filter. Ctrl+E searches the subfolders too."));
+        else if (IsRecycleBin) _message.Show("\uE74D", Tr("The Recycle Bin is empty."));
+        else if (_path == FolderReader.Network) _message.Show("\uE839", Tr("No computer found."), Tr("Type a computer name in the address bar to open one."));
+        else if (FolderReader.IsServer(_path)) _message.Show("\uE839", Tr("No shared folder found on this computer."));
+        else if (_itemFilter != null && _all.Count > 0) _message.Show("\uE8B7", Tr("Nothing to choose here."), Tr("This folder only has files of other types."));
+        else _message.Show("\uE8B7", Tr("This folder is empty."), Tr("Drop files here, or press Ctrl+Shift+N for a new folder."));
     }
 
-    private void ShowMessage(string text)
-    {
-        _message.Text = text;
-        _message.Visibility = Visibility.Visible;
-    }
+    private void ShowMessage(string text) => _message.Show("\uE7BA", text);
 
     private void RestoreSelection()
     {

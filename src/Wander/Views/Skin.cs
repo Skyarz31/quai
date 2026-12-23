@@ -138,6 +138,7 @@ public static class Skin
         Set("TWarnSoft", A(p.Warn, 46)); Set("TOkSoft", A(p.Ok, 40)); Set("TDangerSoft", A(p.Danger, 34));
         Set("TSmoke", A(Colors.Black, dark ? (byte)160 : (byte)90));
         Set("TSelection", p.Select != null ? A(p.Accent2, 110) : A(p.Accent, 120));
+        res["NameMinimize"] = Tr("Minimize"); res["NameMaximize"] = Tr("Maximize"); res["NameRestore"] = Tr("Restore"); res["NameClose"] = Tr("Close");      // for screen readers
         res["TFont"] = Font;
         res["TIcons"] = Icons;
         Set("TBandFg", p.Muted);

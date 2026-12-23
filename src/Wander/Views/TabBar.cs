@@ -237,6 +237,11 @@ public sealed class TabBar : Grid
             var img = grid.Children.OfType<Image>().First();
             img.Source = FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
             System.Windows.Automation.AutomationProperties.SetName(h, t.Title);
+            var glyph = grid.Children.OfType<TextBlock>().Last();
+            glyph.Text = t.Path == FolderReader.ThisPc ? "\uE770" : t.Path == FolderReader.RecycleBin ? "\uE74D" : FolderReader.IsVirtual(t.Path) ? "\uE839" : "";
+            var close = grid.Children.OfType<Border>().First();
+            close.Visibility = active || h.IsMouseOver ? Visibility.Visible : Visibility.Collapsed;
+            close.Opacity = active ? 1 : close.Opacity;
             h.ToolTip = FolderReader.IsVirtual(t.Path) ? PathUtil.DisplayTitle(t.Path) : t.Path;
         }
     }
@@ -258,7 +263,7 @@ public sealed class TabBar : Grid
         var grid = new Grid { Margin = new Thickness(10, 0, 2, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(22) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });      // the cross takes its room only while it shows
         var icon = new Image { Width = 16, Height = 16, HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
         var title = new TextBlock { VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, IsHitTestVisible = false };
         Grid.SetColumn(title, 1);
@@ -271,18 +276,22 @@ public sealed class TabBar : Grid
         close.MouseLeave += (_, _) => { close.Background = Brushes.Transparent; x.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush"); };
         // On press, and handled: the tab header captures the mouse on press (to drag the tab), which used to swallow the release meant for this button.
         close.MouseLeftButtonDown += (_, e) => { e.Handled = true; TabCloseRequested?.Invoke(tab); };
-        grid.Children.Add(icon); grid.Children.Add(title); grid.Children.Add(close);
+        // This PC, the Recycle Bin and the network have no file icon: the same sign as in the sidebar
+        var glyph = new TextBlock { FontFamily = Skin.Icons, FontSize = 14, VerticalAlignment = VerticalAlignment.Center, IsHitTestVisible = false };
+        glyph.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        grid.Children.Add(icon); grid.Children.Add(title); grid.Children.Add(close); grid.Children.Add(glyph);
 
         var header = new TabHeader { Child = grid, Tag = tab, Height = 30, CornerRadius = new CornerRadius(9), BorderThickness = new Thickness(1), Margin = new Thickness(1, 0, 1, 0), Cursor = Cursors.Arrow, Background = Brushes.Transparent };
         WindowChrome.SetIsHitTestVisibleInChrome(header, true);
         header.MouseEnter += (_, _) =>
         {
-            close.Opacity = 1;
+            close.Opacity = 1; close.Visibility = Visibility.Visible;
             if (!ReferenceEquals(tab, _active)) header.SetResourceReference(Border.BackgroundProperty, "TOverlayBrush");
         };
         header.MouseLeave += (_, _) =>
         {
             close.Opacity = ReferenceEquals(tab, _active) ? 1 : 0;
+            close.Visibility = ReferenceEquals(tab, _active) ? Visibility.Visible : Visibility.Collapsed;
             if (!ReferenceEquals(tab, _active)) header.Background = Brushes.Transparent;
         };
         header.MouseLeftButtonDown += (_, e) =>

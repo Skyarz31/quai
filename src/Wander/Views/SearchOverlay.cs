@@ -23,6 +23,7 @@ public sealed class SearchOverlay : Grid
     private readonly TextBox _box = new() { Height = 44, FontSize = 16, Padding = new Thickness(14, 0, 14, 0), VerticalContentAlignment = VerticalAlignment.Center };
     private readonly ListBox _list = new() { BorderThickness = new Thickness(0), Background = Brushes.Transparent, MaxHeight = 420 };
     private readonly ProgressBar _busy = new() { Style = (Style)Application.Current.Resources["Gauge"], IsIndeterminate = true, Height = 3, Margin = new Thickness(14, 0, 14, 6), Visibility = Visibility.Collapsed };
+    private readonly EmptyState _none = new();
     private readonly TextBlock _status = new() { FontSize = 12, Margin = new Thickness(16, 2, 16, 10) };
     private readonly Button _scope = new() { MinWidth = 120, Margin = new Thickness(0, 0, 8, 0), Height = 32 };
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(90) };
@@ -30,6 +31,7 @@ public sealed class SearchOverlay : Grid
     private readonly Func<string> _currentFolder;
     private readonly Action<SearchHit, bool> _open;
     private readonly Action _closed;
+    private readonly Border _card;
     private SearchIndex? _index;
     private CancellationTokenSource? _buildCts, _searchCts;
     private bool _wholeDrive;
@@ -41,7 +43,7 @@ public sealed class SearchOverlay : Grid
         SetResourceReference(BackgroundProperty, "TSmokeBrush");
         MouseDown += (_, e) => { if (e.OriginalSource == this) Close(); };
 
-        var card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 700, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 70, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };
+        var card = _card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 700, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 70, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };
         var stack = new StackPanel();
         var top = new Grid { Margin = new Thickness(8) };
         top.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -59,6 +61,8 @@ public sealed class SearchOverlay : Grid
         _list.SetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty, ScrollBarVisibility.Disabled);
         _list.ItemTemplate = new DataTemplate { VisualTree = new FrameworkElementFactory(typeof(HitRow)) };
         stack.Children.Add(_list);
+        _none.Margin = new Thickness(20, 26, 20, 26);
+        stack.Children.Add(_none);
         _status.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
         stack.Children.Add(_status);
         card.Child = stack;
@@ -83,6 +87,8 @@ public sealed class SearchOverlay : Grid
         StartIndex();
         _box.Focus(); Keyboard.Focus(_box);
         _box.SelectAll();
+        Motion.Enter(this, ms: 120);
+        Motion.Enter(_card, dy: -12);
     }
 
     public void Close()
@@ -155,6 +161,8 @@ public sealed class SearchOverlay : Grid
         var idx = _index;
         string text = _box.Text.Trim();
         if (idx == null) return;
+        _searchCts?.Cancel();      // first: the answer to the previous words must not come back after they are erased
+        _none.Visibility = Visibility.Collapsed;
         var query = SearchQuery.Parse(text);
         bool tooShort = query.Content == null && !query.HasFilters && text.Replace(" ", "").Length < 2;
         if (query.IsEmpty || tooShort)
@@ -164,7 +172,6 @@ public sealed class SearchOverlay : Grid
             _status.Text = state0 + " · " + Tr("Filters: type:image  ext:pdf  size:>10mb  date:week  content:word");
             return;
         }
-        _searchCts?.Cancel();
         var cts = _searchCts = new CancellationTokenSource();
         string state = idx.Complete ? Tr("{0:N0} items indexed", idx.Count) : Tr("Indexing… {0:N0} items", idx.Count);
         try
@@ -197,7 +204,13 @@ public sealed class SearchOverlay : Grid
             int sel = _list.SelectedIndex;
             _list.ItemsSource = hits;
             if (hits.Count > 0) _list.SelectedIndex = live && sel >= 0 && sel < hits.Count ? sel : 0;
-            void Status(int n) => _status.Text = $"{Format.Count(n, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
+            void Status(int n)
+            {
+                if (n == 0 && idx.Complete) _none.Show("\uE721", Tr("Nothing found for “{0}”", text), _wholeDrive ? Tr("Try fewer letters, or another word.") : Tr("Try fewer letters, or search the whole drive with the button above."));
+                else _none.Visibility = Visibility.Collapsed;
+                StatusLine(n);
+            }
+            void StatusLine(int n) => _status.Text = $"{Format.Count(n, "result", "results")}{(hits.Count == 300 ? " " + Tr("(first 300)") : "")} · {state} · " + Tr("Enter: show · Ctrl+Enter: open");
             Status(hits.Count);
 
             // The list of names can be older than the disk: what has been deleted or renamed since is taken out.
