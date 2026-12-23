@@ -1139,7 +1139,17 @@ public sealed partial class FolderView : Grid
         var it = ItemAt(e.OriginalSource as DependencyObject);
         if (it != null && it.IsDir && !it.IsDrive) { folder = it; return it.FullPath; }
         if (it != null && it.IsDrive) { folder = it; return it.FullPath; }
+        if (it is { IsDir: false } && it.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase) && !IsVirtual) { folder = it; return it.FullPath; }
+        if (ZipFolder.Split(_path, out _, out _)) return _path;
         return IsVirtual ? "" : _path;
+    }
+
+    /// <summary>Into an archive, files are always copied: it keeps its own compressed copy, and the originals stay.</summary>
+    private static DragDropEffects EffectOf(string[] paths, string target, DragEventArgs e)
+    {
+        bool zip = ZipFolder.Split(target, out var file, out _) || target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && File.Exists(PathUtil.ToLong(file = target));
+        if (!zip) return ChooseEffect(paths, target, e.KeyStates, e.AllowedEffects);
+        return paths.Any(p => p.Equals(file, StringComparison.OrdinalIgnoreCase) || PathUtil.IsSubPath(p, file)) ? DragDropEffects.None : DragDropEffects.Copy & e.AllowedEffects;
     }
 
     private void OnDragOver(object sender, DragEventArgs e)
@@ -1147,11 +1157,11 @@ public sealed partial class FolderView : Grid
         e.Handled = true;
         e.Effects = DragDropEffects.None;
         ClearDropHighlight();
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        bool outside = VirtualDrop.Has(e.Data);
+        if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         string target = DropTarget(e, out var folder);
         if (target.Length == 0) return;
-        var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
-        e.Effects = ChooseEffect(paths, target, e.KeyStates, e.AllowedEffects);
+        e.Effects = outside ? DragDropEffects.Copy & e.AllowedEffects : EffectOf((string[])e.Data.GetData(DataFormats.FileDrop), target, e);
         if (e.Effects != DragDropEffects.None && folder?.Visual is FileVisual v) { _dropVisual = v; v.SetDropHighlight(true); }
     }
 
@@ -1180,12 +1190,19 @@ public sealed partial class FolderView : Grid
     {
         e.Handled = true;
         ClearDropHighlight();
-        if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+        bool outside = VirtualDrop.Has(e.Data);
+        if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         string target = DropTarget(e, out _);
         if (target.Length == 0) return;
-        var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
-        var fx = ChooseEffect(paths, target, e.KeyStates, e.AllowedEffects);
-        if (fx == DragDropEffects.None) return;
+        string[] paths;
+        if (outside)
+        {
+            try { paths = VirtualDrop.Save(e.Data).ToArray(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException) { Toast.Show(Tr("These files could not be received: {0}", ex.Message), true); return; }
+        }
+        else paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+        var fx = outside ? DragDropEffects.Copy : EffectOf(paths, target, e);
+        if (fx == DragDropEffects.None || paths.Length == 0) return;
         e.Effects = fx;
         DropRequested?.Invoke(paths, target, fx);
     }

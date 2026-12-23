@@ -144,6 +144,8 @@ public sealed class OperationJob
     internal Action<OperationJob>? Work { get; init; }
     /// <summary>The file or the folder such a job has made; empty while there is none.</summary>
     public string Made { get; internal set; } = "";
+    /// <summary>Not begun again by itself after an interruption: nothing was changed yet.</summary>
+    internal bool NotAgain { get; init; }
     /// <summary>The disks it uses (see the queue).</summary>
     internal HashSet<string>? Disks;
     private HashSet<string>? _places;
@@ -265,7 +267,7 @@ public sealed class OperationQueue
 
     public void Enqueue(OperationJob job)
     {
-        Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
+        Journal.Add(new JournalEntry(job.Id, job.NotAgain ? "None" : job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
         job.Writing = (temp, begun) => Journal.Writing(job.Id, temp, begun);
         Jobs.Add(job);
         lock (_gate)

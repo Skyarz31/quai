@@ -275,7 +275,14 @@ public sealed partial class MainWindow
     /// <summary>A ZIP operation has ended: it can be undone, and what is missing is said.</summary>
     private void OnArchiveFinished(OperationJob job)
     {
-        if (job.Made.Length == 0) return;      // canceled, or failed: said by the operations panel
+        if (job.Made.Length == 0)      // canceled, or failed: said by the operations panel; or files added to an archive
+        {
+            if (job.State != JobState.Done) return;
+            string zip = job.Sources[^1];
+            foreach (var v in new[] { _viewL, _viewR }) if (ZipFolder.Split(v.Path, out var shown, out _) && shown.Equals(zip, StringComparison.OrdinalIgnoreCase)) v.Refresh();
+            if (job.LeftOut.Count > 0) Dialogs.Info(this, Tr("Incomplete archive"), Tr("These items were not added to {0}: another program is using them, or they cannot be read.", Path.GetFileName(zip)), job.LeftOut);
+            return;
+        }
         string name = Path.GetFileName(job.Made);
         if (job.Kind == OpKind.Zip)
         {

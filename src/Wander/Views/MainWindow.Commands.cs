@@ -98,6 +98,8 @@ public sealed partial class MainWindow
         var prev = _queue.Journal.Previous;
         if (prev.Count == 0 || App.Secondary) return;
         _ = System.Threading.Tasks.Task.Run(() => QueueJournal.RemoveUnfinished(prev));
+        prev = prev.Where(e => e.Kind != "None").ToList();
+        if (prev.Count == 0) { _queue.Journal.Reset(); return; }
         var names = prev.Select(e => Tr("{0}: {1} → {2}", Tr(e.Kind), Format.Count(e.Sources.Count, "item", "items"), e.DestDir.Length > 0 ? e.DestDir : "…")).ToList();
         bool resume = Dialogs.Confirm(this, Tr("Interrupted operations"),
             Tr("Wander was closed while these operations were running. Resume them? Files already copied are skipped."), names, Tr("Resume"), false);
@@ -320,7 +322,11 @@ public sealed partial class MainWindow
     private void OnDropped(string[] paths, string dest, DragDropEffects fx)
     {
         if (dest == FolderReader.RecycleBin) { Enqueue(new OperationJob(OpKind.Recycle, paths)); return; }   // dropped on the Recycle Bin
-        Enqueue(new OperationJob(fx.HasFlag(DragDropEffects.Move) ? OpKind.Move : OpKind.Copy, paths, dest));
+        string? temporary = VirtualDrop.FolderOf(paths);
+        bool intoZip = dest.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) && System.IO.File.Exists(PathUtil.ToLong(dest)) || ZipFolder.Split(dest, out _, out _);
+        var job = intoZip ? ArchiveJobs.Add(paths, dest) : new OperationJob(fx.HasFlag(DragDropEffects.Move) && temporary == null ? OpKind.Move : OpKind.Copy, paths, dest);
+        if (temporary != null) job.Finished += _ => VirtualDrop.Forget(temporary);
+        Enqueue(job);
     }
 
     public void DeleteSelection(bool permanent)

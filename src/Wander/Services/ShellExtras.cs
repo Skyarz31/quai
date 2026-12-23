@@ -140,25 +140,29 @@ public static class ShellExtras
             {
                 using (var fs = new FileStream(PathUtil.ToLong(temp), FileMode.CreateNew))
                 using (var za = new ZipArchive(fs, ZipArchiveMode.Create))
-                {
-                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                foreach (var p in paths)
-                {
-                    string item = p.TrimEnd('\\'), name = Path.GetFileName(item);
-                    bool dir = Directory.Exists(p);
-                    // two items of the same name (from a search): two names in the archive, or it could not be extracted
-                    string stem = dir ? name : Path.GetFileNameWithoutExtension(name), ext = dir ? "" : Path.GetExtension(name), entry = name;
-                    for (int n = 2; !names.Add(entry); n++) entry = $"{stem} ({n}){ext}";
-                    if (dir) AddDir(za, item, entry, temp, missed, new List<string>(), job);
-                    else AddFile(za, item, entry, temp, missed, job);
-                }
-                }
+                    AddItems(za, paths, "", new HashSet<string>(StringComparer.OrdinalIgnoreCase), temp, missed, job);
                 if (PathUtil.Exists(zip)) zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));      // taken meanwhile
                 File.Move(PathUtil.ToLong(temp), PathUtil.ToLong(zip));
             }
             catch { try { File.Delete(PathUtil.ToLong(temp)); } catch { } throw; }      // disk full…: no half archive left behind
             finally { job?.Writing?.Invoke(temp, false); }
             return zip;
+        }
+    }
+
+    /// <param name="prefix">The folder of the archive ("photos/").</param>
+    /// <param name="names">The names already taken in it.</param>
+    internal static void AddItems(ZipArchive za, IReadOnlyList<string> paths, string prefix, HashSet<string> names, string zipPath, List<string> missed, OperationJob? job)
+    {
+        foreach (var p in paths)
+        {
+            string item = p.TrimEnd('\\'), name = Path.GetFileName(item);
+            bool dir = Directory.Exists(p);
+            // two items of the same name (from a search): two names in the archive, or it could not be extracted
+            string stem = dir ? name : Path.GetFileNameWithoutExtension(name), ext = dir ? "" : Path.GetExtension(name), entry = name;
+            for (int n = 2; !names.Add(entry); n++) entry = $"{stem} ({n}){ext}";
+            if (dir) AddDir(za, item, prefix + entry, zipPath, missed, new List<string>(), job);
+            else AddFile(za, item, prefix + entry, zipPath, missed, job);
         }
     }
 
