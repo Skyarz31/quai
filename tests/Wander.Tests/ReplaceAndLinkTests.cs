@@ -120,6 +120,61 @@ public class ReplaceAndLinkTests
     }
 
     [Fact]
+    public void Bulk_rename_can_number_the_names_already_taken()
+    {
+        using var t = new TempDir();
+        foreach (var n in new[] { "a.txt", "b.txt", "c.txt", "holiday.txt", "holiday (2).txt" }) t.Write(n, n);
+        var items = new[] { "a.txt", "b.txt", "c.txt" }.Select(n => new RenameEntry(t.Path, n, false, default)).ToList();
+        var o = new BulkRenameOptions { Mask = "holiday" };
+        Assert.All(BulkRename.Plan(items, o), p => Assert.NotNull(p.Problem));
+        o.NumberTaken = true;
+        var plan = BulkRename.Plan(items, o);
+        Assert.All(plan, p => Assert.Null(p.Problem));
+        BulkRename.Apply(plan, out var err);
+        Assert.Null(err);
+        Assert.Equal("holiday (2).txt=holiday (2).txt holiday (3).txt=a.txt holiday (4).txt=b.txt holiday (5).txt=c.txt holiday.txt=holiday.txt", Tree(t));
+    }
+
+    [Fact]
+    public void A_merge_is_counted_before_anything_is_touched()
+    {
+        using var t = new TempDir();
+        void F(string n, string text, int day) => File.SetLastWriteTimeUtc(t.Write(n, text), new DateTime(2026, 1, day));
+        F("s/new", "12345", 1); F("s/sub/same", "x", 2); F("d/sub/same", "x", 2); F("s/sub/newer", "aa", 9); F("d/sub/newer", "a", 1); F("s/older", "a", 1); F("d/older", "b", 9); F("d/only", "o", 1); t.Write("d/other/deep", "");
+        var r = FolderCompare.Run(t.Combine("s"), t.Combine("d"));
+        Assert.True(r.Complete);
+        Assert.Equal((1, 5L, 1, 2), (r.New, r.NewBytes, r.Same, r.Different));
+        Assert.Equal(new[] { ("older", -1), (@"sub\newer", 1) }, r.Pairs.Select(p => (p.Name, p.Newer)).OrderBy(p => p.Name));
+        Assert.Equal(2, r.OnlyThere);
+    }
+
+    [Fact]
+    public async Task A_waiting_job_starts_at_once_unless_it_needs_the_files_of_another()
+    {
+        using var t = new TempDir();
+        string one = t.Write("one", "1"), two = t.Write("two", "2"); t.Write("d/one", "old");
+        var hold = new TaskCompletionSource<ConflictAnswer>();
+        var q = new OperationQueue(new QueueJournal(t.Combine("journal")));
+        var first = new OperationJob(OpKind.Copy, new[] { one }, t.Combine("d")) { ResolveConflict = _ => hold.Task };
+        var other = new OperationJob(OpKind.Copy, new[] { two }, t.Combine("d"));
+        var danger = new OperationJob(OpKind.Delete, new[] { one });
+        var canceled = new OperationJob(OpKind.Delete, new[] { two });
+        foreach (var j in new[] { first, other, danger, canceled }) q.Enqueue(j);
+        Assert.False(q.StartNow(danger));                      // would delete what is being copied
+        canceled.Cancel();
+        Assert.Equal(JobState.Canceled, canceled.State);       // at once
+        Assert.True(q.StartNow(other));
+        for (int i = 0; i < 100 && !other.IsFinished; i++) await Task.Delay(20);
+        Assert.Equal("2", File.ReadAllText(t.Combine("d", "two")));
+        Assert.Equal(JobState.Queued, danger.State);
+        hold.SetResult(Say(ConflictChoice.Replace));
+        for (int i = 0; i < 100 && !danger.IsFinished; i++) await Task.Delay(20);
+        Assert.Equal("1", File.ReadAllText(t.Combine("d", "one")));
+        Assert.False(File.Exists(one));
+        Assert.True(File.Exists(two));
+    }
+
+    [Fact]
     public void A_retry_goes_on_in_the_folder_that_was_given_another_name()
     {
         using var t = new TempDir();

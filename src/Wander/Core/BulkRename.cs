@@ -23,6 +23,8 @@ public sealed class BulkRenameOptions
     public string CaseMode { get; set; } = "none";   // none | lower | upper | title | sentence
     public string ExtMode { get; set; } = "keep";    // keep | lower | upper
     public bool TrimSpaces { get; set; }
+    /// <summary>A name already taken gets a number, "name (2)", instead of blocking the whole renaming.</summary>
+    public bool NumberTaken { get; set; }
 }
 
 public sealed record RenameEntry(string Dir, string OldName, bool IsDir, DateTime Modified);
@@ -81,6 +83,8 @@ public static class BulkRename
             result.Add(new RenamePlan(e, name, problem));
         }
 
+        if (o.NumberTaken) Number(result, items, checkDisk);
+
         // collisions: among themselves (case-insensitive) and with existing items that are not being renamed
         var moving = new HashSet<string>(items.Select(i => Path.Combine(i.Dir, i.OldName)), StringComparer.OrdinalIgnoreCase);
         var groups = result.Where(p => p.Problem == null && p.NewName != p.Entry.OldName)
@@ -95,6 +99,27 @@ public static class BulkRename
             else if (checkDisk && !moving.Contains(full) && PathUtil.Exists(full)) result[i] = p with { Problem = Tr("An item already has this name") };
         }
         return result;
+    }
+
+    /// <summary>The first item that asks for a name has it, unless something outside the selection holds it; the others get "name (2)", "name (3)"…</summary>
+    private static void Number(List<RenamePlan> plan, IReadOnlyList<RenameEntry> items, bool checkDisk)
+    {
+        var leaving = new HashSet<string>(items.Select(i => Path.Combine(i.Dir, i.OldName)), StringComparer.OrdinalIgnoreCase);
+        // those that keep their name first: nobody may take it
+        var used = new HashSet<string>(plan.Where(p => p.Problem != null || p.NewName == p.Entry.OldName).Select(p => Path.Combine(p.Entry.Dir, p.Entry.OldName)), StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < plan.Count; i++)
+        {
+            var p = plan[i];
+            if (p.Problem != null || p.NewName == p.Entry.OldName) continue;
+            string stem = p.Entry.IsDir ? p.NewName : Path.GetFileNameWithoutExtension(p.NewName), ext = p.Entry.IsDir ? "" : Path.GetExtension(p.NewName), name = p.NewName;
+            for (int n = 2; ; n++)
+            {
+                string full = Path.Combine(p.Entry.Dir, name);
+                if (!used.Contains(full) && (leaving.Contains(full) || !checkDisk || !PathUtil.Exists(full))) { used.Add(full); break; }
+                name = $"{stem} ({n}){ext}";
+            }
+            if (name != p.NewName) plan[i] = p with { NewName = name, Problem = PathUtil.ValidateName(name) };
+        }
     }
 
     public static string ApplyCase(string s, string mode) => mode switch

@@ -53,7 +53,16 @@ public sealed class FolderCompare
                 else if ((i.Attributes & FileAttributes.ReparsePoint) == 0 || i.LinkTarget == null) todo.Push(name);
                 if (progress != null && Environment.TickCount64 - last > 150) { last = Environment.TickCount64; progress(r); }
             }
-            r.OnlyThere += there.Values.Count(i => i is FileInfo);
+            foreach (var i in there.Values)
+            {
+                if (i is FileInfo) { r.OnlyThere++; continue; }
+                if ((i.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                foreach (var _ in Directory.EnumerateFiles(i.FullName, "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint, RecurseSubdirectories = true }))
+                {
+                    ct.ThrowIfCancellationRequested();
+                    r.OnlyThere++;
+                }
+            }
         }
         r.Complete = true;
         return r;

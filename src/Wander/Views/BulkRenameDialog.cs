@@ -56,6 +56,7 @@ public static class BulkRenameDialog
         checks.Children.Add(Check(Tr("Regular expression"), v => o.UseRegex = v));
         checks.Children.Add(Check(Tr("Match case"), v => o.CaseSensitive = v));
         checks.Children.Add(Check(Tr("Trim spaces"), v => o.TrimSpaces = v));
+        checks.Children.Add(Check(Tr("Number the names already taken"), v => o.NumberTaken = v));
         root.Children.Add(checks);
         Field(Tr("Pattern"), v => o.Mask = v, Tr("Example: Holiday_{n:3}   —   {name} original name, {n} counter, {date} date, {parent} folder, {ext} extension"));
         var num = new StackPanel { Orientation = Orientation.Horizontal };
