@@ -74,6 +74,44 @@ public static class ProblemDialog
         return answer;
     }
 
+    /// <summary>The item cannot be renamed because these programs use it: which ones, and the choice to close them (never Wander, nor a program of Windows).</summary>
+    public static ProblemAnswer ShowHolders(Window? owner, string name, IReadOnlyList<RunningProgram> holders)
+    {
+        var w = Dialogs.Create(owner, Tr("Rename"), 460);
+        var root = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
+        root.Children.Add(new TextBlock { Text = Tr("“{0}” cannot be renamed: a program is using it.", name), FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
+        var programs = holders.GroupBy(h => (h.Name.ToUpperInvariant(), h.NotClosableWhy)).Select(g => g.First()).ToList();
+        foreach (var h in programs.Take(5))
+        {
+            root.Children.Add(new TextBlock { Text = h.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = Tr("{0} (process {1})", h.Name, h.Pid) });
+            string more = h.Pid == Environment.ProcessId
+                ? Tr("This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.")
+                : h.NotClosableWhy ?? h.ImagePath;
+            var t = Dialogs.Muted(more, 12.5);
+            t.Margin = new Thickness(0, 2, 0, 0);
+            root.Children.Add(t);
+        }
+        if (programs.Count > 5) root.Children.Add(Dialogs.Muted(Tr("… and {0} more", programs.Count - 5), 12.5));
+
+        var answer = ProblemAnswer.Close;
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+        void B(string text, string style, ProblemAnswer a, bool isDefault = false, bool isCancel = false)
+        {
+            var b = Dialogs.MakeButton(text, (Style)Application.Current.Resources[style], isDefault, isCancel);
+            b.Click += (_, _) => { answer = a; w.Close(); };
+            buttons.Children.Add(b);
+        }
+        B(Tr("Cancel"), "WanderButton", ProblemAnswer.Close, isCancel: true);
+        B(Tr("Try again"), "WanderButton", ProblemAnswer.Retry);
+        int closable = holders.Count(h => h.CanClose);
+        if (closable > 0) B(closable == 1 ? Tr("Close the program") : Tr("Close the {0} programs", closable), "AccentButton", ProblemAnswer.CloseProgram);
+        root.Children.Add(buttons);
+        w.Content = root;
+        if (Inspect != null) { Inspect(w); return ProblemAnswer.Close; }
+        w.ShowDialog();
+        return answer;
+    }
+
     private static UIElement Row(string label, string text)
     {
         var t = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 4, 0, 0) };

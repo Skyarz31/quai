@@ -1033,5 +1033,8 @@
   "“{0}” is a name reserved by Windows.": "“{0}” Windows tarafından ayrılmış bir ad.",
   "“{0}” no longer exists.": "“{0}” artık yok.",
   "“{0}” was not found in the Recycle Bin (emptied?).": "“{0}” Geri Dönüşüm Kutusu'nda bulunamadı (boşaltıldı mı?).",
-  "… and {0} more": "… ve {0} tane daha"
+  "… and {0} more": "… ve {0} tane daha",
+  "“{0}” cannot be renamed: a program is using it.": "“{0}” yeniden adlandırılamıyor: bir program onu kullanıyor.",
+  "Looking for the program that uses it…": "Onu kullanan program aranıyor…",
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Bu, Wander'ın kendisi: bu klasörden başlatıldı veya pencerelerinden biri içindeki bir klasörü gösteriyor. O pencereyi kapatın ya da Wander'dan çıkıp klasörü Windows Gezgini ile yeniden adlandırın."
 }

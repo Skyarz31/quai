@@ -1033,5 +1033,8 @@
   "“{0}” is a name reserved by Windows.": "“{0}” é um nome reservado pelo Windows.",
   "“{0}” no longer exists.": "“{0}” não existe mais.",
   "“{0}” was not found in the Recycle Bin (emptied?).": "“{0}” não foi encontrado na Lixeira (esvaziada?).",
-  "… and {0} more": "… e mais {0}"
+  "… and {0} more": "… e mais {0}",
+  "“{0}” cannot be renamed: a program is using it.": "Não é possível renomear “{0}”: um programa está usando o item.",
+  "Looking for the program that uses it…": "Procurando o programa que o está usando…",
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "É o próprio Wander: ele foi iniciado desta pasta, ou uma de suas janelas mostra uma pasta dentro dela. Feche essa janela, ou saia do Wander e renomeie a pasta com o Explorador do Windows."
 }

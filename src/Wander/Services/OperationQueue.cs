@@ -512,6 +512,7 @@ public static class FileOperations
     private static string Describe(Exception ex) => ex switch
     {
         UnauthorizedAccessException => Refused(),
+        IOException io when io.HResult == unchecked((int)0x80070005) => Tr("access denied"),
         PathTooLongException => Tr("path too long"),
         DirectoryNotFoundException or FileNotFoundException => Tr("not found"),
         IOException io when io.HResult == unchecked((int)0x80070070) => Tr("not enough disk space"),
@@ -1187,7 +1188,7 @@ public static class FileOperations
     /// <summary>Renames in place. Returns an error message, or null on success.</summary>
     public static string? Rename(string fullPath, string newName)
     {
-        LackedRights = false;
+        LackedRights = Held = false;
         string? err = PathUtil.ValidateName(newName);
         if (err != null) return err;
         string dir = System.IO.Path.GetDirectoryName(fullPath) ?? "";
@@ -1200,8 +1201,15 @@ public static class FileOperations
             else File.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
             return null;
         }
-        catch (Exception ex) { return Describe(ex); }
+        catch (Exception ex)
+        {
+            Held = FileProblem.Win32Code(ex) is 5 or 32 or 33;
+            return Describe(ex);
+        }
     }
+
+    /// <summary>The last <see cref="Rename"/> of this thread was refused in a way that a program using the item explains.</summary>
+    [ThreadStatic] internal static bool Held;
 
     public static string? CreateFolder(string dir, out string name)
     {

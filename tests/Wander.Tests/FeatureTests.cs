@@ -888,6 +888,43 @@ public class FileProblemTests
     }
 
     [Fact]
+    public void A_folder_that_cannot_be_renamed_tells_which_program_uses_it()
+    {
+        using var t = new TempDir();
+        string folder = t.Combine("project"), deep = Path.Combine(folder, "a", "b");
+        Directory.CreateDirectory(deep);
+        File.WriteAllText(Path.Combine(deep, "open.txt"), "x");
+        Assert.Empty(RunningPrograms.Holders(folder));
+
+        // a program that only works in a folder inside: nothing of it is open there, and it does not run from there
+        using (var other = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "ping.exe"), "-n 60 127.0.0.1")
+            { WorkingDirectory = deep, CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true })!)
+        {
+            try
+            {
+                for (int i = 0; i < 2; i++) other.StandardOutput.ReadLine();   // it is well started: it has entered its folder
+                Assert.NotNull(FileOperations.Rename(folder, "renamed"));
+                Assert.True(FileOperations.Held);
+                Assert.Contains(RunningPrograms.Holders(folder), r => r.Pid == other.Id && r.Name.Equals("ping.exe", StringComparison.OrdinalIgnoreCase));
+                var ex = Assert.ThrowsAny<IOException>(() => Directory.Move(folder, t.Combine("moved")));
+                Assert.Equal(5, FileProblem.Win32Code(ex));
+                var p = FileProblem.Diagnose(folder, ex);
+                Assert.Contains("ping.exe", p.UsedBy, StringComparer.OrdinalIgnoreCase);
+                Assert.False(p.AdminMayHelp);
+            }
+            finally { other.Kill(); other.WaitForExit(); }
+        }
+        // a program that has a file open
+        using (new FileStream(Path.Combine(deep, "open.txt"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        {
+            Assert.NotNull(FileOperations.Rename(folder, "renamed"));
+            Assert.Contains(RunningPrograms.Holders(folder), r => r.Pid == Environment.ProcessId && !r.CanClose);
+        }
+        Assert.Null(FileOperations.Rename(folder, "renamed"));
+        Assert.False(FileOperations.Held);
+    }
+
+    [Fact]
     public void A_vanished_item_is_reported_as_gone()
     {
         using var t = new TempDir();

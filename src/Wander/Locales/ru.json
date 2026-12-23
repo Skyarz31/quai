@@ -1039,5 +1039,8 @@
   "“{0}” is a name reserved by Windows.": "«{0}» — имя, зарезервированное Windows.",
   "“{0}” no longer exists.": "«{0}» больше не существует.",
   "“{0}” was not found in the Recycle Bin (emptied?).": "«{0}» не найден в корзине (очищена?).",
-  "… and {0} more": "… и ещё {0}"
+  "… and {0} more": "… и ещё {0}",
+  "“{0}” cannot be renamed: a program is using it.": "Не удаётся переименовать «{0}»: элемент используется программой.",
+  "Looking for the program that uses it…": "Поиск программы, которая его использует…",
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Это сам Wander: он запущен из этой папки, или одно из его окон показывает папку внутри неё. Закройте это окно или выйдите из Wander и переименуйте папку в Проводнике Windows."
 }

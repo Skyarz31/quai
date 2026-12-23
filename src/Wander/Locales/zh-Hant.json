@@ -1033,5 +1033,8 @@
   "“{0}” is a name reserved by Windows.": "「{0}」是 Windows 保留的名稱。",
   "“{0}” no longer exists.": "「{0}」已不存在。",
   "“{0}” was not found in the Recycle Bin (emptied?).": "在資源回收筒中找不到「{0}」（已清空？）。",
-  "… and {0} more": "… 還有 {0} 個"
+  "… and {0} more": "… 還有 {0} 個",
+  "“{0}” cannot be renamed: a program is using it.": "無法重新命名「{0}」：有程式正在使用它。",
+  "Looking for the program that uses it…": "正在尋找使用它的程式…",
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "這是 Wander 本身：它是從此資料夾啟動的，或它的某個視窗正顯示其中的資料夾。請關閉該視窗，或結束 Wander 後用 Windows 檔案總管重新命名該資料夾。"
 }

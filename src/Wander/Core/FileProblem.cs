@@ -33,7 +33,7 @@ public static class FileProblem
     {
         if (ex is AggregateException ag && ag.InnerExceptions.Count > 0) return Win32Code(ag.InnerExceptions[0]);
         int hr = ex.HResult;
-        if ((hr & 0xFFFF0000) == unchecked((int)0x80070000)) return hr & 0xFFFF;
+        if ((hr & unchecked((int)0xFFFF0000)) == unchecked((int)0x80070000)) return hr & 0xFFFF;
         return ex switch
         {
             UnauthorizedAccessException => 5,
@@ -64,6 +64,12 @@ public static class FileProblem
         {
             var running = RunningPrograms.From(path);
             if (running.Count > 0) return RunningProblem(path, running, usedBy);
+            // a folder in use is refused with "access denied" too, although nothing is wrong with its permissions
+            if (code is 5 or 32 or 33 && Directory.Exists(path) && ProbeDelete(path) != 5 && RunningPrograms.Holders(path, 1500) is { Count: > 0 } holders)
+            {
+                usedBy = holders.Select(h => h.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                code = 32;
+            }
         }
 
         switch (code)
@@ -198,33 +204,41 @@ public static class FileProblem
 
     // ---------------------------------------------------------------------------------------- who holds a file (Restart Manager)
 
-    /// <summary>Names of the programs that currently have the file open (for files; folders are not listed by Windows). Empty when unknown.</summary>
+    /// <summary>Names of the programs that currently have this file or this very folder open. Empty when unknown.</summary>
     public static List<string> ProcessesUsing(string path)
     {
         var names = new List<string>();
+        void Add(string n) { if (!string.IsNullOrWhiteSpace(n) && !names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n); }
+        if (!Directory.Exists(path)) { foreach (var (_, n) in Using(new[] { path })) Add(n); return names; }
+        foreach (int pid in RunningPrograms.PidsOnFolder(path))
+            try { using var p = System.Diagnostics.Process.GetProcessById(pid); Add(p.ProcessName); } catch { }
+        return names;
+    }
+
+    /// <summary>The programs that have one of these files open (one question to Windows for all of them).</summary>
+    internal static IEnumerable<int> PidsUsing(string[] files) => Using(files).Select(u => u.Pid);
+
+    private static List<(int Pid, string Name)> Using(string[] files)
+    {
+        var res = new List<(int, string)>();
         try
         {
-            if (Directory.Exists(path)) return names;
-            if (RmStartSession(out uint session, 0, new StringBuilder(33)) != 0) return names;
+            if (RmStartSession(out uint session, 0, new StringBuilder(33)) != 0) return res;
             try
             {
-                if (RmRegisterResources(session, 1, new[] { path }, 0, IntPtr.Zero, 0, null) != 0) return names;
+                if (RmRegisterResources(session, (uint)files.Length, files, 0, IntPtr.Zero, 0, null) != 0) return res;
                 uint needed = 0, count = 0, reasons = 0;
                 int rc = RmGetList(session, out needed, ref count, null, out reasons);
-                if (rc != 234 /* ERROR_MORE_DATA */ && rc != 0) return names;
+                if (rc != 234 /* ERROR_MORE_DATA */ && rc != 0) return res;
                 var info = new RM_PROCESS_INFO[Math.Max(needed, 1)];
                 count = (uint)info.Length;
-                if (RmGetList(session, out needed, ref count, info, out reasons) != 0) return names;
-                for (int i = 0; i < count; i++)
-                {
-                    string n = info[i].strAppName;
-                    if (!string.IsNullOrWhiteSpace(n) && !names.Contains(n, StringComparer.OrdinalIgnoreCase)) names.Add(n);
-                }
+                if (RmGetList(session, out needed, ref count, info, out reasons) != 0) return res;
+                for (int i = 0; i < count; i++) res.Add(((int)info[i].Process.dwProcessId, info[i].strAppName));
             }
             finally { RmEndSession(session); }
         }
         catch { }
-        return names;
+        return res;
     }
 
     [StructLayout(LayoutKind.Sequential)]

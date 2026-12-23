@@ -63,6 +63,74 @@ public static class RunningPrograms
         return res;
     }
 
+    /// <summary>
+    /// Every program that keeps <paramref name="path"/> from being renamed or moved: it runs from it, has a file of it open, or works in one of
+    /// its folders. Windows refuses to rename a folder as long as anything inside is open. Read-only, and it stops looking after about
+    /// <paramref name="maxMs"/>: a very large folder may then give an incomplete answer.
+    /// </summary>
+    public static List<RunningProgram> Holders(string path, int maxMs = 2500)
+    {
+        var clock = Stopwatch.StartNew();
+        var res = From(path);
+        var pids = new HashSet<int>();
+        try
+        {
+            if (!Directory.Exists(PathUtil.ToLong(path))) pids.UnionWith(FileProblem.PidsUsing(new[] { path }));
+            else
+            {
+                // the folders nearest to the top first: programs usually hold those
+                var folders = new List<string> { path };
+                var files = new List<string>();
+                var opt = new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = FileAttributes.ReparsePoint };
+                for (int i = 0; i < folders.Count && files.Count < 50000 && clock.ElapsedMilliseconds < maxMs / 3; i++)
+                    try
+                    {
+                        foreach (var e in new DirectoryInfo(folders[i]).EnumerateFileSystemInfos("*", opt))
+                            if (e is DirectoryInfo) folders.Add(e.FullName); else files.Add(e.FullName);
+                    }
+                    catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+                for (int i = 0; i < files.Count && clock.ElapsedMilliseconds < maxMs * 2 / 3; i += 2000)
+                    pids.UnionWith(FileProblem.PidsUsing(files.GetRange(i, Math.Min(2000, files.Count - i)).ToArray()));
+                Parallel.ForEach(folders, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 8) }, (f, state) =>
+                {
+                    if (clock.ElapsedMilliseconds > maxMs) { state.Stop(); return; }
+                    var found = PidsOnFolder(f);
+                    if (found.Count > 0) lock (pids) pids.UnionWith(found);
+                });
+            }
+        }
+        catch { }
+        foreach (int pid in pids)
+        {
+            if (res.Any(r => r.Pid == pid)) continue;
+            if (ImageOf(pid) is { } image) { if (Describe(pid, image) is { } p) res.Add(p); continue; }
+            try
+            {
+                using var other = Process.GetProcessById(pid);
+                res.Add(new RunningProgram(pid, other.ProcessName, "", 0, Tr("Windows does not let Wander look at it (protected or system program).")));
+            }
+            catch { }   // it ended meanwhile
+        }
+        return res;
+    }
+
+    /// <summary>The programs that have this very folder open (as their current folder, or to follow its changes). Windows' Restart Manager only knows files.</summary>
+    internal static List<int> PidsOnFolder(string path)
+    {
+        var res = new List<int>();
+        var h = CreateFileW(PathUtil.ToLong(path), 0x80 /* FILE_READ_ATTRIBUTES */, 7, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+        if (h == new IntPtr(-1)) return res;
+        try
+        {
+            var buf = new byte[8 + 8 * 1024];   // FILE_PROCESS_IDS_USING_FILE_INFORMATION: a count, then the process ids
+            if (NtQueryInformationFile(h, out _, buf, (uint)buf.Length, 47) != 0) return res;
+            int n = Math.Min(BitConverter.ToInt32(buf, 0), 1024);
+            for (int i = 0; i < n; i++) if (BitConverter.ToInt64(buf, 8 + 8 * i) is > 4 and var pid) res.Add((int)pid);
+        }
+        finally { CloseHandle(h); }
+        return res;
+    }
+
     public enum CloseResult { Closed, StillRunning, Refused, Gone }
 
     /// <summary>Asks the program to close (WM_CLOSE to its windows) and waits up to <paramref name="waitMs"/>.</summary>
@@ -257,6 +325,8 @@ public static class RunningPrograms
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr h);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+    [StructLayout(LayoutKind.Sequential)] private struct IO_STATUS_BLOCK { public IntPtr Status, Information; }
+    [DllImport("ntdll.dll")] private static extern int NtQueryInformationFile(IntPtr h, out IO_STATUS_BLOCK io, byte[] info, uint size, int cls);
     [DllImport("kernel32.dll")] private static extern bool GetFileInformationByHandle(IntPtr h, out BY_HANDLE_FILE_INFORMATION info);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern uint GetFinalPathNameByHandleW(IntPtr h, StringBuilder path, uint size, uint flags);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool OpenProcessToken(IntPtr h, uint access, out IntPtr token);

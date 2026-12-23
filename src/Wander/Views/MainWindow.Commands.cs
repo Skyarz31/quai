@@ -434,10 +434,30 @@ public sealed partial class MainWindow
             }
         }
         string? err = FileOperations.Rename(item.FullPath, newName);
+        bool held = FileOperations.Held;
         if (err != null && FileOperations.LackedRights && await AdminCompanion.AskAsync(new AdminRequest { Kind = "rename", Paths = { item.FullPath }, Name = newName }) is { } renamed)
         {
             if (renamed.Ok) { _view.ApplyRename(item, newName); LabelStore.Move(Path.Combine(item.Dir, oldName), Path.Combine(item.Dir, newName)); return; }
             err = renamed.Error;
+        }
+        if (err != null && held)
+        {
+            string path = item.FullPath;
+            var looking = Task.Run(() => RunningPrograms.Holders(path));
+            if (await Task.WhenAny(looking, Task.Delay(400)) != looking) Toast.Show(Tr("Looking for the program that uses it…"));
+            var holders = await looking;
+            if (holders.Count > 0)
+            {
+                var answer = ProblemDialog.ShowHolders(this, item.Name, holders);
+                if (answer == ProblemAnswer.Close) return;
+                if (answer == ProblemAnswer.CloseProgram)
+                {
+                    if (!await CloseProgramsAsync(holders)) return;
+                    await Task.Delay(300);   // Windows releases the file a moment after the program ends
+                }
+                OnRenameRequested(item, newName);
+                return;
+            }
         }
         if (err != null)
         {
