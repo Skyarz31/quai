@@ -79,8 +79,9 @@ public sealed class AppSettings
     public string LastPattern { get; set; } = "*.*";
     public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
-    public double Left { get; set; } = double.NaN;
-    public double Top { get; set; } = double.NaN;
+    /// <summary>Place of the window; far outside every screen = not known yet. Never NaN: JSON cannot hold it, and nothing at all was saved.</summary>
+    public double Left { get; set; } = -32000;
+    public double Top { get; set; } = -32000;
     public double Width { get; set; } = 1200;
     public double Height { get; set; } = 760;
 

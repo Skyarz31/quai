@@ -65,4 +65,12 @@ public class InterfaceTests
         Assert.Equal(rows.Count, rows.Select(r => r.What).Distinct().Count());
         Assert.Equal("Ctrl+Shift+Del", KeyNames.Local("Ctrl+Shift+Del"));      // tests run in English
     }
+
+    /// <summary>The place of the window was "not a number" until the first normal close: JSON refuses it, and every setting changed before was lost in silence.</summary>
+    [Fact]
+    public void New_settings_can_be_saved()
+    {
+        string text = System.Text.Json.JsonSerializer.Serialize(new Core.AppSettings { Accent = "2C9A4B" }, Core.SettingsJson.Default.AppSettings);
+        Assert.Equal("2C9A4B", System.Text.Json.JsonSerializer.Deserialize(text, Core.SettingsJson.Default.AppSettings)!.Accent);
+    }
 }
