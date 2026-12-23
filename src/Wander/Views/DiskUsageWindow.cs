@@ -97,7 +97,7 @@ public sealed class DiskUsageWindow
         _sub.Text = Tr("Scanning…");
         try
         {
-            _scan = await DiskUsage.ScanAsync(_root, _cts.Token, files => _w.Dispatcher.BeginInvoke(() => _sub.Text = Tr("Scanning… {0} files", files.ToString("N0"))));
+            _scan = await DiskUsage.ScanAsync(_root, _cts.Token, files => _w.Dispatcher.BeginInvoke(() => { if (_scan == null) _sub.Text = Tr("Scanning… {0} files", files.ToString("N0")); }));      // the last one can come after the end
             _node = _scan.Root;
             _bar.Visibility = Visibility.Collapsed;
             Render();

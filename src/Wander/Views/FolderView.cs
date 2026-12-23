@@ -565,7 +565,13 @@ public sealed partial class FolderView : Grid
         row.SetValue(FrameworkElement.MarginProperty, new Thickness(14, 12, 0, 4));
         row.AppendChild(text); row.AppendChild(count);
         var panel = new FrameworkElementFactory(typeof(VirtualizingStackPanel));
-        return new GroupStyle { HeaderTemplate = new DataTemplate { VisualTree = row }, Panel = new ItemsPanelTemplate(panel) };
+        // WPF pushes the rows of a group 5 px to the right: they no longer stood under the titles of their columns
+        var group = new FrameworkElementFactory(typeof(StackPanel));
+        group.AppendChild(new FrameworkElementFactory(typeof(ContentPresenter)));
+        group.AppendChild(new FrameworkElementFactory(typeof(ItemsPresenter)));
+        var container = new Style(typeof(GroupItem));
+        container.Setters.Add(new Setter(Control.TemplateProperty, new ControlTemplate(typeof(GroupItem)) { VisualTree = group }));
+        return new GroupStyle { ContainerStyle = container, HeaderTemplate = new DataTemplate { VisualTree = row }, Panel = new ItemsPanelTemplate(panel) };
     }
 
     private int _appliedIconSize = AppSettings.Current.IconSize;
