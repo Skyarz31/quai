@@ -165,10 +165,10 @@ public static class DialogCatcher
                 if (d == null) continue;
                 lock (Gate) Seen.Add(hwnd);
                 if (!d.Hide()) return;                       // a program running as administrator: Windows keeps it
-                HiddenWindows.StartGuard();
                 await d.ReadFolderAsync();
                 taken = true;
                 Caught?.Invoke(d);
+                _ = Task.Run(HiddenWindows.StartGuard);      // after: the user waits for the window, not for the guard
                 return;
             }
         }
@@ -320,11 +320,11 @@ public sealed class NativeFileDialog
     /// <summary>The folder the window shows ("Address: C:\…", or the name of a known folder such as Downloads).</summary>
     internal async Task ReadFolderAsync()
     {
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 75; i++)      // a long wait between two looks would show in every dialog
         {
             string f = FolderFromAddress(_address == IntPtr.Zero ? "" : OtherWindow.Text(_address));
             if (f.Length > 0) { Folder = f; return; }
-            await Task.Delay(50);
+            await Task.Delay(8);
         }
         Folder = KnownFolders().FirstOrDefault(k => k.Name == "Downloads").Path ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
