@@ -49,7 +49,7 @@ public sealed partial class FileDialogWindow : Window
         ui.BeginInvoke(() =>
         {
             if (System.Threading.Interlocked.CompareExchange(ref state, 1, 0) != 0) return;
-            try { new FileDialogWindow(d).Show(); }
+            try { d.Step("ui"); var w = new FileDialogWindow(d); d.Step("built"); w.Show(); d.Step("shown"); }
             catch { d.Restore(); }
         });
         _ = System.Threading.Tasks.Task.Delay(1500).ContinueWith(_ => { if (System.Threading.Interlocked.CompareExchange(ref state, 2, 0) == 0) d.Restore(); }, System.Threading.Tasks.TaskScheduler.Default);
@@ -157,9 +157,9 @@ public sealed partial class FileDialogWindow : Window
         if (d.Mode == FileDialogMode.Save)
         {
             _name.Text = d.FileName;
-            _name.Loaded += (_, _) => { _name.Focus(); _name.Select(0, Path.GetFileNameWithoutExtension(_name.Text).Length); };
+            _name.Loaded += (_, _) => FocusFirst();
         }
-        else _name.Loaded += (_, _) => _view.FocusList();
+        else _name.Loaded += (_, _) => FocusFirst();
         PreviewKeyDown += (_, e) =>
         {
             if (ToolKey(e)) { e.Handled = true; return; }
@@ -171,13 +171,22 @@ public sealed partial class FileDialogWindow : Window
         SourceInitialized += (_, _) =>
         {
             var h = new WindowInteropHelper(this);
-            // owned by the hidden Windows window: always above the program, like its own dialog was
-            h.Owner = d.Hwnd;
             var b = d.Bounds;
             var (x, y, w, hgt) = Place(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top, ScreenOf(b));
             // twice: the first one may take the window to a screen of another scale, and Windows then resizes it
             for (int i = 0; i < 2; i++) SetWindowPos(h.Handle, IntPtr.Zero, x, y, w, hgt, 0x4 | 0x10);
         };
+        // Drawn first, then owned by the hidden Windows window (always above the program, like its own dialog was) and activated: Windows ties the two
+        // programs together at that moment, and waits for the other one, which is still filling its window (0.25 s with nothing on the screen).
+        ShowActivated = false;
+        Activated += (_, _) => d.Step("active");
+        void OnDrawn(object? sender, EventArgs e)
+        {
+            ContentRendered -= OnDrawn;
+            d.Step("drawn");
+            Dispatcher.BeginInvoke(() => { if (_done) return; new WindowInteropHelper(this).Owner = d.Hwnd; d.Step("owner"); _ = ComeForward(); }, System.Windows.Threading.DispatcherPriority.Input);
+        }
+        ContentRendered += OnDrawn;
         // the program can close its own dialog, or stop: nobody waits for an answer any more
         _alive.Tick += (_, _) => { if (!_done && !_d.Alive) { _done = true; Close(); } };
         _alive.Start();
@@ -197,7 +206,7 @@ public sealed partial class FileDialogWindow : Window
         string report = Environment.GetEnvironmentVariable("WANDER_DIALOG_REPORT") ?? "";
         var h = new WindowInteropHelper(this).Handle;
         GetWindowRect(h, out var r);
-        if (report.Length > 0) File.AppendAllText(report, $"window hwnd={h.ToInt64()} rect={r.Left},{r.Top},{r.Right},{r.Bottom} {DescribeForTest()}\n");
+        if (report.Length > 0) File.AppendAllText(report, $"window hwnd={h.ToInt64()} rect={r.Left},{r.Top},{r.Right},{r.Bottom} {DescribeForTest()}\nsteps{_d.Steps} front={OtherWindow.GetForegroundWindow() == h} keys={(Keyboard.FocusedElement as FrameworkElement)?.GetType().Name}/{_name.SelectedText}\n");
         await System.Threading.Tasks.Task.Delay(2500);
         if (act.StartsWith("name:")) { _name.Text = act[5..]; await AcceptAsync(); }
         else if (act.StartsWith("pick:")) { _view.SelectByName(act[5..]); await System.Threading.Tasks.Task.Delay(300); await AcceptAsync(); }
@@ -227,6 +236,37 @@ public sealed partial class FileDialogWindow : Window
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr h, out RECT r);
 
+
+    /// <summary>
+    /// Takes the keyboard, and takes it back from the program while it finishes opening its own hidden window (which then asks for it). Never from
+    /// another program: the user has gone there.
+    /// </summary>
+    private async System.Threading.Tasks.Task ComeForward()
+    {
+        IntPtr me = new WindowInteropHelper(this).Handle;
+        for (int i = 0; i < 25 && !_done; i++)
+        {
+            IntPtr front = OtherWindow.GetForegroundWindow();
+            OtherWindow.GetWindowThreadProcessId(front, out uint pid);
+            if (front != me)
+            {
+                // (bench: another Wander, the one the user has open, may answer the same dialog)
+                if (i > 0 && front != IntPtr.Zero && pid != _d.ProcessId && !App.Secondary) return;      // a window of Wander itself too: a question it asks
+                OtherWindow.SetForegroundWindow(me);
+                Activate();
+                if (!IsKeyboardFocusWithin) FocusFirst();      // not over what was typed already
+                _d.Step("front");
+            }
+            await System.Threading.Tasks.Task.Delay(40);
+        }
+    }
+
+    /// <summary>The name to type when saving, the list otherwise.</summary>
+    private void FocusFirst()
+    {
+        if (_d.Mode != FileDialogMode.Save) { _view.FocusList(); return; }
+        _name.Focus(); _name.Select(0, Path.GetFileNameWithoutExtension(_name.Text).Length);
+    }
 
     private void Go(string path, bool record = true)
     {

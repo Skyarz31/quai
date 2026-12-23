@@ -193,6 +193,11 @@ public static class DialogCatcher
 /// <summary>One Windows file dialog, read and driven from outside through its standard controls.</summary>
 public sealed class NativeFileDialog
 {
+    /// <summary>Bench: when each step was reached, in ms after the Windows window was found.</summary>
+    internal readonly System.Text.StringBuilder Steps = new();
+    private readonly long _from = System.Diagnostics.Stopwatch.GetTimestamp();
+    internal void Step(string name) { lock (Steps) Steps.Append(' ').Append(name).Append('=').Append((int)System.Diagnostics.Stopwatch.GetElapsedTime(_from).TotalMilliseconds); }
+
     public IntPtr Hwnd { get; }
     public FileDialogMode Mode { get; }
     public string Title { get; }
@@ -318,12 +323,15 @@ public sealed class NativeFileDialog
     }
 
     /// <summary>The folder the window shows ("Address: C:\…", or the name of a known folder such as Downloads).</summary>
+    private bool _told;
     internal async Task ReadFolderAsync()
     {
         for (int i = 0; i < 75; i++)      // a long wait between two looks would show in every dialog
         {
-            string f = FolderFromAddress(_address == IntPtr.Zero ? "" : OtherWindow.Text(_address));
-            if (f.Length > 0) { Folder = f; return; }
+            string told = _address == IntPtr.Zero ? "" : OtherWindow.Text(_address);
+            if (i == 0 || told.Length > 0 && !_told) { _told = told.Length > 0; Step(_told ? "address" : "no-address"); }
+            string f = FolderFromAddress(told);
+            if (f.Length > 0) { Folder = f; Step("folder"); return; }
             await Task.Delay(8);
         }
         Folder = KnownFolders().FirstOrDefault(k => k.Name == "Downloads").Path ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -562,6 +570,7 @@ public static class OtherWindow
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
     [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr after, int x, int y, int cx, int cy, uint flags);
+    [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
     [DllImport("shell32.dll")] public static extern int SHGetKnownFolderPath(ref Guid id, uint flags, IntPtr token, out IntPtr path);
 }
