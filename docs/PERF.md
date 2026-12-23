@@ -164,3 +164,15 @@ Same method as v1.0.0 (`IFileOperation`), PC with 32 GB of memory of which 19 we
 **Moves to another drive** took 54.6 s in v1.2.1, which waited for the disk before deleting the original. Since v1.2.2 the original is hidden meanwhile and deleted once the copy is on the disk, 59 s after the start. [How it stays safe](HOW-IT-WORKS.md#big-files-finished-before-the-disk-is).
 
 How it works: the copy is made in memory (up to 24 GB towards an SSD and 12 GB towards a hard disk, always leaving 4 GB or an eighth of the memory free) and Windows is asked to write it at once. What does not fit is written first, straight to the disk. Up to 1.2.0 each piece past a quarter of the free memory was written in no particular order, one wait at a time: 20 s on the SSD.
+
+## .NET 8 and .NET 10 (v1.4.4)
+
+Same code built for both, light executable, versions alternating, 2026-12-23. .NET 8.0.34 and 10.0.14 on this PC.
+
+| Measure | .NET 8 | .NET 10 |
+|---|---|---|
+| From process creation to the visible window (21 starts each, median) | 454 ms | 488 ms |
+| Private working set after 5 s (6 runs each, median) | 44 MB (38 to 51) | 42 MB (26 to 69) |
+| Private bytes after 5 s | 279 MB | 269 MB |
+
+The start is about 35 ms longer (7 %), spread over the runtime and WPF. Memory: no difference beyond the variation from one run to the next.
