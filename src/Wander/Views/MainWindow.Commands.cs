@@ -111,7 +111,9 @@ public sealed partial class MainWindow
 
     private void Enqueue(OperationJob job)
     {
-        job.ResolveConflict = info => Dialogs.AskConflict(this, info);
+        job.ResolveConflict = info => ConflictDialog.AskFile(this, info, job.Kind == OpKind.Move);
+        job.ResolveFolder = info => ConflictDialog.AskFolder(this, info);
+        job.Replaced = new ReplacedFiles();
         job.Verify = AppSettings.Current.VerifyCopies;
         job.Finished += OnJobFinished;
         _queue.Enqueue(job);
@@ -120,12 +122,16 @@ public sealed partial class MainWindow
     private void OnJobFinished(OperationJob job)
     {
         if (_view.IsRecycleBin && job.Kind is OpKind.Recycle or OpKind.Delete) _view.Refresh();
-        if (job.State == JobState.Done || (job.State == JobState.Failed && job.Kind != OpKind.Recycle))
+        if (job.IsFinished && !(job.State == JobState.Failed && job.Kind == OpKind.Recycle))      // canceled too: what was already done can be undone
         {
             // Everything reversible feeds "Undo" (Ctrl+Z).
             if (job.Kind == OpKind.Copy && job.CopiedTo.Count > 0)
-                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? Tr("Copy “{0}”", Path.GetFileName(job.CopiedTo[0])) : Tr("Copy {0} items", job.CopiedTo.Count), job.CopiedTo.ToList(), job.CopiedFrom.ToList()));
-            else if (job.Kind == OpKind.Move && job.Moved.Count > 0) { foreach (var (from, to) in job.Moved) LabelStore.Move(from, to); _undo.Push(new MoveUndo(job.Moved.ToList())); }
+                _undo.Push(new CreateUndo(job.CopiedTo.Count == 1 ? Tr("Copy “{0}”", Path.GetFileName(job.CopiedTo[0])) : Tr("Copy {0} items", job.CopiedTo.Count), job.CopiedTo.ToList(), job.CopiedFrom.ToList(), false, job.Replaced));
+            else if (job.Kind == OpKind.Move && job.Moved.Count + job.MadeFolders.Count > 0)
+            {
+                foreach (var (from, to) in job.Moved) LabelStore.Move(PathUtil.Plain(from), PathUtil.Plain(to));
+                _undo.Push(new MoveUndo(job.Moved.ToList(), job.MadeFolders.ToList(), job.Replaced));
+            }
             else if (job.Kind == OpKind.Recycle) { var gone = job.Sources.Where(s => !PathUtil.Exists(s)).ToList(); if (gone.Count > 0) _undo.Push(new RecycleUndo(gone)); }
         }
         if (job.State == JobState.Failed && job.Kind == OpKind.Recycle && job.RecycleFailures.Count > 0)
@@ -473,17 +479,33 @@ public sealed partial class MainWindow
 
     public void UndoLast()
     {
-        string? err = _undo.Undo(out string? done);
-        if (err != null) Toast.Show(err, true);          // some items may have moved all the same
-        else Toast.Show(Tr("Undone: {0}", done));
+        Unwind(true);
+    }
+
+    private bool _unwinding;
+
+    /// <summary>Undo or redo beside the window: putting files back on another drive takes as long as moving them did.</summary>
+    private async void Unwind(bool undo)
+    {
+        if (_unwinding) { Toast.Show(Tr("The last undo is still running.")); return; }
+        _unwinding = true;
+        var slow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        slow.Tick += (_, _) => { slow.Stop(); Toast.Show(undo ? Tr("Undoing…") : Tr("Redoing…"), seconds: 60); };
+        slow.Start();
+        try
+        {
+            string? done = null;
+            string? err = await Task.Run(() => undo ? _undo.Undo(out done) : _undo.Redo(out done));
+            if (err != null) Toast.Show(err, true);          // some items may have moved all the same
+            else Toast.Show(undo ? Tr("Undone: {0}", done) : Tr("Redone: {0}", done));
+        }
+        catch (Exception ex) { Toast.Show(ex.Message, true); }
+        finally { slow.Stop(); _unwinding = false; }
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
 
     public void RedoLast()
     {
-        string? err = _undo.Redo(out string? done);
-        if (err != null) Toast.Show(err, true);
-        else Toast.Show(Tr("Redone: {0}", done));
-        _viewL.Refresh(); if (_dual) _viewR.Refresh();
+        Unwind(false);
     }
 }

@@ -271,6 +271,20 @@ public static class IconCache
         finally { NativeMethods.DestroyIcon(info.hIcon); }
     }
 
+    /// <summary>The picture of a file (its thumbnail, or else its icon), for a window that shows only a few. Handed over on the window's thread.</summary>
+    public static void Picture(string path, int size, Action<ImageSource> done)
+    {
+        path = Wander.Core.PathUtil.Plain(path);
+        if (Reach.IsRemote(path) || Wander.Core.PathUtil.IsOdd(path)) { if (Load(Path.GetFileName(path), NativeMethods.SHGFI_ICON | 0x10 /* by its type only */, 0x80, false) is { } plain) done(plain); return; }
+        var ui = System.Windows.Threading.Dispatcher.CurrentDispatcher;
+        var t = new Thread(() =>
+        {
+            try { if ((LoadThumbnail(path, size) ?? LoadPath(path)) is { } img) ui.BeginInvoke(() => done(img)); } catch { /* no picture */ }
+        }) { IsBackground = true, Name = "Wander.Picture" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+    }
+
     private static ImageSource? LoadThumbnail(string path, int size, bool icon = false)
     {
         var iid = typeof(NativeMethods.IShellItemImageFactory).GUID;

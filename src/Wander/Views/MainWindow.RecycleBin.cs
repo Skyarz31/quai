@@ -25,11 +25,27 @@ public sealed partial class MainWindow
     {
         var infos = items.Select(i => i.Bin).Where(b => b != null).Select(b => b!).ToList();
         if (infos.Count == 0) { Toast.Show(Tr("Nothing to restore.")); return; }
-        List<string> errors;
-        try { errors = await Task.Run(() => RecycleBinStore.Restore(infos)); }
+        // a place taken meanwhile is the user's to decide
+        var taken = infos.Where(b => PathUtil.Exists(b.Original)).ToList();
+        ConflictChoice? choice = null;
+        if (taken.Count > 0)
+        {
+            if ((choice = ConflictDialog.AskRestore(this, taken.Select(b => b.Original).ToList())) == null) return;
+            if (choice == ConflictChoice.Skip) { infos = infos.Except(taken).ToList(); if (infos.Count == 0) return; }
+        }
+        List<string> errors, where = new();
+        try
+        {
+            errors = await Task.Run(() =>
+            {
+                if (choice == ConflictChoice.Replace) FileOperations.RecycleNow(taken.Select(b => b.Original).Distinct(StringComparer.OrdinalIgnoreCase).ToList());      // one that cannot go keeps its name, the restored one gets another
+                return RecycleBinStore.Restore(infos, where);
+            });
+        }
         catch (Exception ex) { errors = new List<string> { ex.Message }; }
         int ok = infos.Count - errors.Count;
         if (errors.Count > 0) Toast.Show(Tr("Could not restore everything: {0}", errors[0]), true);
+        else if (ok == 1) Toast.Show(Tr("Restored: {0}", where[0]));
         else Toast.Show(Tr("{0} restored.", Format.Count(ok, "item", "items")));
         _viewL.Refresh(); if (_dual) _viewR.Refresh();
     }
