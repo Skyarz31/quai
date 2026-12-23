@@ -1,98 +1,40 @@
+<div align="center">
+
+<img src="src/Wander/Resources/wander.png" width="96" alt="">
+
 # Wander
 
-A fast, minimal file explorer for Windows 10/11, designed to replace Windows Explorer: keyboard first, calm, with the same visual identity as Terminus. Free, no telemetry, no account, no ads. (Called **Quai** up to version 0.3.36.)
+**A fast, free file explorer for Windows 10 and 11.**<br>
+It takes the place of the Windows Explorer: Win+E, your folders, and the Open and Save windows of your programs.
 
-**[How it works](docs/HOW-IT-WORKS.md)**: how it replaces the explorer, when it uses administrator rights, what it writes and how to undo it.
+### [Download Wander.exe](https://github.com/Skyarz31/wander/releases/latest/download/Wander.exe)
 
-> **Latest release: [see the Releases page](https://github.com/Skyarz31/wander/releases/latest).** See the [requirements](docs/BRIEF.md), the [architecture](docs/ARCHITECTURE.md), the [design](docs/DESIGN.md), the [parity with Explorer](docs/PARITY.md), the [performance measurements](docs/PERF.md) and the [changelog](CHANGELOG.md). Twelve languages are built in (Settings → Language).
+One file, nothing to set up. Open source. No account, no ads, no telemetry.
 
-## Faster than the Windows explorer
+</div>
 
-| | SSD | Hard disk |
-|---|---|---|
-| Copy 2,000 tiny files | **x13.7** | **x11.7** |
-| Copy 1,000 documents | **x13.1** | **x10.5** |
-| Copy 150 photos | **x9.5** | **x3.4** |
-| Copy 20 videos (812 MB) | **x3.5** | **x2.2** |
-| Copy 1 file of 1 GB | **x2.1** | **x2.1** |
-| Copy 1 file of 10 GB | **x5.3** | **x27** |
-| Move 300 files on the same drive | **x21** | **x5.2** |
-| Move 1 file of 10 GB from the SSD to the hard disk | **x16** | |
-| Send 300 files to the Recycle Bin | **x8.8** | **x5.7** |
-| Delete 2,000 tiny files | **x8.5** | **x2.4** |
-| Delete 1 file of 1 GB | **x21** | **x22** |
+![Wander showing a folder of photos, with a large preview of the selected one](docs/images/wander.png)
 
-| Search | Explorer | Wander |
-|---|---|---|
-| 108,000 items, not indexed by Windows | 6.9 s | 0.14 s (**x48**) |
-| 88,000 items, indexed by Windows | 0.29 s | 0.19 s (**x1.6**) |
+## Why switch
 
-Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already in memory. The time is that of the operation; Windows may still be writing to the disk afterwards. For files that are not, the disk sets the speed. USB drives and the network were not measured. [All the times and how they were measured](docs/PERF.md). [Why big files are ready before the disk has finished, and why nothing is lost if the power goes off](docs/HOW-IT-WORKS.md#big-files-finished-before-the-disk-is).
+- **Copies finish sooner.** 2,000 small files copy 13.7 times faster than with the Windows Explorer on an SSD, and a 1 GB file 2.1 times faster. [All the measurements](#measured-against-the-windows-explorer).
+- **Search answers while you type.** 108,000 files that Windows had not indexed: 0.14 s, against 6.9 s. Filters such as `type:image`, `size:>10mb` or `content:invoice` are built in.
+- **Mistakes can be undone.** `Ctrl+Z` brings back a copy, a move, a rename or a file sent to the Recycle Bin. A copy cut short by a crash can be resumed.
+- **Two folders side by side**, tabs, a large preview with `Space`, bulk rename, folder synchronization, duplicate finder. No extra program to install.
+- **It leaves Windows alone.** `explorer.exe` is never changed. Each part Wander takes over is asked first, and one command undoes them all.
 
-## Features
-
-- **Four themes**: Vice City (Terminus identity: the blue #395FCE and pink #FF8395 of the GTA VI logo, light and flat), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.
-- **Run (the Win+R equivalent)**: `Ctrl+Shift+R`, or type anything into the address bar or the palette: folder, program, `shell:startup`, `ms-settings:`, URL, `%APPDATA%` variables. History; `Ctrl+Shift+Enter` runs as administrator (Windows UAC prompt, never automatic).
-- **Command palette** `Ctrl+K`: every action; search ignores accents.
-- **Quick Look**: `Space` on a file shows it large (images, text, PDF first page, audio, video); arrows browse the folder.
-- **Search in subfolders** `Ctrl+E`: in-memory name index, instant results, this folder or the whole drive, wildcards `*` and `?`, and filters: `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, `content:word` (searches inside text files). Nothing is written to disk. The star keeps a search for next time.
-- **Synchronize two folders** (Tools menu or palette): what is missing or older on each side is shown first, then copied. Nothing is deleted, and a replaced file goes to the Recycle Bin.
-- **ZIP files** open like folders. Making and extracting them goes through the queue (progress, pause, cancel), and files dropped on a ZIP are added to it.
-- **Disk usage analysis** (Tools menu or palette): folders by size, the largest files, exact duplicate files (size, then 64 KB, then SHA-256), with a safe "move to Recycle Bin".
-- **Select by pattern** (`Num +` / `Num -`, `Num *` inverts), with the selection size in the status bar.
-- **Dual pane** `F3` (`Tab` switches pane, `F5`/`F6` copy/move to the other pane), pane comparison, and a **preview pane** `Alt+P`.
-- **Bulk rename** (`F2` on several items): find/replace, regular expressions, counter, pattern `{name}` `{n:3}` `{date}`, case, live preview, conflicts detected before anything is written.
-- **Undo / redo** `Ctrl+Z` / `Ctrl+Y`: copy, move, rename, create, Recycle Bin (real restore).
-- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts. Different disks work at the same time, and waiting operations can be dragged to change their order. Optional byte by byte verification; operations interrupted by a crash can be resumed at the next start.
-- **Color labels**, **folder sizes**, **grouping** (type, date, size), optional columns (date created, dimensions, attributes), icon zoom (`Ctrl` + wheel), interface size.
-- **Back / Forward history**: right-click either button for the list of visited folders.
-- **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Wander\keys.json`), **portable mode** (create an empty `portable.txt` next to `Wander.exe`: settings then live in a `data` folder beside it).
-- **Tools** in the context menu: checksum, symbolic links and junctions, copy path as…, open in Visual Studio Code.
-- **Close a running program** from its file: right-click a running `.exe`, or the folder it runs from → **Close the program**. It is matched by its file on the disk, never by its name, and Windows' own programs never get the option. Deleting a running program explains why Windows refuses (even to an administrator) and offers to close it first.
-- **Works with Terminus** (the process manager, 1.8.0 or later): when it runs, Wander hands it the program to close, and Terminus closes it like its own *Close process*. Wander first checks that it is the real Terminus: Terminus must answer a fresh random question with an HMAC-SHA256 made with a random key it created on this PC (`%LocalAppData%\Terminus\bridge.key`, readable by your account only), over a named pipe open to your account only. A program merely named `Terminus.exe` is not trusted. Nothing goes over the network.
-- **Versions and updates**: when a new release is out, a message tells you once (click it for the notes), and a filled colored "↑ version" pill stays next to Settings until you update; Wander looks again every hour while it is open; a window lists every release with its download size and notes, shows a progress bar, and can install any older version too. See [Updates](#updates).
-- Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives). A click on **Drives** shows the free space of each one. Everything opens inside Wander: the Recycle Bin, the Network, `shell:` places and shortcuts to folders never open a Windows Explorer window.
-- Details / List / Icons views (thumbnails), sorting and columns, selection by keyboard, mouse and rectangle.
-- Right-click menu that opens instantly, complete; **Show more options** (or Shift+right-click, Shift+F10) opens the full Windows menu (7-Zip, WinRAR, Git, sharing…), drawn in Wander's theme, like in the Windows 11 Explorer. **Open with** is a Wander submenu too: the applications for the file, with their icons, the default one first.
-- The **Open**, **Save as** and **Select folder** windows of other programs (Chrome, Word…) are Wander's own while Wander runs: the choice is handed back to the program as usual, nothing is installed in it. **Use the Windows window** gives one back to Windows when needed.
-- **Sort remembered per folder**, like the Explorer: sorting the Recycle Bin by date deleted does not change how other folders are sorted.
-- **Programs that open the Explorer themselves**, Win+E, This PC, the Recycle Bin and Network: they come up in Wander while it is the default and running, with the same file selected. The desktop, the taskbar and the Control Panel stay with Windows; `explorer.exe` itself is never changed. See [how it works](docs/HOW-IT-WORKS.md#what-it-replaces).
-- **Always ready** (optional): Wander starts with Windows without a window and stays near the clock when you close it. Right-click its icon there, or in the taskbar, for your favorites.
-- **Check-up** (Settings): finds what is wrong and repairs it, tells which program slows the right-click menu down, and exports your settings for another PC.
-- **Files dragged from Outlook or a browser** can be dropped into a folder or on the sidebar.
-- **Administrator rights asked only once** (optional): a small separate companion changes protected files and replaces the file windows of administrator programs. A yellow message appears each time, and Wander itself stays a normal program. See [what it does and its risk](docs/HOW-IT-WORKS.md#administrator-rights-optional).
-- A file no application opens (`.env`, `.dll`…) shows the Windows **"Select an app"** picker instead of an error.
-- Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.
-
-## Shortcuts
-
-| | |
+| Two folders side by side (`F3`) | Every action in one place (`Ctrl+K`) |
 |---|---|
-| `Ctrl+K` | Command palette |
-| `Ctrl+Shift+R` | Run… |
-| `Ctrl+E` | Search in subfolders |
-| `Space` | Quick Look |
-| `Ctrl+L` / `Alt+D` / `F4` | Edit the path |
-| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New tab / close / next (`Shift`: previous) |
-| `Ctrl+N` | New window |
-| `Alt+←` / `Alt+→` / `Alt+↑` / `Backspace` | Back / forward / parent folder |
-| `Enter` / `Alt+Enter` | Open / properties |
-| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy / cut / paste |
-| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
-| `F2` | Rename (bulk when several items) |
-| `Del` / `Shift+Del` | Recycle Bin / permanent deletion (confirmed) |
-| `Ctrl+Shift+N` | New folder |
-| `Ctrl+Shift+C` | Copy path |
-| `Ctrl+A` / `Esc` | Select all / deselect |
-| `Num +` / `Num -` / `Num *` | Select by pattern / deselect by pattern / invert |
-| `Ctrl+1` `Ctrl+2` `Ctrl+3` | Details / List / Icons view |
-| `Ctrl+=` `Ctrl+-` `Ctrl+0` | Icon zoom in / out / reset |
-| `Ctrl+H` | Hidden files |
-| `Ctrl+F` | Filter the folder |
-| `Ctrl+B` | Sidebar |
-| `F3` / `Tab` / `F5` `F6` | Dual pane / switch pane / copy, move to the other pane |
-| `Alt+P` | Preview pane |
-| `F5` | Refresh (outside dual pane) |
+| ![Two folders side by side in the dark theme](docs/images/dual-pane.png) | ![The command palette in the light theme](docs/images/palette.png) |
+
+## Before you download
+
+- **Windows may show a blue warning** ("Windows protected your PC"). Wander is made by one person and is not signed with a paid certificate. The code is public, and each release comes with checksums. [What to click](#step-by-step).
+- **It needs .NET 8**, a free Microsoft component. If your PC does not have it, Wander installs it for you.
+- **The desktop, the taskbar and the Control Panel stay with Windows.** Wander replaces the file explorer only.
+- **It speaks 12 languages**: English, French, German, Spanish, Italian, Portuguese, Polish, Russian, Turkish, Korean, Simplified and Traditional Chinese.
+
+Found a bug, or missing something? [Open an issue](https://github.com/Skyarz31/wander/issues). If Wander is useful to you, a star helps other people find it.
 
 ## Install
 
@@ -130,7 +72,7 @@ Each release also publishes `SHA256SUMS.txt` to verify your download.
 2. Delete `Wander.exe`.
 3. Delete `%APPDATA%\Wander` if you also want to remove your settings.
 
-Wander writes nothing else outside those places. In [portable mode](#features) (an empty `portable.txt` next to `Wander.exe`) everything lives in a `data` folder beside the exe, and deleting that folder is enough.
+Wander writes nothing else outside those places. In [portable mode](#everything-it-does) (an empty `portable.txt` next to `Wander.exe`) everything lives in a `data` folder beside the exe, and deleting that folder is enough.
 
 ### Options that change Windows (all off until you accept them, reversible)
 
@@ -140,6 +82,104 @@ Wander writes nothing else outside those places. In [portable mode](#features) (
 - `Wander.exe --cleanup` removes them all in one command.
 
 Data: `%APPDATA%\Wander\settings.json`, `labels.json`, `keys.json` (delete them to reset everything).
+
+## Measured against the Windows Explorer
+
+How many times faster Wander is:
+
+| | SSD | Hard disk |
+|---|---|---|
+| Copy 2,000 tiny files | **x13.7** | **x11.7** |
+| Copy 1,000 documents | **x13.1** | **x10.5** |
+| Copy 150 photos | **x9.5** | **x3.4** |
+| Copy 20 videos (812 MB) | **x3.5** | **x2.2** |
+| Copy 1 file of 1 GB | **x2.1** | **x2.1** |
+| Copy 1 file of 10 GB | **x5.3** | **x27** |
+| Move 300 files on the same drive | **x21** | **x5.2** |
+| Move 1 file of 10 GB from the SSD to the hard disk | **x16** | |
+| Send 300 files to the Recycle Bin | **x8.8** | **x5.7** |
+| Delete 2,000 tiny files | **x8.5** | **x2.4** |
+| Delete 1 file of 1 GB | **x21** | **x22** |
+
+| Search | Explorer | Wander |
+|---|---|---|
+| 108,000 items, not indexed by Windows | 6.9 s | 0.14 s (**x48**) |
+| 88,000 items, indexed by Windows | 0.29 s | 0.19 s (**x1.6**) |
+
+Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already in memory. The time is that of the operation; Windows may still be writing to the disk afterwards. For files that are not, the disk sets the speed. USB drives and the network were not measured. [All the times and how they were measured](docs/PERF.md). [Why big files are ready before the disk has finished, and why nothing is lost if the power goes off](docs/HOW-IT-WORKS.md#big-files-finished-before-the-disk-is).
+
+## Everything it does
+
+<details>
+<summary><b>All the features</b></summary>
+
+- **Four themes**: Vice City (blue and pink, light and flat), System (follows Windows), Light, Dark (a true neutral dark mode, not a darkened Vice City). Settings → Appearance.
+- **Run (the Win+R equivalent)**: `Ctrl+Shift+R`, or type anything into the address bar or the palette: folder, program, `shell:startup`, `ms-settings:`, URL, `%APPDATA%` variables. History; `Ctrl+Shift+Enter` runs as administrator (Windows UAC prompt, never automatic).
+- **Command palette** `Ctrl+K`: every action; search ignores accents.
+- **Quick Look**: `Space` on a file shows it large (images, text, PDF first page, audio, video); arrows browse the folder.
+- **Search in subfolders** `Ctrl+E`: in-memory name index, instant results, this folder or the whole drive, wildcards `*` and `?`, and filters: `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, `content:word` (searches inside text files). Nothing is written to disk. The star keeps a search for next time.
+- **Synchronize two folders** (Tools menu or palette): what is missing or older on each side is shown first, then copied. Nothing is deleted, and a replaced file goes to the Recycle Bin.
+- **ZIP files** open like folders. Making and extracting them goes through the queue (progress, pause, cancel), and files dropped on a ZIP are added to it.
+- **Disk usage analysis** (Tools menu or palette): folders by size, the largest files, exact duplicate files (size, then 64 KB, then SHA-256), with a safe "move to Recycle Bin".
+- **Select by pattern** (`Num +` / `Num -`, `Num *` inverts), with the selection size in the status bar.
+- **Dual pane** `F3` (`Tab` switches pane, `F5`/`F6` copy/move to the other pane), pane comparison, and a **preview pane** `Alt+P`.
+- **Bulk rename** (`F2` on several items): find/replace, regular expressions, counter, pattern `{name}` `{n:3}` `{date}`, case, live preview, conflicts detected before anything is written.
+- **Undo / redo** `Ctrl+Z` / `Ctrl+Y`: copy, move, rename, create, Recycle Bin (real restore).
+- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts. Different disks work at the same time, and waiting operations can be dragged to change their order. Optional byte by byte verification; operations interrupted by a crash can be resumed at the next start.
+- **Color labels**, **folder sizes**, **grouping** (type, date, size), optional columns (date created, dimensions, attributes), icon zoom (`Ctrl` + wheel), interface size.
+- **Back / Forward history**: right-click either button for the list of visited folders.
+- **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Wander\keys.json`), **portable mode** (create an empty `portable.txt` next to `Wander.exe`: settings then live in a `data` folder beside it).
+- **Tools** in the context menu: checksum, symbolic links and junctions, copy path as…, open in Visual Studio Code.
+- **Close a running program** from its file: right-click a running `.exe`, or the folder it runs from → **Close the program**. It is matched by its file on the disk, never by its name, and Windows' own programs never get the option. Deleting a running program explains why Windows refuses (even to an administrator) and offers to close it first.
+- **Works with Terminus** (the process manager, 1.8.0 or later): when it runs, Wander hands it the program to close, and Terminus closes it like its own *Close process*. Wander first checks that it is the real Terminus: Terminus must answer a fresh random question with an HMAC-SHA256 made with a random key it created on this PC (`%LocalAppData%\Terminus\bridge.key`, readable by your account only), over a named pipe open to your account only. A program merely named `Terminus.exe` is not trusted. Nothing goes over the network.
+- **Versions and updates**: when a new release is out, a message tells you once (click it for the notes), and a filled colored "↑ version" pill stays next to Settings until you update; Wander looks again every hour while it is open; a window lists every release with its download size and notes, shows a progress bar, and can install any older version too. See [Updates](#updates).
+- Clickable, editable breadcrumb, tabs restored at startup, sidebar (Favorites, Recent, OneDrive, Recycle Bin, Network, drives). A click on **Drives** shows the free space of each one. Everything opens inside Wander: the Recycle Bin, the Network, `shell:` places and shortcuts to folders never open a Windows Explorer window.
+- Details / List / Icons views (thumbnails), sorting and columns, selection by keyboard, mouse and rectangle.
+- Right-click menu that opens instantly, complete; **Show more options** (or Shift+right-click, Shift+F10) opens the full Windows menu (7-Zip, WinRAR, Git, sharing…), drawn in Wander's theme, like in the Windows 11 Explorer. **Open with** is a Wander submenu too: the applications for the file, with their icons, the default one first.
+- The **Open**, **Save as** and **Select folder** windows of other programs (Chrome, Word…) are Wander's own while Wander runs: the choice is handed back to the program as usual, nothing is installed in it. **Use the Windows window** gives one back to Windows when needed.
+- **Sort remembered per folder**, like the Explorer: sorting the Recycle Bin by date deleted does not change how other folders are sorted.
+- **Programs that open the Explorer themselves**, Win+E, This PC, the Recycle Bin and Network: they come up in Wander while it is the default and running, with the same file selected. The desktop, the taskbar and the Control Panel stay with Windows; `explorer.exe` itself is never changed. See [how it works](docs/HOW-IT-WORKS.md#what-it-replaces).
+- **Always ready** (optional): Wander starts with Windows without a window and stays near the clock when you close it. Right-click its icon there, or in the taskbar, for your favorites.
+- **Check-up** (Settings): finds what is wrong and repairs it, tells which program slows the right-click menu down, and exports your settings for another PC.
+- **Files dragged from Outlook or a browser** can be dropped into a folder or on the sidebar.
+- **Administrator rights asked only once** (optional): a small separate companion changes protected files and replaces the file windows of administrator programs. A yellow message appears each time, and Wander itself stays a normal program. See [what it does and its risk](docs/HOW-IT-WORKS.md#administrator-rights-optional).
+- A file no application opens (`.env`, `.dll`…) shows the Windows **"Select an app"** picker instead of an error.
+- Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.
+
+</details>
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+
+| | |
+|---|---|
+| `Ctrl+K` | Command palette |
+| `Ctrl+Shift+R` | Run… |
+| `Ctrl+E` | Search in subfolders |
+| `Space` | Quick Look |
+| `Ctrl+L` / `Alt+D` / `F4` | Edit the path |
+| `Ctrl+T` / `Ctrl+W` / `Ctrl+Tab` | New tab / close / next (`Shift`: previous) |
+| `Ctrl+N` | New window |
+| `Alt+←` / `Alt+→` / `Alt+↑` / `Backspace` | Back / forward / parent folder |
+| `Enter` / `Alt+Enter` | Open / properties |
+| `Ctrl+C` `Ctrl+X` `Ctrl+V` | Copy / cut / paste |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `F2` | Rename (bulk when several items) |
+| `Del` / `Shift+Del` | Recycle Bin / permanent deletion (confirmed) |
+| `Ctrl+Shift+N` | New folder |
+| `Ctrl+Shift+C` | Copy path |
+| `Ctrl+A` / `Esc` | Select all / deselect |
+| `Num +` / `Num -` / `Num *` | Select by pattern / deselect by pattern / invert |
+| `Ctrl+1` `Ctrl+2` `Ctrl+3` | Details / List / Icons view |
+| `Ctrl+=` `Ctrl+-` `Ctrl+0` | Icon zoom in / out / reset |
+| `Ctrl+H` | Hidden files |
+| `Ctrl+F` | Filter the folder |
+| `Ctrl+B` | Sidebar |
+| `F3` / `Tab` / `F5` `F6` | Dual pane / switch pane / copy, move to the other pane |
+| `Alt+P` | Preview pane |
+| `F5` | Refresh (outside dual pane) |
+
+</details>
 
 ## Updates
 
@@ -171,6 +211,12 @@ The source text is English and is its own key: `Tr("Open")`. Translations live i
 ### Releasing
 
 Release notes live in `release-notes/<version>/en.md` (and one file per language). `tools/Build-Release.ps1` publishes both executables and produces `SHA256SUMS.txt` and `release-notes.json` (`{"en": "…", "fr": "…"}`), which the in-app Versions window reads. The GitHub release body and `CHANGELOG.md` are in English.
+
+## Learn more
+
+[How it works, and how to undo it](docs/HOW-IT-WORKS.md) · [Measurements](docs/PERF.md) · [Compared with the Explorer, feature by feature](docs/PARITY.md) · [Architecture](docs/ARCHITECTURE.md) · [Design](docs/DESIGN.md) · [Original requirements](docs/BRIEF.md) · [Changelog](CHANGELOG.md)
+
+Wander was called **Quai** up to version 0.3.36.
 
 ## License
 
