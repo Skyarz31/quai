@@ -46,7 +46,7 @@ internal partial class AdminJson : JsonSerializerContext { }
 ///   2. Wander's Open and Save windows for programs that run as administrator.
 /// Set up once, from Wander's own explanation window, with one Windows authorization (UAC). It creates exactly two things:
 ///   - %ProgramFiles%\Wander\Wander.exe, a copy a normal program cannot replace;
-///   - the scheduled task "Wander administrator companion" (this user, at logon, highest rights).
+///   - the scheduled task "Wander administrator companion", which starts it when this user opens a session (see AdminCompanion.Start.cs).
 /// Turning it off removes both. What it refuses, always: the Windows folder, drive roots, profile folders, common startup folder and its own
 /// folder, checked on the real location (links are resolved, and the folders are held so that nobody swaps them meanwhile). Who it listens to:
 /// the same user, from the exact Wander.exe that set it up, and only after a click in the companion's OWN window: Windows does not let a normal
@@ -54,7 +54,7 @@ internal partial class AdminJson : JsonSerializerContext { }
 /// Honest limit: like every tool that avoids the repeated prompt, a malicious program already running under the user's account could try to act
 /// through Wander during these minutes. That is why it is off until the user turns it on, and why every action is shown.
 /// </summary>
-public static class AdminCompanion
+public static partial class AdminCompanion
 {
     public const string Flag = "--admin-companion", InstallFlag = "--install-companion", RemoveFlag = "--remove-companion";
     public const string TaskName = "Wander administrator companion";
@@ -120,13 +120,15 @@ public static class AdminCompanion
         try
         {
             if (!Elevation.SelfElevated || !File.Exists(client)) return 1;
-            StopTask();
+            string sid = ((SecurityIdentifier)new NTAccount(user).Translate(typeof(SecurityIdentifier))).Value;
+            StopCompanion();
             Directory.CreateDirectory(Folder);
             if ((File.GetAttributes(Folder) & FileAttributes.ReparsePoint) != 0) return 1;
             Retry(() => CopyRunningProgram(Exe));
+            File.WriteAllLines(ForWhom, new[] { sid, client });
             // the task file stays in Program Files: in a temporary folder another program could change it before Windows reads it
             string xml = Path.Combine(Folder, "task.xml");
-            File.WriteAllText(xml, TaskXml(user, client), Encoding.Unicode);
+            File.WriteAllText(xml, TaskXml(user), Encoding.Unicode);
             int r = Schtasks("/Create", "/TN", TaskName, "/XML", xml, "/F");
             File.Delete(xml);
             if (r != 0) { RemoveElevated(); return 1; }
@@ -141,9 +143,11 @@ public static class AdminCompanion
         try
         {
             if (!Elevation.SelfElevated) return 1;
-            StopTask();
+            StopCompanion();
             Schtasks("/Delete", "/TN", TaskName, "/F");
             if (File.Exists(Exe)) Retry(() => File.Delete(Exe));
+            File.Delete(ForWhom);
+            if (Directory.Exists(Libraries)) Retry(() => Directory.Delete(Libraries, true));
             if (Directory.Exists(Folder) && !Directory.EnumerateFileSystemEntries(Folder).Any()) Directory.Delete(Folder);
             return 0;
         }
@@ -172,8 +176,6 @@ public static class AdminCompanion
         return @"\\?\GLOBALROOT" + sb;
     }
 
-    private static void StopTask() => Schtasks("/End", "/TN", TaskName);
-
     private static void Retry(Action a)
     {
         for (int i = 0; ; i++)
@@ -190,27 +192,6 @@ public static class AdminCompanion
         using var p = Process.Start(psi)!;
         _ = p.StandardOutput.ReadToEndAsync(); _ = p.StandardError.ReadToEndAsync();
         return p.WaitForExit(30000) ? p.ExitCode : -1;
-    }
-
-    internal static string TaskXml(string user, string client)
-    {
-        static string Esc(string s) => System.Security.SecurityElement.Escape(s) ?? s;
-        return $"""
-<?xml version="1.0" encoding="UTF-16"?>
-<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Wander: protected file operations and Open / Save windows of administrator programs. Turn it off in Wander's settings.</Description></RegistrationInfo>
-  <Triggers><LogonTrigger><Enabled>true</Enabled><UserId>{Esc(user)}</UserId></LogonTrigger></Triggers>
-  <Principals><Principal id="Author"><UserId>{Esc(user)}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
-  <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
-    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
-    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
-    <ExecutionTimeLimit>PT0S</ExecutionTimeLimit>
-    <Priority>5</Priority>
-  </Settings>
-  <Actions Context="Author"><Exec><Command>{Esc(Exe)}</Command><Arguments>{Flag} "{Esc(client)}"</Arguments></Exec></Actions>
-</Task>
-""";
     }
 
     // ------------------------------------------------------------------------------------------------ Wander's side

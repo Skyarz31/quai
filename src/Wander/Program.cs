@@ -20,7 +20,9 @@ public static class Program
         int ic = Array.IndexOf(args, AdminCompanion.InstallFlag);
         if (ic >= 0) return ic + 2 < args.Length ? AdminCompanion.InstallElevated(args[ic + 1], args[ic + 2]) : 1;
         if (Array.IndexOf(args, AdminCompanion.RemoveFlag) >= 0) return AdminCompanion.RemoveElevated();
-        // "Wander.exe --admin-companion client": the companion itself, started by its scheduled task (see AdminCompanion).
+        // "Wander.exe --start-companion": run by the scheduled task as Windows itself, starts the companion below with clean variables (see AdminCompanion.Start.cs). No window.
+        if (Array.IndexOf(args, AdminCompanion.StartFlag) >= 0) return AdminCompanion.StartForUser();
+        // "Wander.exe --admin-companion client": the companion itself, (see AdminCompanion).
         int co = Array.IndexOf(args, AdminCompanion.Flag);
         if (co >= 0)
         {

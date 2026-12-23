@@ -23,6 +23,8 @@ For the last three, Wander must be running. It can start with Windows without a 
 1. Before it changes files, the companion asks you in **its own yellow window**. One click is good for ten minutes. Windows does not let a normal program click in that window, so only you can answer.
 2. A **yellow message** appears each time the rights are used.
 
+**How it starts.** When you open your session, the scheduled task runs for a moment as Windows itself (`SYSTEM`), only to start the companion with your administrator rights and with a clean list of variables. This way, a variable changed by another program cannot load anything into the companion. This step shows no window and ends right away.
+
 **Updates.** The companion is a copy of Wander in `Program Files`, which only Windows can let Wander replace. When it is older than Wander, a message offers to update it.
 
 **What it refuses.** The Windows folder, whole drives, your profile folders, and any request that does not come from your Wander. It does not follow links, and the folders of a request are locked in place while it works.
