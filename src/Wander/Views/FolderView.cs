@@ -618,6 +618,8 @@ public sealed partial class FolderView : Grid
     /// <summary>Keeps the free space of This PC right while it is on screen, and shows a drive that was just plugged in or removed.</summary>
     public async void UpdateDrives()
     {
+        // the drive of this folder has gone (unplugged, or a letter given by "subst" and taken back): its old list must not stay
+        if (!IsVirtual && _loaded && _all.Count > 0 && await Gone(Path)) { Refresh(); return; }
         if (!IsThisPc || !_loaded || _readingDrives || !IsVisible || Window.GetWindow(this)?.WindowState == WindowState.Minimized) return;
         _readingDrives = true;
         try
@@ -630,6 +632,12 @@ public sealed partial class FolderView : Grid
         catch { /* next time */ }
         finally { _readingDrives = false; }
     }
+
+    private static Task<bool> Gone(string path) => Task.Run(() =>
+    {
+        string? root = System.IO.Path.GetPathRoot(PathUtil.Plain(path));
+        return root is { Length: 3 } && !Environment.GetLogicalDrives().Contains(root, StringComparer.OrdinalIgnoreCase);
+    });
 
     private void SetSpace(string root, long size, long free)
     {

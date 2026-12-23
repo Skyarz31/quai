@@ -705,6 +705,7 @@ public static class FileOperations
 
     private static void CopyDirAttributes(string src, string dest)
     {
+        FastCopy.CopyFolderStreams(src, dest);      // before the attributes: "read-only" may be one of them
         try
         {
             src = PathUtil.ToLong(src);

@@ -325,8 +325,24 @@ internal static class FastCopy
     }
     private static readonly object Writing = new();
 
+    /// <summary>Folders can have alternate streams too (notes of some programs): Windows does not copy them when it makes the folder. What cannot be read is left.</summary>
+    internal static void CopyFolderStreams(string from, string to)
+    {
+        from = PathUtil.ToLong(from); to = PathUtil.ToLong(to);
+        foreach (var name in Streams(from, long.MaxValue) ?? new())
+        {
+            try
+            {
+                using var a = new FileStream(from + name, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                using var b = new FileStream(to + name, FileMode.Create, FileAccess.Write);
+                a.CopyTo(b);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException) { }
+        }
+    }
+
     /// <summary>The names (":name:$DATA") of the alternate streams, or null when they cannot be listed or one is large.</summary>
-    private static System.Collections.Generic.List<string>? Streams(string path)
+    private static System.Collections.Generic.List<string>? Streams(string path, long max = MaxStream)
     {
         var list = new System.Collections.Generic.List<string>();
         IntPtr h = FindFirstStreamW(path, 0, out var data, 0);
@@ -336,7 +352,7 @@ internal static class FastCopy
             do
             {
                 if (data.Name == "::$DATA") continue;
-                if (data.Size > MaxStream) return null;
+                if (data.Size > max) return null;
                 list.Add(data.Name);
             } while (FindNextStreamW(h, out data));
             return list;
