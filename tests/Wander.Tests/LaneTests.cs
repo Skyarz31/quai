@@ -9,6 +9,7 @@ using Xunit;
 namespace Wander.Tests;
 
 /// <summary>One operation at a time on each disk, side by side when they share none; the order of those that wait can be changed.</summary>
+[Collection("alone")]
 public class LaneTests
 {
     private static void WaitFor(Func<bool> until) { for (int i = 0; i < 500 && !until(); i++) Thread.Sleep(10); Assert.True(until()); }

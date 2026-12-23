@@ -27,6 +27,13 @@ public sealed class Workspace
     public string Right { get; set; } = "";
 }
 
+public sealed class SavedSearch
+{
+    public string Text { get; set; } = "";
+    /// <summary>Where to search; empty: in the folder shown.</summary>
+    public string Folder { get; set; } = "";
+}
+
 /// <summary>Settings stored in %APPDATA%\Wander\settings.json. Nothing is sent anywhere; everything stays on this PC.</summary>
 public sealed class AppSettings
 {
@@ -66,6 +73,7 @@ public sealed class AppSettings
     public List<string> DialogFolders { get; set; } = new();
     /// <summary>The folders last opened in Wander, for the icon near the clock and the taskbar. The latest first.</summary>
     public List<string> VisitedFolders { get; set; } = new();
+    public List<SavedSearch> SavedSearches { get; set; } = new();
     public string DialogView { get; set; } = "";              // details | icons in that window; empty: like the main window
     public bool StayReady { get; set; }                     // closing the window keeps Wander ready in the notification area (and it starts there with Windows)
     public bool SetupSeen { get; set; }                     // the "replace the Windows explorer" window was shown

@@ -11,6 +11,7 @@ using Xunit;
 namespace Wander.Tests;
 
 /// <summary>ZIP files are made and opened by the queue: progress, pause, cancel, and nothing half done left behind.</summary>
+[Collection("alone")]
 public class ArchiveJobTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("wander-tests-").FullName;

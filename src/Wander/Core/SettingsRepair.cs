@@ -37,6 +37,8 @@ internal static class SettingsRepair
         if (s.View is not ("details" or "list" or "icons")) s.View = d.View;
 
         s.Tabs = Texts(s.Tabs); s.Favorites = Texts(s.Favorites); s.RunHistory = Texts(s.RunHistory);
+        s.SavedSearches = (s.SavedSearches ?? new()).Where(x => x?.Text is { Length: > 0 }).ToList();
+        foreach (var x in s.SavedSearches) x.Folder ??= "";
         s.DialogFolders = Texts(s.DialogFolders); s.VisitedFolders = Texts(s.VisitedFolders); s.DialogView ??= "";
         s.SidebarHidden = Texts(s.SidebarHidden); s.SidebarOrder = Texts(s.SidebarOrder); s.SidebarSectionOrder = Texts(s.SidebarSectionOrder);
         s.Columns = (s.Columns ?? new()).Where(c => c != null && !string.IsNullOrEmpty(c.Id)).ToList();

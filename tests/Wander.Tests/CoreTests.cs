@@ -858,6 +858,7 @@ public class DefaultHandlerTests : IDisposable
     }
 }
 
+[Collection("alone")]
 public class SingleInstanceTests
 {
     [Fact]

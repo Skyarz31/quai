@@ -82,6 +82,18 @@ public sealed class OperationJob
     }
 
     /// <summary>
+    /// Copies some files that are anywhere below <paramref name="root"/> to the same place below <paramref name="dest"/>. A file already there is
+    /// replaced only by a newer one.
+    /// </summary>
+    internal static OperationJob CopySome(string root, IEnumerable<string> files, string dest)
+    {
+        var only = files.Select(Plain).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        string top = Plain(root);
+        var first = only.Select(f => System.IO.Path.Combine(root, System.IO.Path.GetRelativePath(top, f).Split('\\')[0])).Distinct(StringComparer.OrdinalIgnoreCase);
+        return new OperationJob(OpKind.Copy, first, dest) { Only = only, Remembered = new ConflictAnswer(ConflictChoice.ReplaceOlder, true), RememberedFolder = new ConflictAnswer(ConflictChoice.Replace, true, ConflictChoice.ReplaceOlder) };
+    }
+
+    /// <summary>
     /// A new job for what failed in this one, and only that. A file the user chose to skip stays skipped, and an answer given "for all" still holds;
     /// any other conflict is asked again.
     /// </summary>
@@ -157,6 +169,8 @@ public sealed class OperationJob
     public DateTime Started { get; internal set; }
     /// <summary>Compare a SHA-256 of source and copy before the copy is accepted (and before a move deletes the original).</summary>
     public bool Verify { get; set; }
+    /// <summary>With <see cref="Verify"/>: each copy found identical to its original, and its SHA-256.</summary>
+    public List<(string Dest, string Sha256)> Verified { get; } = new();
     /// <summary>Resuming after an interruption: finished files are skipped, vanished sources ignored. A different file of the same name may be the user's: it is asked.</summary>
     public bool ResumeMode { get; set; }
     /// <summary>With administrator rights: a link is refused instead of being read, it could lead to a file the user may not see.</summary>
@@ -939,12 +953,18 @@ public static class FileOperations
             throw new IOException(new System.ComponentModel.Win32Exception(err).Message, unchecked((int)(0x80070000u | (uint)err)));
         }
     copied:
+        string? proof = null;
         if (job.Verify)
         {
             string prev = job.Current;
             job.Current = Tr("Verifying {0}…", System.IO.Path.GetFileName(src));
             bool same;
-            try { same = SameContent(job, src, target); }
+            try
+            {
+                string a = Print(job, src);
+                same = a == Print(job, target);
+                if (same) proof = a;
+            }
             catch (OperationCanceledException) { TryDelete(target); throw; }
             finally { job.Current = prev; }
             if (!same) { TryDelete(target); throw new IOException(Tr("the copy differs from the original (verification failed)")); }
@@ -957,9 +977,12 @@ public static class FileOperations
             }
             catch { TryDelete(target); throw; }
         }
+        if (proof != null) lock (job.Gate) job.Verified.Add((PathUtil.Plain(dest), proof));
         if (soon && !late) FastCopy.WriteSoon(dest, length);
         return soon && late;
     }
+
+    private static string Print(OperationJob job, string path) { job.PauseGate.Wait(job.Token); return FileHash.Sha256(path, ct: job.Token); }
 
     /// <summary>Gives a file its name. The one it replaces, if any, keeps its content in the Recycle Bin when that is possible: "undo" brings it back.</summary>
     private static void TakePlace(OperationJob job, string from, string dest, bool overwrite)

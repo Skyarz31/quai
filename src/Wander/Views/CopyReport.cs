@@ -23,8 +23,13 @@ public static class CopyReport
         if (j.Noted(NoteKind.Replaced) is > 0 and var r) parts.Add(Tr("{0} replaced", r));
         if (j.Noted(NoteKind.KeptBoth) is > 0 and var k) parts.Add(Tr("{0} renamed", k));
         if (skipped > 0) parts.Add(Tr("{0} skipped", skipped));
+        if (j.Verified.Count > 0) parts.Add(Tr("{0} verified", j.Verified.Count.ToString("N0")));
         return string.Join(" · ", parts);
     }
+
+    /// <summary>The usual format, that "sha256sum -c" and other programs can check: the names are relative to the folder of the list when they are on its drive.</summary>
+    internal static string Checksums(OperationJob j, string from) =>
+        string.Concat(j.Verified.OrderBy(v => v.Dest, StringComparer.OrdinalIgnoreCase).Select(v => $"{v.Sha256} *{Path.GetRelativePath(from, v.Dest).Replace('\\', '/')}\n"));
 
     public static void Show(Window? owner, OperationJob j)
     {
@@ -61,6 +66,20 @@ public static class CopyReport
         var ok = Dialogs.MakeButton("OK", (Style)Application.Current.Resources["AccentButton"], true, true);
         ok.HorizontalAlignment = HorizontalAlignment.Right; ok.Margin = new Thickness(0, 18, 0, 0);
         ok.Click += (_, _) => w.Close();
+        if (j.Verified.Count > 0)
+        {
+            root.Children.Add(Dialogs.Muted(Tr("Each verified copy was read again and is identical to its original (SHA-256).")));
+            var save = Dialogs.MakeButton(Tr("Save the report…"), (Style)Application.Current.Resources["WanderButton"]);
+            save.HorizontalAlignment = HorizontalAlignment.Left; save.Margin = new Thickness(0, 12, 0, 0);
+            save.Click += (_, _) =>
+            {
+                var d = new Microsoft.Win32.SaveFileDialog { FileName = Path.GetFileName(PathUtil.Plain(j.DestDir)) is { Length: > 0 } n ? n + ".sha256" : "Wander.sha256", DefaultExt = ".sha256", Filter = Tr("List of checksums") + "|*.sha256" };
+                if (d.ShowDialog(w) != true) return;
+                try { File.WriteAllText(d.FileName, Checksums(j, Path.GetDirectoryName(d.FileName)!)); Toast.Show(Tr("Report saved: {0}", Path.GetFileName(d.FileName))); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Toast.Show(ex.Message, true); }
+            };
+            root.Children.Add(save);
+        }
         root.Children.Add(ok);
         w.Content = root;
         w.ShowDialog();

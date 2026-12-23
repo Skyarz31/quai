@@ -43,11 +43,21 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Opens the disk usage analysis for the selected folder, or the current folder.</summary>
-    private void ShowDiskUsage()
+    /// <summary>The two panes when both are shown; otherwise the selected folder, or this one, and another to choose.</summary>
+    private void ShowSync()
+    {
+        static string Real(string p) => FolderReader.IsVirtual(p) || !Directory.Exists(p) ? "" : p;
+        string one = _view.Selected is [{ IsDir: true } d] ? d.FullPath : _view.Path;
+        SyncWindow.Show(this, Real(_dual ? _viewL.Path : one), _dual ? Real(_viewR.Path) : "", Enqueue);
+    }
+
+    private void ShowDiskUsage() => ShowDiskUsage(false);
+    private void ShowDuplicates() => ShowDiskUsage(true);
+    private void ShowDiskUsage(bool duplicates)
     {
         string folder = _view.Selected is [{ IsDir: true } one] ? one.FullPath : _view.Path;
         if (FolderReader.IsVirtual(folder) || !Directory.Exists(folder)) { Toast.Show(Tr("Open a folder or drive first.")); return; }
-        DiskUsageWindow.Show(this, folder, spec => Navigate(spec));
+        DiskUsageWindow.Show(this, folder, spec => Navigate(spec), files => Enqueue(new OperationJob(OpKind.Recycle, files)), duplicates);
     }
 
     /// <summary>Asks for a pattern such as <c>*.jpg; IMG_*</c> and (de)selects the matching items of the active pane.</summary>

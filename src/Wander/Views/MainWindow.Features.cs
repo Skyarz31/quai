@@ -363,6 +363,10 @@ public sealed partial class MainWindow
                     ColumnModel.Commit(); AppSettings.Notify();
                     break;
                 case "skeleton": _view.ShowSkeletonForTest(); break;
+                case "sync": ShowSync(); break;
+                case "dupes": ShowDuplicates(); break;
+                case "searches": ShowSearch(); break;
+                case "checkup": SettingsDialog.Show(this, "checkup"); break;
                 case "versions": ShowVersions(); break;
                 case "whatsnew": WhatsNew.Show(this, ShowVersions); break;
                 case "both":
@@ -428,6 +432,8 @@ public sealed partial class MainWindow
         c("Keyboard shortcuts", "Wander", "F1", ShowShortcuts, "\uE765", true);
         c("Customize keyboard shortcuts…", "Wander", "", EditShortcuts, "\uE765", true);
         c("Analyze disk usage…", "Tools", "", ShowDiskUsage, "\uEDA2", true);
+        c("Find duplicate files…", "Tools", "", ShowDuplicates, "\uE8C8", true);
+        c("Synchronize two folders…", "Tools", "", ShowSync, "\uE895", true);
         c("Select by pattern…", "Files", "Num +", () => SelectByPattern(true), "\uE8B3", true);
         c("Deselect by pattern…", "Files", "Num -", () => SelectByPattern(false), "\uE8B3", true);
         c("Search in subfolders", "Search", "Ctrl+E", () => ShowSearch(), "\uE721", true);

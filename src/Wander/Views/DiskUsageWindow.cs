@@ -33,10 +33,19 @@ public sealed class DiskUsageWindow
     private DuNode? _node;
     private string _mode = "folders";
 
-    public static void Show(Window owner, string folder, Action<string> navigate) => new DiskUsageWindow(owner, folder, navigate);
+    /// <param name="recycle">Moves files to the Recycle Bin through the queue, with undo.</param>
+    public static void Show(Window owner, string folder, Action<string> navigate, Action<List<string>> recycle, bool duplicates = false) => new DiskUsageWindow(owner, folder, navigate, recycle, duplicates);
 
-    private DiskUsageWindow(Window owner, string folder, Action<string> navigate)
+    private readonly Action<List<string>> _recycle;
+    private readonly Button _keepOne;
+
+    private DiskUsageWindow(Window owner, string folder, Action<string> navigate, Action<List<string>> recycle, bool duplicates)
     {
+        _recycle = recycle;
+        if (duplicates) _mode = "dupes";
+        _keepOne = Dialogs.MakeButton(Tr("Keep one of each…"), (Style)Application.Current.Resources["WanderButton"]);
+        _keepOne.Click += (_, _) => KeepOne();
+        _keepOne.HorizontalAlignment = HorizontalAlignment.Right; _keepOne.Visibility = Visibility.Collapsed;
         _navigate = navigate; _root = folder;
         _w = Dialogs.Create(owner, Tr("Disk usage"), 760);
         _w.SizeToContent = SizeToContent.Manual; _w.Height = 640; _w.MinWidth = 560; _w.MinHeight = 380;
@@ -68,6 +77,7 @@ public sealed class DiskUsageWindow
         Grid.SetRow(_list, 2); root.Children.Add(_list);
         var foot = new StackPanel { Margin = new Thickness(0, 6, 0, 0) }; Grid.SetRow(foot, 3);
         foot.Children.Add(_bar);
+        foot.Children.Add(_keepOne);
         root.Children.Add(foot);
         _w.Content = root;
 
@@ -101,6 +111,7 @@ public sealed class DiskUsageWindow
             _node = _scan.Root;
             _bar.Visibility = Visibility.Collapsed;
             Render();
+            if (_mode == "dupes") StartDuplicates();
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { _sub.Text = ex.Message; _bar.Visibility = Visibility.Collapsed; }
@@ -129,6 +140,7 @@ public sealed class DiskUsageWindow
             b.Style = (Style)Application.Current.Resources[_mode == m ? "AccentButton" : "WanderButton"];
         _up.IsEnabled = _mode == "folders" && _node.Parent != null;
         _up.Visibility = _mode == "folders" ? Visibility.Visible : Visibility.Collapsed;
+        _keepOne.Visibility = _mode == "dupes" && _dupes is { Count: > 0 } ? Visibility.Visible : Visibility.Collapsed;
         var rows = new List<UIElement>();
         switch (_mode)
         {
@@ -187,6 +199,20 @@ public sealed class DiskUsageWindow
         g.Children.Add(icon); g.Children.Add(sp);
         if (fraction > 0 || size.Length > 0) { g.Children.Add(barHost); g.Children.Add(sz); }
         return g;
+    }
+
+    /// <summary>The files to give up so that one of each group stays: the oldest, which is the original more often than not.</summary>
+    internal static List<string> Extra(IEnumerable<DuplicateGroup> groups) => groups.SelectMany(g =>
+        g.Paths.Where(PathUtil.Exists).OrderBy(p => { try { return System.IO.File.GetCreationTimeUtc(PathUtil.ToLong(p)); } catch { return DateTime.MaxValue; } }).ThenBy(p => p.Length).Skip(1)).ToList();
+
+    private void KeepOne()
+    {
+        if (_dupes == null) return;
+        var extra = Extra(_dupes);
+        if (extra.Count == 0) return;
+        if (!Dialogs.Confirm(_w, Tr("Keep one of each…").TrimEnd('…'), Tr("The oldest copy of each file stays where it is. These {0} others go to the Recycle Bin (Ctrl+Z brings them back). Some programs need their own copy: look at the list first.", extra.Count.ToString("N0")), extra, Tr("Move to Recycle Bin"), true)) return;
+        _w.Close();
+        _recycle(extra);
     }
 
     private object? SelectedTag => (_list.SelectedItem as ListBoxItem)?.Tag;

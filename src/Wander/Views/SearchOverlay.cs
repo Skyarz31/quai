@@ -32,6 +32,8 @@ public sealed class SearchOverlay : Grid
     private readonly Action<SearchHit, bool> _open;
     private readonly Action _closed;
     private readonly Border _card;
+    private readonly WrapPanel _saved = new() { Margin = new Thickness(12, 0, 12, 4), Visibility = Visibility.Collapsed };
+    private readonly Button _keep = new() { Content = "\uE734", Width = 32, Height = 32, Margin = new Thickness(4, 0, 0, 0) };
     private SearchIndex? _index;
     private CancellationTokenSource? _buildCts, _searchCts;
     private bool _wholeDrive;
@@ -58,8 +60,16 @@ public sealed class SearchOverlay : Grid
         _scope.Margin = new Thickness(8, 0, 4, 0);
         Grid.SetColumn(_scope, 1);
         top.Children.Add(_scope);
+        top.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        _keep.Style = (Style)Application.Current.Resources["IconButton"];
+        _keep.ToolTip = Tr("Save this search");
+        System.Windows.Automation.AutomationProperties.SetName(_keep, Tr("Save this search"));
+        _keep.Click += (_, _) => { ToggleSaved(); _box.Focus(); };
+        Grid.SetColumn(_keep, 2);
+        top.Children.Add(_keep);
         stack.Children.Add(top);
         stack.Children.Add(new QuickFilters(_box) { Margin = new Thickness(12, 0, 12, 8) });
+        stack.Children.Add(_saved);
         stack.Children.Add(_busy);
         _list.Style = (Style)Application.Current.Resources["WanderList"];
         _list.ItemContainerStyle = (Style)Application.Current.Resources["WanderRow"];
@@ -78,6 +88,7 @@ public sealed class SearchOverlay : Grid
         // Once the list of names is ready an answer takes a few milliseconds: no reason to wait for the typing to stop. Looking inside files still does.
         _box.TextChanged += (_, _) => { _debounce.Stop(); if (_index is { Complete: true } && SearchQuery.Parse(_box.Text.Trim()).Content == null) Run(); else _debounce.Start(); };
         _debounce.Tick += (_, _) => { _debounce.Stop(); Run(); };
+        _box.TextChanged += (_, _) => ShowSaved();
         _box.PreviewKeyDown += OnKey;
         _list.PreviewMouseDoubleClick += (_, e) => { if (ItemsControl.ContainerFromElement(_list, e.OriginalSource as DependencyObject) is ListBoxItem) Accept(false); };
         _release.Tick += (_, _) => { _release.Stop(); Release(); };
@@ -91,6 +102,7 @@ public sealed class SearchOverlay : Grid
         Visibility = Visibility.Visible;
         _everywhere = FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder);
         _box.Text = initial;
+        ShowSaved();
         StartIndex();
         _box.Focus(); Keyboard.Focus(_box);
         _box.SelectAll();
@@ -105,6 +117,56 @@ public sealed class SearchOverlay : Grid
         _searchCts?.Cancel();
         _release.Start();     // the index stays for 2 minutes (reopening the search is then instant), then the memory is given back
         _closed();
+    }
+
+    /// <summary>Where the present search looks: kept with it, so that it finds the same things from anywhere. Empty: the whole PC.</summary>
+    private string Where => _everywhere ? "" : RootForScope();
+
+    private void ToggleSaved()
+    {
+        string text = _box.Text.Trim();
+        var all = AppSettings.Current.SavedSearches;
+        if (all.RemoveAll(s => Same(s, text)) == 0)
+        {
+            if (text.Length == 0) { Toast.Show(Tr("Type a search first.")); return; }
+            all.Insert(0, new SavedSearch { Text = text, Folder = Where });
+        }
+        AppSettings.Notify(raise: false);
+        ShowSaved();
+    }
+
+    private bool Same(SavedSearch s, string text) => s.Text.Equals(text, StringComparison.OrdinalIgnoreCase) && s.Folder.Equals(Where, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The star tells whether this search is saved; the saved ones are offered while the box is empty.</summary>
+    private void ShowSaved()
+    {
+        string text = _box.Text.Trim();
+        var all = AppSettings.Current.SavedSearches;
+        _keep.Content = all.Any(s => Same(s, text)) ? "\uE735" : "\uE734";
+        _saved.Children.Clear();
+        _saved.Visibility = text.Length == 0 && all.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_saved.Visibility != Visibility.Visible) return;
+        foreach (var s in all.Take(20))
+        {
+            var one = s;
+            var b = new Button { Style = (Style)Application.Current.Resources["WanderButton"], Height = 28, MinWidth = 0, FontSize = 12, Padding = new Thickness(10, 0, 10, 0), Margin = new Thickness(0, 0, 6, 6) };
+            b.Content = new TextBlock { Text = "★ " + s.Text + "  ·  " + (s.Folder.Length > 0 ? PathUtil.DisplayTitle(s.Folder) : Tr("This PC")), TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 280 };
+            b.ToolTip = s.Text + "\n" + (s.Folder.Length > 0 ? s.Folder : Tr("This PC")) + "\n" + Tr("Right-click to remove it");
+            b.Click += (_, _) => Launch(one);
+            b.MouseRightButtonUp += (_, e) => { e.Handled = true; all.Remove(one); AppSettings.Notify(raise: false); ShowSaved(); };
+            _saved.Children.Add(b);
+        }
+    }
+
+    private void Launch(SavedSearch s)
+    {
+        if (s.Folder.Length > 0 && !Reach.MayExist(s.Folder)) { Toast.Show(Tr("Folder not found: {0}", s.Folder), true); return; }
+        _everywhere = s.Folder.Length == 0; _wholeDrive = false;
+        if (!_everywhere) _folder = s.Folder;
+        _box.Text = s.Text;
+        _box.CaretIndex = _box.Text.Length;
+        StartIndex();
+        _box.Focus();
     }
 
     private void Release()

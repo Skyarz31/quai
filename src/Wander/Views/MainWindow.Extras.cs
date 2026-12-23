@@ -23,6 +23,8 @@ public sealed partial class MainWindow
         var first = sel[0];
         if (sel.Any(s => s.IsDir)) tools.Items.Add(Item(Tr("Calculate size"), "\uE9D9", ComputeSizeOfSelection));
         if (single && first.IsDir) tools.Items.Add(Item(Tr("Analyze disk usage…"), "\uEDA2", ShowDiskUsage));
+        if (single && first.IsDir) tools.Items.Add(Item(Tr("Find duplicate files…"), "\uE8C8", ShowDuplicates));
+        if (single && first.IsDir) tools.Items.Add(Item(Tr("Synchronize two folders…"), "\uE895", ShowSync));
         if (single && !first.IsDir) tools.Items.Add(Item(Tr("Copy SHA-256 checksum"), "\uE8D7", () => CopyChecksum(first)));
         if (single)
         {
