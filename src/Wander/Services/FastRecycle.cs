@@ -49,17 +49,18 @@ internal static class FastRecycle
 
     private static bool MoveOne(string path, Dictionary<char, Bin?> bins, CancellationToken ct)
     {
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        string full = Path.TrimEndingDirectorySeparator(PathUtil.IsOdd(path) ? path : Path.GetFullPath(path));      // "notes." is not "notes"
+        string exact = PathUtil.ToLong(full);
         if (full.Length < 4 || full.Length >= 260 || full[1] != ':' || full[2] != '\\') return false;
         if (full.AsSpan(3).StartsWith("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) || CloudSync.RootOf(full) != null) return false;
-        var attrs = File.GetAttributes(full);
+        var attrs = File.GetAttributes(exact);
         bool dir = (attrs & FileAttributes.Directory) != 0;
         if ((attrs & Unusual) != 0 || dir && (attrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) return false;
 
         char letter = char.ToUpperInvariant(full[0]);
         if (!bins.TryGetValue(letter, out var bin)) bins[letter] = bin = Open(letter);
         if (bin == null) return false;
-        long size = dir ? FolderSize(full, ct) : new FileInfo(full).Length;
+        long size = dir ? FolderSize(exact, ct) : new FileInfo(exact).Length;
         if (size > bin.Room || !Store(full, size, bin.Folder)) return false;
         bin.Room -= size;
         return true;
@@ -68,14 +69,14 @@ internal static class FastRecycle
     /// <summary>Writes the record, then renames. The record goes away if the rename is refused, so there is never one without the other.</summary>
     internal static bool Store(string full, long size, string folder)
     {
-        string ext = Path.GetExtension(full);
+        string ext = Path.GetExtension(full).TrimEnd(' ', '.');
         for (int attempt = 0; attempt < 8; attempt++)
         {
             string key = Key() + ext, info = Path.Combine(folder, "$I" + key), data = Path.Combine(folder, "$R" + key);
             if (PathUtil.Exists(data)) continue;
             try { using var f = new FileStream(info, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0); f.Write(Record(full, size, DateTime.UtcNow)); }
             catch (IOException) when (File.Exists(info)) { continue; }
-            if (MoveFileExW(full, data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
+            if (MoveFileExW(PathUtil.ToLong(full), data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
             try { File.Delete(info); } catch { }
             return false;
         }

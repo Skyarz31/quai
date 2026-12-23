@@ -375,7 +375,7 @@ internal static class FastCopy
 
     private static char? Letter(string path)
     {
-        string full = Path.GetFullPath(path);
+        string full = PathUtil.IsOdd(path) ? path : Path.GetFullPath(path);
         if (full.StartsWith(@"\\?\", StringComparison.Ordinal)) full = full.Substring(4);
         return full.Length < 3 || full[1] != ':' ? null : char.ToUpperInvariant(full[0]);
     }

@@ -352,7 +352,7 @@ public static class FileOperations
             if (!samePlace && known == null && !(move && PathUtil.SameVolume(src, dest) && !PathUtil.Exists(dest)))
             {
                 // the same place written in another way (share of this PC, junction…)
-                if (Directory.Exists(dest) && SameItem.Is(src, dest)) samePlace = true;
+                if (Directory.Exists(PathUtil.ToLong(dest)) && SameItem.Is(src, dest)) samePlace = true;
                 else if (SameItem.IsInside(src, destDir)) throw new IOException(Tr("cannot copy a folder into itself"));
             }
             if (samePlace && move) return;
@@ -365,13 +365,13 @@ public static class FileOperations
             bool sameVol = PathUtil.SameVolume(src, dest);
             if (move && sameVol && !PathUtil.Exists(dest))
             {
-                Directory.Move(PathUtil.ToLong(src), PathUtil.ToLong(dest));
+                PathUtil.MoveDir(PathUtil.ToLong(src), PathUtil.ToLong(dest));
                 lock (job.Gate) job.Moved.Add((src, dest));
                 Interlocked.Increment(ref job.DoneItems);
                 return;
             }
-            if (File.Exists(dest)) throw new IOException(Tr("a file already has this name"));
-            bool created = !Directory.Exists(dest);
+            if (File.Exists(PathUtil.ToLong(dest))) throw new IOException(Tr("a file already has this name"));
+            bool created = !Directory.Exists(PathUtil.ToLong(dest));
             Directory.CreateDirectory(PathUtil.ToLong(dest));
             if (created) CopyDirAttributes(src, dest);
             if (!move && created) lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
@@ -404,7 +404,7 @@ public static class FileOperations
         if (busy && job.Remembered?.Choice != ConflictChoice.KeepBoth) { job.Pool?.WaitIdle(job.Token); busy = false; }
         if (busy || PathUtil.Exists(dest))
         {
-            if (Directory.Exists(dest)) throw new IOException(Tr("a folder already has this name"));
+            if (Directory.Exists(PathUtil.ToLong(dest))) throw new IOException(Tr("a folder already has this name"));
             if (!busy && SameItem.Is(src, dest))
             {
                 // the same file, by another path: replacing it would destroy it
@@ -499,6 +499,7 @@ public static class FileOperations
     {
         try
         {
+            src = PathUtil.ToLong(src);
             var a = File.GetAttributes(src) & ~FileAttributes.ReparsePoint;
             File.SetAttributes(PathUtil.ToLong(dest), a);
             Directory.SetCreationTime(PathUtil.ToLong(dest), Directory.GetCreationTime(src));
@@ -846,7 +847,7 @@ public static class FileOperations
         if (!caseOnly && PathUtil.Exists(target)) return Tr("An item named “{0}” already exists here.", newName);
         try
         {
-            if (Directory.Exists(fullPath)) Directory.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
+            if (Directory.Exists(PathUtil.ToLong(fullPath))) PathUtil.MoveDir(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
             else File.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
             return null;
         }

@@ -178,7 +178,7 @@ public static class BulkRename
 
     private static void Move(string from, string to, bool isDir)
     {
-        if (isDir) Directory.Move(PathUtil.ToLong(from), PathUtil.ToLong(to));
+        if (isDir) PathUtil.MoveDir(PathUtil.ToLong(from), PathUtil.ToLong(to));
         else File.Move(PathUtil.ToLong(from), PathUtil.ToLong(to));
     }
 }

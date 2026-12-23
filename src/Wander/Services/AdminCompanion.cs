@@ -362,7 +362,7 @@ public static class AdminCompanion
     {
         try
         {
-            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal)) return false;   // local drives only
+            if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\", StringComparison.Ordinal) || PathUtil.IsOdd(path)) return false;   // local drives only, and names that mean what they say
             string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
             if (full.IndexOf(':', 2) >= 0) return false;                                                             // no alternate streams
             string? parent = Path.GetDirectoryName(full);

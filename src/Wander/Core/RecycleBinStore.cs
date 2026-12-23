@@ -138,7 +138,7 @@ public static class RecycleBinStore
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(PathUtil.ToLong(parent));
                 dest = FreeName(dest);
                 string src = PathUtil.ToLong(it.DataPath), to = PathUtil.ToLong(dest);
-                if (Directory.Exists(src)) Directory.Move(src, to); else File.Move(src, to);
+                if (Directory.Exists(src)) PathUtil.MoveDir(src, to); else File.Move(src, to);
                 try { File.Delete(it.InfoPath); } catch { }
             }
             catch (Exception ex) { errors.Add(Path.GetFileName(it.Original) + ": " + ex.Message); }

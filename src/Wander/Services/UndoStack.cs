@@ -127,7 +127,7 @@ public sealed class MoveUndo : UndoAction
             try
             {
                 Directory.CreateDirectory(PathUtil.ToLong(Path.GetDirectoryName(to)!));
-                if (Directory.Exists(PathUtil.ToLong(from))) Directory.Move(PathUtil.ToLong(from), PathUtil.ToLong(to));
+                if (Directory.Exists(PathUtil.ToLong(from))) PathUtil.MoveDir(PathUtil.ToLong(from), PathUtil.ToLong(to));
                 else File.Move(PathUtil.ToLong(from), PathUtil.ToLong(to));
             }
             catch (Exception ex) { return ex.Message; }
