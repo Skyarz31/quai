@@ -205,6 +205,9 @@ public sealed partial class FolderView : Grid
         if (IsThisPc) _driveTimer.Start(); else _driveTimer.Stop();
 
         var s = AppSettings.Current;
+        _seenKey = SeenFolders.Key(path, OrderOf(path, SortColumn), SortDescending);
+        if (!sameFolder && SeenFolders.Get(_seenKey) is { } seen)
+            Dispatcher.BeginInvoke(DispatcherPriority.Normal, () => { if (!cts.IsCancellationRequested && !_loaded) OnBatch(seen, false); });
         _ = Task.Run(() =>
         {
             try
@@ -235,6 +238,7 @@ public sealed partial class FolderView : Grid
         }, cts.Token);
     }
 
+    private string _seenKey = "";
     private double? _arrive;
     private static bool Below(string path, string parent) => parent == FolderReader.ThisPc ? !FolderReader.IsVirtual(path) : path.StartsWith(parent.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
@@ -268,6 +272,7 @@ public sealed partial class FolderView : Grid
         ReplaceShown();
         _loaded = true;
         LastCompleteMs = _loadClock.Elapsed.TotalMilliseconds;
+        if (!IsVirtual) SeenFolders.Keep(_seenKey, _all, LastCompleteMs);
         RestoreSelection();
         UpdateMessage();
         StateChanged?.Invoke();
@@ -281,6 +286,7 @@ public sealed partial class FolderView : Grid
         _loadingTimer.Stop();
         _skeleton.Stop();
         _all.Clear(); _byName.Clear(); _items.ReplaceAll(Array.Empty<FileItem>());
+        SeenFolders.Forget(_seenKey);
         _loaded = true;
         _gone = ex is DirectoryNotFoundException or FileNotFoundException;
         LastError = ex switch

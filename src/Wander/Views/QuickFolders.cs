@@ -23,6 +23,23 @@ internal static class QuickFolders
         AppSettings.Notify(raise: false);
     }
 
+    /// <summary>A folder was opened in Wander.</summary>
+    public static void Visited(string folder)
+    {
+        if (AppSettings.Current.VisitedFolders is [var last, ..] && string.Equals(last, Clean(folder), StringComparison.OrdinalIgnoreCase)) return;
+        AddFirst(AppSettings.Current.VisitedFolders, folder);
+        AppSettings.Notify(raise: false);
+        TaskbarMenu.Update();
+    }
+
+    /// <summary>For the icon near the clock: the favorites, then the folders last opened.</summary>
+    public static List<(string Title, List<string> Folders)> Outside()
+    {
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> Some(IEnumerable<string> l, int max) => l.Where(f => f.Length > 0 && !FolderReader.IsVirtual(f)).Select(Clean).Where(f => Reach.MayExist(f) && seen.Add(f)).Take(max).ToList();
+        return new List<(string, List<string>)> { (Tr("Favorites"), Some(AppSettings.Current.Favorites, 10)), (Tr("Recent folders"), Some(AppSettings.Current.VisitedFolders, 6)) }.Where(g => g.Item2.Count > 0).ToList();
+    }
+
     internal static void AddFirst(List<string> list, string folder)
     {
         folder = Clean(folder);

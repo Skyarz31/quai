@@ -7,7 +7,7 @@ namespace Wander.Services;
 
 /// <summary>
 /// Wander's icon in the notification area while it stays ready in the background (its window closed):
-/// a click opens Wander, a right-click offers Open and Quit. Removed when Wander quits.
+/// a click opens Wander, a right-click offers the favorites, the folders last opened, and Quit. Removed when Wander quits.
 /// </summary>
 public sealed class TrayIcon : IDisposable
 {
@@ -16,11 +16,12 @@ public sealed class TrayIcon : IDisposable
     private readonly IntPtr _icon;
     private readonly uint _taskbarCreated;
     private readonly Action _open, _quit;
+    private readonly Action<string> _go;
     private bool _added;
 
-    public TrayIcon(Action open, Action quit)
+    public TrayIcon(Action open, Action<string> go, Action quit)
     {
-        _open = open; _quit = quit;
+        _open = open; _go = go; _quit = quit;
         _src = new HwndSource(new HwndSourceParameters("WanderTray") { Width = 0, Height = 0, WindowStyle = 0, ParentWindow = new IntPtr(-3) /* HWND_MESSAGE */ });
         _src.AddHook(Hook);
         _taskbarCreated = RegisterWindowMessageW("TaskbarCreated");
@@ -71,7 +72,9 @@ public sealed class TrayIcon : IDisposable
         open.Click += (_, _) => _open();
         var quit = new MenuItem { Header = Tr("Quit Wander") };
         quit.Click += (_, _) => _quit();
-        m.Items.Add(open); m.Items.Add(new Separator()); m.Items.Add(quit);
+        m.Items.Add(open);
+        Wander.Views.QuickFolders.Fill(m, Wander.Views.QuickFolders.Outside(), _go);
+        m.Items.Add(new Separator()); m.Items.Add(quit);
         m.IsOpen = true;
     }
 

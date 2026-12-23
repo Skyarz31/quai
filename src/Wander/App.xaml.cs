@@ -34,7 +34,7 @@ public partial class App : Application
     /// <summary>The icon near the clock follows the setting.</summary>
     internal static void SyncBackground()
     {
-        if (StaysReady && _tray == null) _tray = new TrayIcon(() => (Current.MainWindow as MainWindow)?.OpenFromOutside(""), Quit);
+        if (StaysReady && _tray == null) _tray = new TrayIcon(() => (Current.MainWindow as MainWindow)?.OpenFromOutside(""), folder => (Current.MainWindow as MainWindow)?.OpenFromOutside(folder), Quit);
         else if (!StaysReady) { _tray?.Dispose(); _tray = null; }
     }
 
@@ -120,6 +120,8 @@ public partial class App : Application
         CrashGuard.Started();
         AppSettings.SaveFailed += why => Dispatcher.BeginInvoke(() => Toast.Show(Tr("Your settings cannot be saved: {0} Click here for the check-up.", why), true, 12, () => SettingsDialog.Show(w, "checkup")));
         SyncBackground();
+        TaskbarMenu.Update();
+        AppSettings.Changed += TaskbarMenu.Update;
         if (UseSingleInstance)
             SingleInstance.Listen(text => Dispatcher.BeginInvoke(() => w.OpenFromOutside(text)));
         if (!Secondary && AppSettings.Current.DefaultHandler) _ = System.Threading.Tasks.Task.Run(DefaultHandlerSelfHeal);

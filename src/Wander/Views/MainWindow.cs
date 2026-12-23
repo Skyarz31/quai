@@ -560,6 +560,7 @@ public sealed partial class MainWindow : Window
         if (record) _tab.Navigate(path); else _tab.Path = path;
         LoadTab(_tab, select);
         SaveTabs();
+        QuickFolders.Visited(path);
         return true;
     }
 

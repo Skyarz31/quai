@@ -43,6 +43,7 @@ public static class Program
         {
             new DefaultHandler().Disable();
             StartupRegistration.Set(false);
+            Views.TaskbarMenu.Remove();
             AdminCompanion.RemoveAsync().GetAwaiter().GetResult();   // shows the Windows prompt, only if it was set up
             return 0;
         }

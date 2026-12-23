@@ -37,6 +37,7 @@ internal static class SettingsRepair
         if (s.View is not ("details" or "list" or "icons")) s.View = d.View;
 
         s.Tabs = Texts(s.Tabs); s.Favorites = Texts(s.Favorites); s.RunHistory = Texts(s.RunHistory);
+        s.DialogFolders = Texts(s.DialogFolders); s.VisitedFolders = Texts(s.VisitedFolders); s.DialogView ??= "";
         s.SidebarHidden = Texts(s.SidebarHidden); s.SidebarOrder = Texts(s.SidebarOrder); s.SidebarSectionOrder = Texts(s.SidebarSectionOrder);
         s.Columns = (s.Columns ?? new()).Where(c => c != null && !string.IsNullOrEmpty(c.Id)).ToList();
         foreach (var c in s.Columns) if (!double.IsFinite(c.Width) || c.Width > 5000) c.Width = 0;       // 0: the usual width

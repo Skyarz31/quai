@@ -72,6 +72,7 @@ A disk needs time to write a big file: about 50 seconds for 10 GB on a hard disk
 | Settings, and their previous version in case the file is damaged | `%APPDATA%\Wander` |
 | Default for folders, Win+E, start with Windows | your account's registry (`HKCU`), previous values restored when turned off |
 | Moves that are not finished yet | `%APPDATA%\Wander\moving`, emptied when they are |
+| Favorites and recent folders in the menu of the taskbar button | Windows' list for your account, not written in portable mode |
 | Administrator companion | `C:\Program Files\Wander` and one scheduled task |
 
 To undo everything except your settings, run `Wander.exe --cleanup`.

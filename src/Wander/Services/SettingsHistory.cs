@@ -46,13 +46,30 @@ internal static class SettingsHistory
 
     internal static void Write(string settings, DateTime when)
     {
-        if (JsonNode.Parse(settings) is not JsonObject s) return;
-        var labels = JsonSerializer.SerializeToNode(LabelStore.All(), LabelsJson.Default.DictionaryStringInt32);
+        if (Text(settings) is not { } text) return;
         Directory.CreateDirectory(Dir);
         string name = Path.Combine(Dir, when.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + ".json");
-        SafeFile.Write(name, new JsonObject { ["Settings"] = s, ["Labels"] = labels }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        SafeFile.Write(name, text);
         foreach (var old in Files().Skip(Max)) try { File.Delete(old.File); } catch { }
         try { File.Delete(name + ".bak"); } catch { }
+    }
+
+    /// <summary>The settings, favorites and color labels in one file, to keep elsewhere or take to another PC. Neither the tabs nor the folders last opened.</summary>
+    public static void Export(string file)
+    {
+        var s = JsonNode.Parse(JsonSerializer.Serialize(AppSettings.Current, SettingsJson.Default.AppSettings))!.AsObject();
+        foreach (var n in Now.Concat(Private)) s.Remove(n);
+        File.WriteAllText(file, Text(s.ToJsonString())!);
+    }
+
+    /// <summary>What says where the user goes: not in a file that may be given to somebody.</summary>
+    private static readonly string[] Private = { nameof(AppSettings.VisitedFolders), nameof(AppSettings.DialogFolders), nameof(AppSettings.RunHistory), nameof(AppSettings.FolderSorts) };
+
+    private static string? Text(string settings)
+    {
+        if (JsonNode.Parse(settings) is not JsonObject s) return null;
+        var labels = JsonSerializer.SerializeToNode(LabelStore.All(), LabelsJson.Default.DictionaryStringInt32);
+        return new JsonObject { ["Settings"] = s, ["Labels"] = labels }.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }
 
     private static List<(string File, DateTime When)> Files()
@@ -77,13 +94,13 @@ internal static class SettingsHistory
         return l;
     }
 
-    private static (AppSettings Settings, Dictionary<string, int> Labels)? Read(string file)
+    private static (AppSettings Settings, Dictionary<string, int> Labels, HashSet<string> Has)? Read(string file)
     {
         try
         {
-            if (JsonNode.Parse(File.ReadAllText(file)) is not JsonObject o || o["Settings"] is not JsonObject s || SettingsRepair.Read(s.ToJsonString()) is not { } settings) return null;
+            if (new FileInfo(file).Length > 50_000_000 || JsonNode.Parse(File.ReadAllText(file)) is not JsonObject o || o["Settings"] is not JsonObject s || SettingsRepair.Read(s.ToJsonString()) is not { } settings) return null;
             SettingsRepair.Fix(settings);
-            return (settings, o["Labels"] is JsonObject l ? l.Deserialize(LabelsJson.Default.DictionaryStringInt32) ?? new() : new());
+            return (settings, o["Labels"] is JsonObject l ? l.Deserialize(LabelsJson.Default.DictionaryStringInt32) ?? new() : new(), s.Select(p => p.Key).ToHashSet());
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return null; }
     }
@@ -94,7 +111,7 @@ internal static class SettingsHistory
         if (Read(file) is not { } c) return false;
         KeepNow();
         foreach (var p in typeof(AppSettings).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
-            if (p.CanRead && p.CanWrite && !Now.Contains(p.Name)) p.SetValue(into, p.GetValue(c.Settings));
+            if (p.CanRead && p.CanWrite && !Now.Contains(p.Name) && (c.Has.Contains(p.Name) || !Private.Contains(p.Name))) p.SetValue(into, p.GetValue(c.Settings));
         LabelStore.Restore(c.Labels);
         return true;
     }
