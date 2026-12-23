@@ -87,7 +87,7 @@ public sealed class FileRow : FileVisual
         {
             var c = ColumnModel.All[i];
             if (!c.Shown) continue;
-            if (!string.IsNullOrEmpty(_texts[i])) CellText.Draw(dc, _texts[i], ink, new Rect(x + CellMargin, 0, Math.Max(0, c.Width - 2 * CellMargin), ActualHeight), c.RightAlign, dip);
+            if (!string.IsNullOrEmpty(_texts[i])) CellText.Draw(dc, _texts[i], ink, new Rect(x + CellMargin, 0, Math.Max(0, c.Width - 2 * CellMargin - (c.RightAlign ? ColumnModel.BarRoom : 0)), ActualHeight), c.RightAlign, dip);
             x += c.Width;
         }
     }

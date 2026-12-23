@@ -37,7 +37,7 @@ public sealed class FileHeader : Border
             var tb = new TextBlock
             {
                 FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
-                Margin = i == 0 ? new Thickness(44, 0, 8, 0) : new Thickness(8, 0, 8, 0),
+                Margin = i == 0 ? new Thickness(44, 0, 8, 0) : new Thickness(8, 0, def.RightAlign ? 8 + ColumnModel.BarRoom : 8, 0),
                 TextAlignment = def.RightAlign ? TextAlignment.Right : TextAlignment.Left,
                 TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false,
             };

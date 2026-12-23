@@ -370,7 +370,7 @@ public sealed partial class MainWindow
         menu.Items.Add(viewMenu);
 
         var sortMenu = new MenuItem { Header = Tr("Sort by"), Icon = Glyph("") };
-        foreach (var c in ColumnModel.All.Where(x => ColumnModel.BinMode ? !x.HideInBin : !x.BinOnly))
+        foreach (var c in ColumnModel.All.Where(x => x.Sortable && (ColumnModel.BinMode ? !x.HideInBin : !x.BinOnly)))
         {
             string id = c.Id;
             var mi = Item(c.Title, "", () => _view.SetSort(id, _view.SortDescending));
