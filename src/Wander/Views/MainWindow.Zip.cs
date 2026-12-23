@@ -15,25 +15,11 @@ public partial class MainWindow
     private void WireZip(FolderView v) => v.ZipExtractRequested += names => ExtractFromZip(v, names);
 
     /// <summary>Everything goes to a new folder named after the archive, beside it; a selection, to a folder named after the archive too.</summary>
-    private async void ExtractFromZip(FolderView v, IReadOnlyCollection<string>? names)
+    private void ExtractFromZip(FolderView v, IReadOnlyCollection<string>? names)
     {
         if (!ZipFolder.Split(v.Path, out var zip, out _)) return;
-        string dir = Path.GetDirectoryName(zip)!, from = v.Path;
-        string target = Path.Combine(dir, PathUtil.UniqueName(dir, Path.GetFileNameWithoutExtension(zip), true));
-        var damaged = new List<string>();
-        Toast.Show(Tr("Extracting…"));
-        try
-        {
-            if (names == null) target = await ShellExtras.UnzipAsync(zip, damaged);
-            else if (await Task.Run(() => ZipFolder.ExtractTo(from, names, target, damaged)) == 0)
-            {
-                try { Directory.Delete(target); } catch { }
-                throw new InvalidDataException(Tr("the archive is damaged or protected by a password"));
-            }
-            if (damaged.Count == 0) Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(target)));
-            else Dialogs.Info(this, Tr("Damaged archive"), Tr("These files are damaged or protected by a password. They were not extracted; the others are in “{0}”.", Path.GetFileName(target)), damaged);
-        }
-        catch (Exception ex) { Toast.Show(Tr("Extraction failed: {0}", ex.Message), true); }
+        string from = v.Path;
+        Enqueue(ArchiveJobs.Extract(names == null ? new[] { zip } : names.Select(n => Path.Combine(from, n)).ToArray()));
     }
 
     /// <summary>Ctrl+C inside an archive: the files are extracted to a temporary folder, and those are what gets pasted.</summary>

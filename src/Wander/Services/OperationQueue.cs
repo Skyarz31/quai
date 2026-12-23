@@ -14,7 +14,7 @@ using Wander.Native;
 
 namespace Wander.Services;
 
-public enum OpKind { Copy, Move, Recycle, Delete }
+public enum OpKind { Copy, Move, Recycle, Delete, Zip, Extract }
 public enum JobState { Queued, Running, Paused, Done, Failed, Canceled }
 /// <summary>For two folders, Replace means merging them. ReplaceOlder: only when the file to copy is the newer one, otherwise it is skipped.</summary>
 public enum ConflictChoice { Replace, Skip, KeepBoth, Cancel, ReplaceOlder }
@@ -128,6 +128,14 @@ public sealed class OperationJob
     internal ReplacedFiles? Replaced { get; set; }
     /// <summary>Told when a file is begun under a temporary name, and when that name is gone: what an interruption leaves behind can then be removed.</summary>
     internal Action<string, bool>? Writing;
+    /// <summary>What a job does when it is not one of the operations of <see cref="FileOperations"/> (archives, see <see cref="ArchiveJobs"/>).</summary>
+    internal Action<OperationJob>? Work { get; init; }
+    /// <summary>The file or the folder such a job has made; empty while there is none.</summary>
+    public string Made { get; internal set; } = "";
+    /// <summary>What such a job could not put in the archive, or take out of it.</summary>
+    public List<string> LeftOut { get; } = new();
+    /// <summary>Between two pieces of work: waits while the job is paused, stops it when it is canceled, counts what is done.</summary>
+    internal void Step(long bytes) { Interlocked.Add(ref DoneBytes, bytes); PauseGate.Wait(Token); Token.ThrowIfCancellationRequested(); }
     public DateTime Started { get; internal set; }
     /// <summary>Compare a SHA-256 of source and copy before the copy is accepted (and before a move deletes the original).</summary>
     public bool Verify { get; set; }
@@ -193,6 +201,8 @@ public sealed class OperationJob
             OpKind.Copy => Tr("Copy"),
             OpKind.Move => Tr("Move"),
             OpKind.Recycle => Tr("Moving to Recycle Bin"),
+            OpKind.Zip => Tr("Compression"),
+            OpKind.Extract => Tr("Extraction"),
             _ => Tr("Delete"),
         };
     }
@@ -319,6 +329,7 @@ public static class FileOperations
         {
             switch (job.Kind)
             {
+                case OpKind.Zip or OpKind.Extract: job.Work!(job); break;
                 case OpKind.Recycle: Recycle(job); break;
                 case OpKind.Delete: DeletePermanent(job); break;
                 default: CopyOrMove(job); break;
@@ -401,7 +412,7 @@ public static class FileOperations
     /// <param name="add">Receives the items and bytes of each folder, from several threads.</param>
     private static long? FreeSpace(string dir) { try { return new DriveInfo(System.IO.Path.GetPathRoot(PathUtil.Plain(dir))!).AvailableFreeSpace; } catch { return null; } }      // a network folder does not say
 
-    private static void Scan(string path, CancellationToken ct, Action<int, long> add)
+    internal static void Scan(string path, CancellationToken ct, Action<int, long> add)
     {
         try
         {

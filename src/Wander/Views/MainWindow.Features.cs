@@ -265,40 +265,36 @@ public sealed partial class MainWindow
     }
 
     // ---------- ZIP ----------
-    public async void ZipSelection()
+    public void ZipSelection()
     {
         var t = Targets();
         if (t.Count == 0 || _view.IsVirtual) return;
-        Toast.Show(Tr("Compressing…"));
-        try
-        {
-            var missed = new List<string>();
-            string zip = await ShellExtras.ZipAsync(t.Select(i => i.FullPath).ToList(), _view.Path, missed);
-            _undo.Push(new CreateUndo(Tr("Archive “{0}”", Path.GetFileName(zip)), new() { zip }, new()));
-            if (missed.Count > 0)
-                Dialogs.Info(this, Tr("Incomplete archive"), Tr("{0} was created without these items: another program is using them, or they cannot be read. Keep the originals.", Path.GetFileName(zip)), missed);
-            else Toast.Show(Tr("Archive created: {0}", Path.GetFileName(zip)));
-        }
-        catch (Exception ex) { Toast.Show(Tr("Compression failed: {0}", ex.Message), true); }
+        Enqueue(ArchiveJobs.Zip(t.Select(i => i.FullPath).ToList(), _view.Path));
     }
 
-    public async void ExtractSelection()
+    /// <summary>A ZIP operation has ended: it can be undone, and what is missing is said.</summary>
+    private void OnArchiveFinished(OperationJob job)
+    {
+        if (job.Made.Length == 0) return;      // canceled, or failed: said by the operations panel
+        string name = Path.GetFileName(job.Made);
+        if (job.Kind == OpKind.Zip)
+        {
+            _undo.Push(new CreateUndo(Tr("Archive “{0}”", name), new() { job.Made }, new()));
+            if (job.LeftOut.Count > 0)
+                Dialogs.Info(this, Tr("Incomplete archive"), Tr("{0} was created without these items: another program is using them, or they cannot be read. Keep the originals.", name), job.LeftOut);
+            else Toast.Show(Tr("Archive created: {0}", name));
+            return;
+        }
+        _undo.Push(new CreateUndo(Tr("Extraction of “{0}”", name), new() { job.Made }, new()));
+        if (job.LeftOut.Count == 0) Toast.Show(Tr("Extracted to: {0}", name));
+        else Dialogs.Info(this, Tr("Damaged archive"), Tr("These files are damaged or protected by a password. They were not extracted; the others are in “{0}”.", name), job.LeftOut);
+    }
+
+    public void ExtractSelection()
     {
         var zips = Targets().Where(i => !i.IsDir && i.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase)).ToList();
         if (zips.Count == 0) { Toast.Show(Tr("Select a .zip file.")); return; }
-        Toast.Show(Tr("Extracting…"));
-        foreach (var z in zips)
-        {
-            var damaged = new List<string>();
-            try
-            {
-                string d = await ShellExtras.UnzipAsync(z.FullPath, damaged);
-                _undo.Push(new CreateUndo(Tr("Extraction of “{0}”", z.Name), new() { d }, new()));
-                if (damaged.Count == 0) Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(d)));
-                else Dialogs.Info(this, Tr("Damaged archive"), Tr("These files are damaged or protected by a password. They were not extracted; the others are in “{0}”.", Path.GetFileName(d)), damaged);
-            }
-            catch (Exception ex) { Toast.Show(Tr("Extraction failed: {0}", ex.Message), true); }
-        }
+        foreach (var z in zips) Enqueue(ArchiveJobs.Extract(new[] { z.FullPath }));
     }
 
     // ---------- Nouveau ▸ ----------

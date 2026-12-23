@@ -106,7 +106,11 @@ public sealed partial class MainWindow
         foreach (var e in prev)
         {
             if (!Enum.TryParse<OpKind>(e.Kind, out var kind)) continue;
-            Enqueue(new OperationJob(kind, e.Sources, e.DestDir) { ResumeMode = true });
+            if (kind is not (OpKind.Zip or OpKind.Extract)) { Enqueue(new OperationJob(kind, e.Sources, e.DestDir) { ResumeMode = true }); continue; }
+            // begun again from the start; the folder that was being filled goes to the Recycle Bin, it is not whole
+            if (kind == OpKind.Extract && e.Temps is { Count: > 0 } half) Enqueue(new OperationJob(OpKind.Recycle, half.Where(PathUtil.Exists)));
+            try { Enqueue(kind == OpKind.Zip ? ArchiveJobs.Zip(e.Sources, e.DestDir) : ArchiveJobs.Extract(e.Sources)); }
+            catch (FileNotFoundException) { Toast.Show(Tr("“{0}” no longer exists.", Path.GetFileName(e.Sources[0])), true); }
         }
     }
 
@@ -126,6 +130,7 @@ public sealed partial class MainWindow
 
     private void OnJobFinished(OperationJob job)
     {
+        if (job.Kind is OpKind.Zip or OpKind.Extract) OnArchiveFinished(job);
         if (_view.IsRecycleBin && job.Kind is OpKind.Recycle or OpKind.Delete) _view.Refresh();
         if (job.IsFinished && !(job.State == JobState.Failed && job.Kind == OpKind.Recycle))      // canceled too: what was already done can be undone
         {

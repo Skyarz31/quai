@@ -125,15 +125,17 @@ public static class ShellExtras
     // ---------- ZIP ----------
     /// <summary>Compresses the items into a .zip in the destination folder (never overwrites). Returns the zip path.</summary>
     /// <param name="missed">Receives what could not be read, and is therefore not in the archive.</param>
-    public static Task<string> ZipAsync(IReadOnlyList<string> paths, string destDir, List<string>? missed = null)
+    public static Task<string> ZipAsync(IReadOnlyList<string> paths, string destDir, List<string>? missed = null) => Task.Run(() => Zip(paths, destDir, missed ?? new(), null));
+
+    /// <param name="job">Shows the progress, can be paused and canceled. Null: none of these.</param>
+    internal static string Zip(IReadOnlyList<string> paths, string destDir, List<string> missed, OperationJob? job)
     {
-        return Task.Run(() =>
         {
             string baseName = paths.Count == 1 ? Path.GetFileNameWithoutExtension(paths[0].TrimEnd('\\')) : "Archive";
             if (paths.Count == 1 && Directory.Exists(paths[0])) baseName = Path.GetFileName(paths[0].TrimEnd('\\'));
             string zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));
-            missed ??= new();
             string temp = QueueJournal.TempFor(zip);      // stopped in the middle, half an archive must not look like a whole one
+            job?.Writing?.Invoke(temp, true);
             try
             {
                 using (var fs = new FileStream(PathUtil.ToLong(temp), FileMode.CreateNew))
@@ -147,20 +149,22 @@ public static class ShellExtras
                     // two items of the same name (from a search): two names in the archive, or it could not be extracted
                     string stem = dir ? name : Path.GetFileNameWithoutExtension(name), ext = dir ? "" : Path.GetExtension(name), entry = name;
                     for (int n = 2; !names.Add(entry); n++) entry = $"{stem} ({n}){ext}";
-                    if (dir) AddDir(za, item, entry, temp, missed, new List<string>());
-                    else AddFile(za, item, entry, temp, missed);
+                    if (dir) AddDir(za, item, entry, temp, missed, new List<string>(), job);
+                    else AddFile(za, item, entry, temp, missed, job);
                 }
                 }
                 if (PathUtil.Exists(zip)) zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));      // taken meanwhile
                 File.Move(PathUtil.ToLong(temp), PathUtil.ToLong(zip));
             }
             catch { try { File.Delete(PathUtil.ToLong(temp)); } catch { } throw; }      // disk full…: no half archive left behind
+            finally { job?.Writing?.Invoke(temp, false); }
             return zip;
-        });
+        }
     }
 
-    private static void AddFile(ZipArchive za, string file, string entry, string zipPath, List<string> missed)
+    private static void AddFile(ZipArchive za, string file, string entry, string zipPath, List<string> missed, OperationJob? job)
     {
+        if (job != null) { job.Current = Path.GetFileName(file); job.Step(0); }
         if (string.Equals(file, zipPath, StringComparison.OrdinalIgnoreCase)) return;
         FileStream from;
         // a document open in another program can be read, unless that program forbids it
@@ -179,12 +183,13 @@ public static class ShellExtras
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { missed.Add(file); return; }      // damaged disk, network gone, locked part
                 if (n == 0) return;
                 to.Write(buffer, 0, n);
+                job?.Step(n);
             }
         }
     }
 
     /// <param name="links">The real folders reached through links on the way: a link that leads back to one of them would never end.</param>
-    private static void AddDir(ZipArchive za, string dir, string entry, string zipPath, List<string> missed, List<string> links)
+    private static void AddDir(ZipArchive za, string dir, string entry, string zipPath, List<string> missed, List<string> links, OperationJob? job)
     {
         za.CreateEntry(entry + "/");
         FileSystemInfo[] items;
@@ -197,7 +202,7 @@ public static class ShellExtras
         foreach (var e in items)
         {
             string full = Path.Combine(dir, e.Name), name = entry + "/" + e.Name;
-            if (e is not DirectoryInfo) { AddFile(za, full, name, zipPath, missed); continue; }
+            if (e is not DirectoryInfo) { AddFile(za, full, name, zipPath, missed, job); continue; }
             var below = links;
             if ((e.Attributes & FileAttributes.ReparsePoint) != 0 && e.LinkTarget != null)
             {
@@ -206,7 +211,7 @@ public static class ShellExtras
                 if (links.Contains(real, StringComparer.OrdinalIgnoreCase) || SameItem.IsInside(full, dir)) continue;       // its content is already in the archive
                 below = new List<string>(links) { real };
             }
-            AddDir(za, full, name, zipPath, missed, below);
+            AddDir(za, full, name, zipPath, missed, below, job);
         }
     }
 
@@ -235,7 +240,7 @@ public static class ShellExtras
     private static void Extract(string zip, string target, List<string> damaged, out int kept) => kept = ExtractSome(zip, "", null, target, damaged);
 
     /// <summary>Extracts some items (null: all of them) of a folder of the archive ("": the top) to <paramref name="target"/>; returns how many were written.</summary>
-    internal static int ExtractSome(string zip, string inner, IReadOnlyCollection<string>? names, string target, List<string> damaged)
+    internal static int ExtractSome(string zip, string inner, IReadOnlyCollection<string>? names, string target, List<string> damaged, OperationJob? job = null)
     {
         int kept;
         var under = inner.Split('\\', StringSplitOptions.RemoveEmptyEntries);
@@ -244,18 +249,22 @@ public static class ShellExtras
         string? origin = null;
         try { origin = File.ReadAllText(zip + ":Zone.Identifier"); } catch { /* not from the Internet, or a disk without marks */ }
         using var za = ZipFolder.Open(zip);
+        // an archive of a few kilobytes can announce terabytes: known before anything is written
+        long total = za.Entries.Where(e => Chosen(e, out _)).Sum(e => e.Length);
+        if (job != null) job.TotalBytes = total;
+        try
+        {
+            long free = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(PathUtil.Plain(target)))!).AvailableFreeSpace;
+            if (total > free) throw new InvalidDataException(Tr("Not enough room on {0}: {1} needed, {2} free.", Path.GetPathRoot(PathUtil.Plain(target))!.TrimEnd('\\'), Format.Size(total), Format.Size(free)));
+        }
+        catch (Exception ex) when (ex is not InvalidDataException) { /* a network folder does not always say */ }
         Directory.CreateDirectory(PathUtil.ToLong(target));
         var buffer = new byte[128 * 1024];
         foreach (var e in za.Entries)
         {
+            if (!Chosen(e, out var safe)) continue;
+            if (job != null) { job.Current = e.Name; job.Step(0); }
             var parts = e.FullName.Split('/', '\\').Where(p => p.Length > 0 && p != ".").ToList();
-            var safe = parts.Select(SafeName).ToList();
-            if (under.Length > 0 || only != null)
-            {
-                if (safe.Count <= under.Length || !under.SequenceEqual(safe.Take(under.Length), StringComparer.OrdinalIgnoreCase)) continue;
-                if (only != null && !only.Contains(safe[under.Length])) continue;
-                safe.RemoveRange(0, under.Length);
-            }
             if (parts.Contains("..")) throw new InvalidDataException(Tr("the archive wants to write outside its folder"));
             bool folder = e.FullName.EndsWith('/') || e.FullName.EndsWith('\\');
             if (parts.Count == 0) continue;
@@ -272,11 +281,17 @@ public static class ShellExtras
                     using var from = e.Open();
                     using var to = new FileStream(PathUtil.ToLong(where), FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
                     uint crc = 0; long size = 0;
-                    for (int n; (n = from.Read(buffer, 0, buffer.Length)) > 0; size += n) { crc = Crc32.Add(crc, buffer.AsSpan(0, n)); to.Write(buffer, 0, n); }
+                    for (int n; (n = from.Read(buffer, 0, buffer.Length)) > 0; size += n)
+                    {
+                        if (size + n > e.Length) throw new InvalidDataException();      // more than it announced
+                        crc = Crc32.Add(crc, buffer.AsSpan(0, n)); to.Write(buffer, 0, n);
+                        job?.Step(n);
+                    }
                     good = crc == e.Crc32 && size == e.Length;
                 }
             }
             catch (InvalidDataException) { }
+            catch (OperationCanceledException) { try { File.Delete(PathUtil.ToLong(where)); } catch { } throw; }
             if (!good)
             {
                 try { File.Delete(PathUtil.ToLong(where)); } catch { }
@@ -288,6 +303,16 @@ public static class ShellExtras
             try { File.SetLastWriteTime(PathUtil.ToLong(where), e.LastWriteTime.DateTime); } catch { }
         }
         return kept;
+
+        bool Chosen(ZipArchiveEntry e, out List<string> safe)
+        {
+            safe = e.FullName.Split('/', '\\').Where(p => p.Length > 0 && p != ".").Select(SafeName).ToList();
+            if (under.Length == 0 && only == null) return true;
+            if (safe.Count <= under.Length || !under.SequenceEqual(safe.Take(under.Length), StringComparer.OrdinalIgnoreCase)) return false;
+            if (only != null && !only.Contains(safe[under.Length])) return false;
+            safe.RemoveRange(0, under.Length);
+            return true;
+        }
     }
 
     /// <summary>A name of an archive made on another system, as Windows can hold it.</summary>
