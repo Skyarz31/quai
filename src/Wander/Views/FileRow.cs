@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -39,17 +40,10 @@ public sealed class FileRow : FileVisual
     }
 
     /// <summary>Where the row's real content ends: the room to its right is empty space, not part of the file.</summary>
-    public double ContentWidth => Math.Min(ActualWidth, NameWidth(ActualWidth) + Fixed());
-
-    private static double Fixed()
-    {
-        double w = 0;
-        for (int i = 1; i < ColumnModel.Count; i++) if (ColumnModel.All[i].Shown) w += ColumnModel.All[i].Width;
-        return w;
-    }
+    public double ContentWidth => Math.Min(ActualWidth, ColumnModel.Fit(ActualWidth).Sum());
 
     /// <summary>The name takes the room the other columns leave, between its limits (the same rule as the header).</summary>
-    private static double NameWidth(double row) => Math.Max(ColumnModel.All[0].MinWidth, Math.Min(ColumnModel.NameMaxWidth, (row - Fixed()) * 1000 / 1001));
+    private static double NameWidth(double row) => ColumnModel.Fit(row)[0];
 
     private void ApplyColumns()
     {
@@ -82,13 +76,14 @@ public sealed class FileRow : FileVisual
     {
         base.OnRender(dc);
         if (GetValue(InkProperty) is not Brush ink) return;
-        double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip, x = Math.Round(NameWidth(ActualWidth) * dip) / dip;
+        var widths = ColumnModel.Fit(ActualWidth);
+        double dip = VisualTreeHelper.GetDpi(this).PixelsPerDip, x = Math.Round(widths[0] * dip) / dip;
         for (int i = 1; i < ColumnModel.Count; i++)
         {
-            var c = ColumnModel.All[i];
-            if (!c.Shown) continue;
-            if (!string.IsNullOrEmpty(_texts[i])) CellText.Draw(dc, _texts[i], ink, new Rect(x + CellMargin, 0, Math.Max(0, c.Width - 2 * CellMargin), ActualHeight), c.RightAlign, dip);
-            x += c.Width;
+            double w = widths[i];
+            if (w <= 0) continue;
+            if (!string.IsNullOrEmpty(_texts[i])) CellText.Draw(dc, _texts[i], ink, new Rect(x + CellMargin, 0, Math.Max(0, w - 2 * CellMargin), ActualHeight), ColumnModel.All[i].RightAlign, dip);
+            x += w;
         }
     }
 

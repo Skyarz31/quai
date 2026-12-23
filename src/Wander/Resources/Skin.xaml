@@ -434,13 +434,49 @@
             </Setter.Value>
         </Setter>
     </Style>
-    <Style x:Key="ScrollThumb" TargetType="Thumb">
+    <!-- Slim and pale at rest, wider and darker under the mouse -->
+    <Style x:Key="VScrollThumb" TargetType="Thumb">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Thumb">
-                    <Border x:Name="Th" Background="{DynamicResource TFaintBrush}" CornerRadius="3" Margin="3" />
+                    <Grid Background="Transparent">
+                        <Border x:Name="Th" Background="{DynamicResource TFaintBrush}" CornerRadius="3" Margin="5,3,3,3" Opacity="0.55" />
+                    </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Th" Property="Background" Value="{DynamicResource TMutedBrush}" /></Trigger>
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+                            <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                                <ThicknessAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Margin" To="2,3,2,3" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                            </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                                <ThicknessAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Margin" To="5,3,3,3" Duration="0:0:0.25" />
+                                <DoubleAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Opacity" To="0.55" Duration="0:0:0.25" />
+                            </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
+                        <Trigger Property="IsDragging" Value="True"><Setter TargetName="Th" Property="Background" Value="{DynamicResource TAccentBrush}" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+    <Style x:Key="HScrollThumb" TargetType="Thumb">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Border x:Name="Th" Background="{DynamicResource TFaintBrush}" CornerRadius="3" Margin="3,5,3,3" Opacity="0.55" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=ScrollBar}}" Value="True">
+                            <DataTrigger.EnterActions><BeginStoryboard><Storyboard>
+                                <ThicknessAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Margin" To="3,2,3,2" Duration="0:0:0.12" />
+                                <DoubleAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Opacity" To="1" Duration="0:0:0.12" />
+                            </Storyboard></BeginStoryboard></DataTrigger.EnterActions>
+                            <DataTrigger.ExitActions><BeginStoryboard><Storyboard>
+                                <ThicknessAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Margin" To="3,5,3,3" Duration="0:0:0.25" />
+                                <DoubleAnimation Storyboard.TargetName="Th" Storyboard.TargetProperty="Opacity" To="0.55" Duration="0:0:0.25" />
+                            </Storyboard></BeginStoryboard></DataTrigger.ExitActions>
+                        </DataTrigger>
                         <Trigger Property="IsDragging" Value="True"><Setter TargetName="Th" Property="Background" Value="{DynamicResource TAccentBrush}" /></Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -452,7 +488,7 @@
             <Track x:Name="PART_Track" IsDirectionReversed="True">
                 <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="ScrollBar.PageUpCommand" /></Track.DecreaseRepeatButton>
                 <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="ScrollBar.PageDownCommand" /></Track.IncreaseRepeatButton>
-                <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}" /></Track.Thumb>
+                <Track.Thumb><Thumb Style="{StaticResource VScrollThumb}" /></Track.Thumb>
             </Track>
         </Grid>
     </ControlTemplate>
@@ -461,7 +497,7 @@
             <Track x:Name="PART_Track" IsDirectionReversed="False">
                 <Track.DecreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="ScrollBar.PageLeftCommand" /></Track.DecreaseRepeatButton>
                 <Track.IncreaseRepeatButton><RepeatButton Style="{StaticResource ScrollPageButton}" Command="ScrollBar.PageRightCommand" /></Track.IncreaseRepeatButton>
-                <Track.Thumb><Thumb Style="{StaticResource ScrollThumb}" /></Track.Thumb>
+                <Track.Thumb><Thumb Style="{StaticResource HScrollThumb}" /></Track.Thumb>
             </Track>
         </Grid>
     </ControlTemplate>

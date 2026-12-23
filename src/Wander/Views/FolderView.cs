@@ -717,9 +717,7 @@ public sealed partial class FolderView : Grid
         _scroll ??= FindScrollViewer(_list);
         double viewport = _scroll is { ViewportWidth: > 0 } ? _scroll.ViewportWidth : _list.ActualWidth;
         if (viewport <= 0) return;
-        double fixedWidth = 0;
-        for (int i = 1; i < ColumnModel.Count; i++) if (ColumnModel.All[i].Shown) fixedWidth += ColumnModel.All[i].Width;
-        _list.Tag = Math.Min(viewport, ColumnModel.NameMaxWidth + fixedWidth);
+        _list.Tag = Math.Min(viewport, ColumnModel.FullWidth);
     }
 
     private static ScrollViewer? FindScrollViewer(DependencyObject d)

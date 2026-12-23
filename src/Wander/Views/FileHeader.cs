@@ -51,7 +51,8 @@ public sealed class FileHeader : Border
                 var captured = def;
                 thumb.DragDelta += (_, e) =>
                 {
-                    captured.Width = Math.Max(captured.MinWidth, captured.Width - e.HorizontalChange);
+                    // from the width on screen: in a narrow window the column may be smaller than the user's choice
+                    captured.Width = Math.Max(captured.MinWidth, cell.ActualWidth - e.HorizontalChange);
                     ColumnModel.Commit();
                 };
                 var line = new Border { Width = 1, Margin = new Thickness(0, 8, 0, 8), HorizontalAlignment = HorizontalAlignment.Left, IsHitTestVisible = false };
@@ -67,6 +68,7 @@ public sealed class FileHeader : Border
             _grid.Children.Add(cell);
         }
         _grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        SizeChanged += (_, e) => { if (e.WidthChanged) FitColumns(); };
         ContextMenu = BuildMenu();
         ContextMenuOpening += (_, _) => ContextMenu = BuildMenu();
         Loaded += (_, _) => { ColumnModel.Changed += Update; AppSettings.Changed += Update; Update(); };
@@ -102,17 +104,24 @@ public sealed class FileHeader : Border
         "type" => Tr("Type"), "date" => Tr("Date modified"), "size" => Tr("Size"), _ => Tr("(None)"),
     };
 
+    /// <summary>The same widths as the rows below (ColumnModel.Fit).</summary>
+    private void FitColumns()
+    {
+        if (ActualWidth <= 0) return;
+        var widths = ColumnModel.Fit(ActualWidth);
+        for (int i = 0; i < widths.Length; i++)
+        {
+            _cols[i].Width = new GridLength(widths[i]);
+            _cells[i].Visibility = widths[i] > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+    }
+
     public void Update()
     {
-        var s = AppSettings.Current;
-        _cols[0].Width = new GridLength(1000, GridUnitType.Star);
-        _cols[0].MinWidth = ColumnModel.All[0].MinWidth;
-        _cols[0].MaxWidth = ColumnModel.NameMaxWidth;
+        FitColumns();
         for (int i = 0; i < ColumnModel.Count; i++)
         {
             var c = ColumnModel.All[i];
-            if (i > 0) _cols[i].Width = new GridLength(c.Shown ? c.Width : 0);
-            _cells[i].Visibility = c.Shown ? Visibility.Visible : Visibility.Collapsed;
             var (sortCol, sortDesc) = _sort();
             bool sorted = sortCol == c.Id;
             _titles[i].Text = c.Title + (sorted ? (sortDesc ? "  ▼" : "  ▲") : "");
