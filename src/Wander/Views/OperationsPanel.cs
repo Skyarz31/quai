@@ -121,7 +121,7 @@ public sealed class OperationsPanel : Border
                     _bar.Value = 100; Finish(2.5);
                     break;
                 case JobState.Canceled:
-                    _title.Text = Tr("{0} canceled", j.Title); _sub.Text = Tr("Nothing was lost: files already processed stay in place.");
+                    _title.Text = Tr("{0} canceled", j.Title); _sub.TextWrapping = TextWrapping.Wrap; _sub.Text = Tr("Nothing was lost: files already processed stay in place.");
                     Finish(3);
                     break;
                 case JobState.Failed:

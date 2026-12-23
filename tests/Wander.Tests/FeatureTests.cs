@@ -125,13 +125,13 @@ public class LocalizationTests
     {
         Loc.Init("en");
         Assert.Equal("Open", Tr("Open"));
-        Assert.Equal("3 files", Tr("{0} files", 3));
+        Assert.Equal("3 files in this folder", Tr("{0} files in this folder", 3));
         Loc.Init("fr");
         try
         {
             Assert.Equal("Annuler", Tr("Cancel"));
             Assert.Equal("Not translated yet", Tr("Not translated yet"));
-            Assert.Equal("5 fichiers", Tr("{0} files", 5));
+            Assert.Equal("5 fichiers dans ce dossier", Tr("{0} files in this folder", 5));
             Assert.Equal("1 élément", Format.Count(1, "item", "items"));
         }
         finally { Loc.Init("en"); }
