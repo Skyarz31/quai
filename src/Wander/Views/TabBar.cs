@@ -66,7 +66,7 @@ public sealed class TabPanel : Panel
     public double TabWidth(double available)
     {
         int n = Math.Max(1, InternalChildren.Count);
-        return Math.Max(MinTab, Math.Min(MaxTab, available / n));
+        return Math.Max(Math.Min(MinTab, available / n), Math.Min(MaxTab, available / n));       // many tabs: narrower, never out of the window
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -100,6 +100,8 @@ public sealed class TabBar : Grid
     public event Action<TabState>? TabCloseRequested;
     public event Action? NewTabRequested;
     public event Action<TabState>? TabDuplicateRequested;
+    public event Action? ReopenRequested;
+    public Func<bool>? CanReopen;
     public event Action? OrderChanged;
 
     public TabState? Active => _active;
@@ -309,7 +311,12 @@ public sealed class TabBar : Grid
         dup.Click += (_, _) => TabDuplicateRequested?.Invoke(tab);
         var cls = new MenuItem { Header = Tr("Close tab") };
         cls.Click += (_, _) => TabCloseRequested?.Invoke(tab);
-        menu.Items.Add(dup); menu.Items.Add(cls);
+        var others = new MenuItem { Header = Tr("Close other tabs") };
+        others.Click += (_, _) => { foreach (var t in Tabs.Where(t => !ReferenceEquals(t, tab)).ToList()) TabCloseRequested?.Invoke(t); };
+        var again = new MenuItem { Header = Tr("Reopen closed tab"), InputGestureText = "Ctrl+Shift+T" };
+        again.Click += (_, _) => ReopenRequested?.Invoke();
+        menu.Items.Add(dup); menu.Items.Add(cls); menu.Items.Add(others); menu.Items.Add(new Separator()); menu.Items.Add(again);
+        menu.Opened += (_, _) => { others.IsEnabled = Tabs.Count > 1; again.IsEnabled = CanReopen?.Invoke() == true; };
         header.ContextMenu = menu;
         return header;
     }

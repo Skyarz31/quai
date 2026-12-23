@@ -320,6 +320,8 @@ public sealed partial class MainWindow : Window
         _tabs.TabCloseRequested += CloseTab;
         _tabs.TabDuplicateRequested += t => OpenInNewTab(t.Path);
         _tabs.OrderChanged += SaveTabs;
+        _tabs.ReopenRequested += ReopenTab;
+        _tabs.CanReopen = () => CanReopenTab;
 
         AppSettings.Changed += OnSettingsChanged;
         PreviewKeyDown += OnPreviewKeyDown;
@@ -651,9 +653,29 @@ public sealed partial class MainWindow : Window
         if (_tabs.Tabs.Count <= 1) { Close(); return; }
         int i = _tabs.Tabs.IndexOf(tab);
         bool wasActive = ReferenceEquals(tab, _tabL);
+        if (wasActive) tab.View = _viewL.Capture();
         _tabs.Tabs.Remove(tab);
+        if (i >= 0) { _closedTabs.Add((tab, i)); if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0); }
         if (wasActive) SwitchTo(_tabs.Tabs[Math.Min(i, _tabs.Tabs.Count - 1)]);
         else SaveTabs();
+    }
+
+    private readonly List<(TabState Tab, int At)> _closedTabs = new();
+    internal bool CanReopenTab => _closedTabs.Count > 0;
+
+    /// <summary>Ctrl+Shift+T: the tab closed last comes back at its place, with its history. Folders deleted since are passed over.</summary>
+    internal void ReopenTab()
+    {
+        while (_closedTabs.Count > 0)
+        {
+            var (tab, at) = _closedTabs[^1];
+            _closedTabs.RemoveAt(_closedTabs.Count - 1);
+            if (!FolderReader.IsVirtual(tab.Path) && !Reach.MayExist(tab.Path)) continue;
+            _tabs.Tabs.Insert(Math.Min(at, _tabs.Tabs.Count), tab);
+            SwitchTo(tab);
+            return;
+        }
+        Toast.Show(Tr("No closed tab to reopen."));
     }
 
     private void CycleTab(int delta)

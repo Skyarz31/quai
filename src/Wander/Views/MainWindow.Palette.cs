@@ -80,6 +80,7 @@ public sealed partial class MainWindow
         foreach (var d in DriveInfo.GetDrives()) { string p = d.Name; C(Tr("Go to drive {0}", d.Name.TrimEnd('\\')), "Drives", "", () => Navigate(p), "\uEDA2"); }
 
         C("New tab", "Tabs", "Ctrl+T", () => OpenInNewTab(_view.Path), "\uE710");
+        C("Reopen closed tab", "Tabs", "Ctrl+Shift+T", ReopenTab, "\uE7A7", CanReopenTab);
         C("Close tab", "Tabs", "Ctrl+W", () => CloseTab(_tab), "\uE711");
         C("New window", "Window", "Ctrl+N", () => ShellExtras.NewWindow(_view.Path), "\uE8A7");
 
