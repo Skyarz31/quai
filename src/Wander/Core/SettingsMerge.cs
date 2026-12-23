@@ -21,8 +21,11 @@ internal static class SettingsMerge
         try
         {
             JsonObject b = Read(before), m = Read(mine), t = Read(theirs), r = new();
-            foreach (var (name, value) in m) r[name] = Pick(name, b[name], value, t[name])?.DeepClone();
-            return r.Deserialize(SettingsJson.Default.AppSettings);
+            foreach (var name in m.Select(p => p.Key).Union(t.Select(p => p.Key)))
+                if (Pick(name, b[name], m[name], t[name]) is { } v) r[name] = v.DeepClone();
+            var merged = r.Deserialize(SettingsJson.Default.AppSettings);
+            if (merged != null) SettingsRepair.Fix(merged);
+            return merged;
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException) { return null; }
     }

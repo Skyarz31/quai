@@ -78,10 +78,15 @@ public sealed class AppSettings
     public string LastPattern { get; set; } = "*.*";
     public int IconSize { get; set; } = 112;
     public bool Maximized { get; set; }
-    public double Left { get; set; } = double.NaN;
-    public double Top { get; set; } = double.NaN;
+    [JsonIgnore] public double Left { get; set; } = double.NaN;      // unknown until the window is closed once
+    [JsonIgnore] public double Top { get; set; } = double.NaN;
+    /// <summary>What the file holds: JSON has no NaN, and writing one made every save of a first start fail.</summary>
+    [JsonPropertyName("Left"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? SavedLeft { get => double.IsFinite(Left) ? Left : null; set => Left = value ?? double.NaN; }
+    [JsonPropertyName("Top"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public double? SavedTop { get => double.IsFinite(Top) ? Top : null; set => Top = value ?? double.NaN; }
     public double Width { get; set; } = 1200;
     public double Height { get; set; } = 760;
+    /// <summary>Settings of a newer Wander, kept as they are: going back a version and forward again loses nothing.</summary>
+    [JsonExtensionData] public Dictionary<string, JsonElement>? Others { get; set; }
 
     public static AppSettings Current { get; private set; } = new();
     public static event Action? Changed;
@@ -109,6 +114,7 @@ public sealed class AppSettings
         try { _seen = File.ReadAllText(FilePath); } catch { }
         Current = SafeFile.Read(FilePath, t => JsonSerializer.Deserialize(t, SettingsJson.Default.AppSettings), out var result) ?? new AppSettings();
         LoadResult = result;
+        SettingsRepair.Fix(Current);
         if (result != SafeFile.Result.Ok) _seen = "";
         if (Current.Palette != "v2") // old settings: theme auto|light|dark + palette vice|classic
         {
@@ -133,6 +139,7 @@ public sealed class AppSettings
         try
         {
             Directory.CreateDirectory(Dir);
+            SettingsRepair.Fix(Current);
             // one window at a time: each reads what the other wrote before it writes
             using var turn = new System.Threading.Mutex(false, "Wander.Settings." + (uint)StableHash(FilePath.ToUpperInvariant()));
             bool mineNow = false;
@@ -153,7 +160,7 @@ public sealed class AppSettings
             }
             finally { if (mineNow) turn.ReleaseMutex(); }
         }
-        catch { /* a lost setting must never crash the application */ }
+        catch (Exception ex) { Wander.Services.ErrorLog.Add("settings could not be saved", ex); /* a lost setting must never crash the application */ }
     }
 
     private static string _seen = "";        // the file as this window last read or wrote it
