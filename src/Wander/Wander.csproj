@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\wander.ico</ApplicationIcon>
-    <Version>1.4.2</Version>
+    <Version>1.4.3</Version>
     <!-- The published file does not say where on the developer's disk it was built. -->
     <PathMap>$(MSBuildProjectDirectory)=/Wander</PathMap>
     <Product>Wander</Product>
@@ -48,5 +48,26 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Wander.Tests" />
   </ItemGroup>
+
+  <!-- Wander.exe starts with src/Starter (C++) instead of the SDK's own launcher: it installs .NET 8 when the PC does not have it.
+       Without the C++ tools of Visual Studio the SDK's launcher is used, and this Wander.exe only lacks that. -->
+  <PropertyGroup>
+    <StarterExe>$(MSBuildProjectDirectory)\obj\starter\starter.exe</StarterExe>
+  </PropertyGroup>
+  <ItemGroup>
+    <StarterSource Include="..\Starter\*.*" />
+  </ItemGroup>
+  <Target Name="CompileStarter" Condition="'$(OS)' == 'Windows_NT' and '$(SelfContained)' != 'true' and '$(AppHostSourcePath)' != ''" Inputs="@(StarterSource)" Outputs="$(StarterExe)">
+    <Exec Command="&quot;$(MSBuildProjectDirectory)\..\Starter\build.cmd&quot; &quot;$([System.IO.Path]::GetDirectoryName('$(AppHostSourcePath)'))&quot; &quot;$(StarterExe)&quot; &quot;$(StarterOptions)&quot;" IgnoreExitCode="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="StarterResult" />
+    </Exec>
+    <Error Condition="'$(StarterResult)' != '0' and '$(StarterResult)' != '9'" Text="src/Starter did not compile (run src/Starter/build.cmd to see why)." />
+    <Warning Condition="'$(StarterResult)' == '9'" Text="The C++ tools of Visual Studio are missing: this Wander.exe will not install .NET 8 by itself." />
+  </Target>
+  <Target Name="UseStarter" DependsOnTargets="CompileStarter" BeforeTargets="_CreateAppHost" Condition="'$(OS)' == 'Windows_NT' and '$(SelfContained)' != 'true'">
+    <PropertyGroup Condition="Exists('$(StarterExe)')">
+      <AppHostSourcePath>$(StarterExe)</AppHostSourcePath>
+    </PropertyGroup>
+  </Target>
 
 </Project>
