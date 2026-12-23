@@ -2,13 +2,11 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Wander.Core;
 using Wander.Services;
@@ -25,6 +23,8 @@ public sealed class PreviewPane : Grid
         ".py", ".ps1", ".bat", ".cmd", ".sh", ".c", ".h", ".cpp", ".hpp", ".java", ".kt", ".rs", ".go", ".sql", ".csproj", ".sln", ".gitignore", ".editorconfig", ".tsv", ".srt", ".url",
     };
     private const int MaxText = 24 * 1024;
+    /// <summary>A larger file of an archive is not extracted only to be looked at.</summary>
+    internal const long ZipPreviewMax = 100L * 1024 * 1024;
 
     private readonly TextBlock _title = new() { FontSize = 15, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 14, 16, 8) };
     private readonly Grid _body = new() { Margin = new Thickness(12, 0, 12, 0) };
@@ -32,7 +32,7 @@ public sealed class PreviewPane : Grid
     private readonly DispatcherTimer _debounce = new() { Interval = TimeSpan.FromMilliseconds(120) };
     private CancellationTokenSource? _cts;
     private List<FileItem> _pending = new();
-    private string _folder = "";
+    private string _folder = "", _shown = "";
 
     public PreviewPane()
     {
@@ -43,11 +43,16 @@ public sealed class PreviewPane : Grid
         SetRow(_body, 1); Children.Add(_body);
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, MaxHeight = 280, Content = _details };
         SetRow(sv, 2); Children.Add(sv);
+        IsVisibleChanged += (_, _) => { if (!IsVisible) { _cts?.Cancel(); _debounce.Stop(); _body.Children.Clear(); _shown = ""; } };       // closed: nothing goes on playing
         _debounce.Tick += (_, _) => { _debounce.Stop(); _ = Render(); };
     }
 
     public void Show(List<FileItem> selection, string folder)
     {
+        // The same file as before, unchanged: the folder around it has moved. What is being read or played stays.
+        string what = selection.Count == 1 && !selection[0].IsDir ? $"{selection[0].FullPath}|{selection[0].Size}|{selection[0].Modified.Ticks}" : "";
+        if (what.Length > 0 && what == _shown) return;
+        _shown = what;
         _pending = selection; _folder = folder;
         _debounce.Stop(); _debounce.Start();
     }
@@ -114,12 +119,23 @@ public sealed class PreviewPane : Grid
                 if (it.Size > 0) { Detail(Tr("Capacity"), Format.Size(it.Size)); if (it.Free >= 0) Detail(Tr("Free"), Format.Size(it.Free)); }
                 return;
             }
+            string place = it.Dir;
+            if (ZipFolder.Is(it.Dir))
+            {
+                Detail(Tr("Type"), IconCache.TypeName(it));
+                if (it.IsDir || it.Size > ZipPreviewMax) { Detail(Tr("Size"), Format.Size(it.IsDir ? it.FolderSize : it.Size)); _body.Children.Add(new Image { Source = IconCache.GetFast(it), Width = 64, Height = 64, VerticalAlignment = VerticalAlignment.Center }); return; }
+                string? copy = await ZipFolder.LocalAsync(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                _details.Children.Clear();
+                if (copy == null) { _body.Children.Add(Muted(Tr("This file is damaged or protected by a password."))); return; }
+                it = new FileItem(Path.GetDirectoryName(copy)!, Path.GetFileName(copy), false) { Size = it.Size, Modified = it.Modified };
+            }
             FileSystemInfo info = it.IsDir ? new DirectoryInfo(PathUtil.ToLong(it.FullPath)) : new FileInfo(PathUtil.ToLong(it.FullPath));
             Detail(Tr("Type"), IconCache.TypeName(it));
             if (!it.IsDir) Detail(Tr("Size"), Format.Size(((FileInfo)info).Length) + $" ({((FileInfo)info).Length:N0} " + Tr("bytes") + ")");
             Detail(Tr("Modified"), Format.Date(info.LastWriteTime));
             Detail(Tr("Created"), Format.Date(info.CreationTime));
-            Detail(Tr("Location"), it.Dir);
+            Detail(Tr("Location"), place);
             Detail(Tr("Attributes"), Attrs(info.Attributes));
 
             if (it.IsDir)
@@ -132,14 +148,28 @@ public sealed class PreviewPane : Grid
             }
             else if (ImageExts.Contains(it.Ext))
             {
-                var img = await Task.Run(() => LoadImage(it.FullPath), ct);
+                var img = await Task.Run(() => PreviewFiles.LoadImage(it.FullPath, 900), ct);
                 if (ct.IsCancellationRequested) return;
-                if (img != null)
+                if (img is { } picture)
                 {
-                    _body.Children.Add(new Image { Source = img, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 4, 0, 4) });
-                    Detail(Tr("Dimensions"), $"{img.PixelWidth} × {img.PixelHeight}");
+                    _body.Children.Add(new Image { Source = picture.Image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly, Margin = new Thickness(0, 4, 0, 4) });
+                    Detail(Tr("Dimensions"), $"{picture.Width} × {picture.Height}");
                 }
                 else _body.Children.Add(Muted(Tr("Preview unavailable.")));
+            }
+            else if (it.Ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                var (pdf, why) = await PdfView.Open(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                _body.Children.Add(pdf != null ? pdf : Muted(why ?? Tr("Preview unavailable.")));
+                if (pdf != null) Detail(Tr("Pages"), pdf.PageCount.ToString("N0"));
+            }
+            else if (MediaView.IsVideo(it.Ext) || MediaView.IsAudio(it.Ext))
+            {
+                _body.Children.Add(new MediaView(it));
+                var facts = await MediaView.Facts(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                foreach (var (label, value) in facts) Detail(label, value);
             }
             else if (TextExts.Contains(it.Ext) || (it.Size > 0 && it.Size < 2_000_000 && it.Ext.Length == 0))
             {
@@ -192,36 +222,6 @@ public sealed class PreviewPane : Grid
         return $"{Format.Count(dirs, "folder", "folders")}, {Format.Count(files, "file", "files")}";
     }
 
-    private static BitmapImage? LoadImage(string path)
-    {
-        try
-        {
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.UriSource = new Uri(PathUtil.ToLong(path));
-            bmp.DecodePixelWidth = 900; // never the full-size image in memory
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bmp.EndInit();
-            bmp.Freeze();
-            return bmp;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>Reads at most 24 KB; refuses binary (a null byte in the first KB).</summary>
-    public static string? ReadText(string path)
-    {
-        try
-        {
-            using var fs = new FileStream(PathUtil.ToLong(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var buf = new byte[MaxText];
-            int n = fs.Read(buf, 0, buf.Length);
-            if (Array.IndexOf(buf, (byte)0, 0, Math.Min(n, 4096)) >= 0) return null;
-            string s = new UTF8Encoding(false).GetString(buf, 0, n);
-            if (fs.Length > n) s += "\n…";
-            return s;
-        }
-        catch { return null; }
-    }
+    /// <summary>Reads at most 24 KB; null for a binary file.</summary>
+    public static string? ReadText(string path) => PreviewFiles.ReadText(path, MaxText);
 }

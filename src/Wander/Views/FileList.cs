@@ -14,6 +14,7 @@ internal sealed class FileList : ListBox
     {
         if (items.Count == 0) UnselectAll();
         else if (items.Count == Items.Count) SelectAll();
+        else if (items.Count == 1 && Items.IndexOf(items[0]) is >= 0 and var at) { UnselectAll(); SelectedIndex = at; }     // the only quick way when the list has groups
         else SetSelectedItems(items);
     }
 }

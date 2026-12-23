@@ -42,8 +42,9 @@ public sealed partial class MainWindow
         if (HandleSelectionKeys(key, Keyboard.Modifiers)) { e.Handled = true; return; }
         if (key == Key.F4 && !ctrl && !alt) { _crumb.BeginEdit(); e.Handled = true; return; }
         if ((ctrl && !alt && key == Key.L) || (alt && !ctrl && key == Key.D)) { _crumb.BeginEdit(); e.Handled = true; return; }
+        if (ctrl && shift && !alt && key == Key.T) { ReopenTab(); e.Handled = true; return; }
         if (ctrl && key == Key.T) { OpenInNewTab(_tab.Path.Length > 0 ? _tab.Path : Known.Home); e.Handled = true; return; }
-        if (ctrl && key == Key.W) { CloseTab(_tab); e.Handled = true; return; }
+        if (ctrl && key == Key.W) { if (_active == 1) ToggleDualPane(); else CloseTab(_tabL); e.Handled = true; return; }
         if (ctrl && key == Key.Tab) { CycleTab(shift ? -1 : 1); e.Handled = true; return; }
         if (ctrl && !alt && key is Key.D1 or Key.D2 or Key.D3 && !shift) { SetView(key == Key.D1 ? "details" : key == Key.D2 ? "list" : "icons"); e.Handled = true; return; }
         if (ctrl && key == Key.H) { ToggleHidden(); e.Handled = true; return; }
@@ -290,6 +291,7 @@ public sealed partial class MainWindow
 
     public void CopySelection(bool cut)
     {
+        if (_view.IsInZip) { if (!cut) CopyFromZip(); return; }
         var t = Targets();
         if (t.Count == 0) return;
         if (cut && _view.IsRecycleBin) { Toast.Show(Tr("Use Restore to take items out of the Recycle Bin."), true); return; }

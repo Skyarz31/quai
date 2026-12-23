@@ -185,6 +185,11 @@ public sealed partial class MainWindow : Window
         var hint = new TextBlock { Text = Tr("Filter…"), Margin = new Thickness(12, 0, 0, 0), IsHitTestVisible = false, VerticalAlignment = VerticalAlignment.Center, FontSize = 13 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "TFaintBrush");
         filterBox.Children.Add(hint);
+        var kinds = new Button { Content = "\uE71C", FontFamily = Skin.Icons, FontSize = 12, Width = 28, Height = 28, Style = (Style)Application.Current.Resources["IconButton"], HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 3, 0), ToolTip = Tr("Show only images, videos, recent files…"), Focusable = false };
+        System.Windows.Automation.AutomationProperties.SetName(kinds, Tr("Show only images, videos, recent files…"));
+        kinds.Click += (_, _) => QuickFilters.Menu(_filter, kinds).IsOpen = true;
+        _filter.Padding = new Thickness(_filter.Padding.Left, _filter.Padding.Top, 32, _filter.Padding.Bottom);
+        filterBox.Children.Add(kinds);
         _filter.TextChanged += (_, _) => { hint.Visibility = _filter.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed; _view.SetFilter(_filter.Text); };
         var searchBtn = IconBtn("\uE721", Tr("Search in subfolders (Ctrl+E)"));
         searchBtn.Click += (_, _) => ShowSearch(_filter.Text);
@@ -286,6 +291,7 @@ public sealed partial class MainWindow : Window
         v.RightPressed += item => PrefetchNativeMenu(v, item);
         v.DropRequested += OnDropped;
         WireRecycleBin(v);
+        WireZip(v);
         v.RenameRequested += (it, name) => { SetActivePane(pane); OnRenameRequested(it, name); };
         v.SortChanged += _ => v.Resort();
         v.LoadCompleted += () => { if (AppSettings.Current.FolderSizes) StartFolderSizes(v); };
@@ -322,12 +328,15 @@ public sealed partial class MainWindow : Window
         _tabs.TabCloseRequested += CloseTab;
         _tabs.TabDuplicateRequested += t => OpenInNewTab(t.Path);
         _tabs.OrderChanged += SaveTabs;
+        _tabs.ReopenRequested += ReopenTab;
+        _tabs.CanReopen = () => CanReopenTab;
 
         AppSettings.Changed += OnSettingsChanged;
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewTextInput += OnQuestionMark;
         PreviewMouseDown += OnMouseNav;
         StateChanged += (_, _) => { };
+        Activated += (_, _) => { _viewL.CheckStillThere(); if (_dual) _viewR.CheckStillThere(); };
     }
 
     private void OnSettingsChanged()
@@ -429,7 +438,7 @@ public sealed partial class MainWindow : Window
             if (d0.StartsWith("shell:", StringComparison.OrdinalIgnoreCase)) d0 = ShellFolders.Resolve(d0) ?? d0;   // "Wander.exe shell:RecycleBinFolder"
             if (Reach.MayExist(d0))
             {
-                var nt = new TabState { Path = d0 };
+                var nt = new TabState { Path = PathUtil.Tidy(d0) };
                 _tabs.Tabs.Insert(Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1, nt);
                 _tabL = nt; _tabs.SetActive(nt);
                 _pendingSelect = sp0.Contains('|') ? sp0.Substring(sp0.IndexOf('|') + 1) : null;
@@ -544,6 +553,7 @@ public sealed partial class MainWindow : Window
                 return false;
             }
         }
+        path = PathUtil.Tidy(path);
         if (record) _tab.Navigate(path); else _tab.Path = path;
         LoadTab(_tab, select);
         SaveTabs();
@@ -642,7 +652,7 @@ public sealed partial class MainWindow : Window
     public void OpenInNewTab(string path, string? select = null)
     {
         if (!Reach.MayExist(path)) return;
-        var t = new TabState { Path = path };
+        var t = new TabState { Path = PathUtil.Tidy(path) };
         int at = Math.Max(0, _tabs.Tabs.IndexOf(_tabL)) + 1;
         _tabs.Tabs.Insert(at, t);
         SwitchTo(t, select);
@@ -653,9 +663,29 @@ public sealed partial class MainWindow : Window
         if (_tabs.Tabs.Count <= 1) { Close(); return; }
         int i = _tabs.Tabs.IndexOf(tab);
         bool wasActive = ReferenceEquals(tab, _tabL);
+        if (wasActive) tab.View = _viewL.Capture();
         _tabs.Tabs.Remove(tab);
+        if (i >= 0) { _closedTabs.Add((tab, i)); if (_closedTabs.Count > 25) _closedTabs.RemoveAt(0); }
         if (wasActive) SwitchTo(_tabs.Tabs[Math.Min(i, _tabs.Tabs.Count - 1)]);
         else SaveTabs();
+    }
+
+    private readonly List<(TabState Tab, int At)> _closedTabs = new();
+    internal bool CanReopenTab => _closedTabs.Count > 0;
+
+    /// <summary>Ctrl+Shift+T: the tab closed last comes back at its place, with its history. Folders deleted since are passed over.</summary>
+    internal void ReopenTab()
+    {
+        while (_closedTabs.Count > 0)
+        {
+            var (tab, at) = _closedTabs[^1];
+            _closedTabs.RemoveAt(_closedTabs.Count - 1);
+            if (!FolderReader.IsVirtual(tab.Path) && !Reach.MayExist(tab.Path)) continue;
+            _tabs.Tabs.Insert(Math.Min(at, _tabs.Tabs.Count), tab);
+            SwitchTo(tab);
+            return;
+        }
+        Toast.Show(Tr("No closed tab to reopen."));
     }
 
     private void CycleTab(int delta)

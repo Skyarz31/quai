@@ -232,21 +232,34 @@ public static class ShellExtras
         });
     }
 
-    private static void Extract(string zip, string target, List<string> damaged, out int kept)
+    private static void Extract(string zip, string target, List<string> damaged, out int kept) => kept = ExtractSome(zip, "", null, target, damaged);
+
+    /// <summary>Extracts some items (null: all of them) of a folder of the archive ("": the top) to <paramref name="target"/>; returns how many were written.</summary>
+    internal static int ExtractSome(string zip, string inner, IReadOnlyCollection<string>? names, string target, List<string> damaged)
     {
+        int kept;
+        var under = inner.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        var only = names?.ToHashSet(StringComparer.OrdinalIgnoreCase);
         kept = 0;
         string? origin = null;
         try { origin = File.ReadAllText(zip + ":Zone.Identifier"); } catch { /* not from the Internet, or a disk without marks */ }
-        using var za = ZipFile.OpenRead(PathUtil.ToLong(zip));
+        using var za = ZipFolder.Open(zip);
         Directory.CreateDirectory(PathUtil.ToLong(target));
         var buffer = new byte[128 * 1024];
         foreach (var e in za.Entries)
         {
             var parts = e.FullName.Split('/', '\\').Where(p => p.Length > 0 && p != ".").ToList();
+            var safe = parts.Select(SafeName).ToList();
+            if (under.Length > 0 || only != null)
+            {
+                if (safe.Count <= under.Length || !under.SequenceEqual(safe.Take(under.Length), StringComparer.OrdinalIgnoreCase)) continue;
+                if (only != null && !only.Contains(safe[under.Length])) continue;
+                safe.RemoveRange(0, under.Length);
+            }
             if (parts.Contains("..")) throw new InvalidDataException(Tr("the archive wants to write outside its folder"));
             bool folder = e.FullName.EndsWith('/') || e.FullName.EndsWith('\\');
             if (parts.Count == 0) continue;
-            string where = Path.Combine(target, Path.Combine(parts.Select(SafeName).ToArray()));
+            string where = Path.Combine(target, Path.Combine(safe.ToArray()));
             if (folder) { Directory.CreateDirectory(PathUtil.ToLong(where)); kept++; continue; }
             string parent = Path.GetDirectoryName(where)!;
             Directory.CreateDirectory(PathUtil.ToLong(parent));
@@ -274,10 +287,11 @@ public static class ShellExtras
             if (origin != null) try { File.WriteAllText(where + ":Zone.Identifier", origin); } catch { }
             try { File.SetLastWriteTime(PathUtil.ToLong(where), e.LastWriteTime.DateTime); } catch { }
         }
+        return kept;
     }
 
     /// <summary>A name of an archive made on another system, as Windows can hold it.</summary>
-    private static string SafeName(string name)
+    internal static string SafeName(string name)
     {
         var bad = Path.GetInvalidFileNameChars();
         name = new string(name.Select(c => bad.Contains(c) ? '_' : c).ToArray()).TrimEnd(' ', '.');

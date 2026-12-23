@@ -35,7 +35,11 @@ public sealed class SearchOverlay : Grid
     private SearchIndex? _index;
     private CancellationTokenSource? _buildCts, _searchCts;
     private bool _wholeDrive;
-    private string _folder = "";
+    /// <summary>Opened from This PC or another place that is not a folder: every drive is searched. The choice made with the button is for the next folder.</summary>
+    private bool _everywhere;
+    /// <summary>The drives of the PC itself; those of the network and the discs are left out.</summary>
+    internal static Func<string[]> Drives = () => DriveInfo.GetDrives().Where(d => { try { return d.DriveType is DriveType.Fixed or DriveType.Removable && d.IsReady; } catch { return false; } }).Select(d => d.Name).ToArray();
+    private string _folder = "", _indexed = "";
 
     public SearchOverlay(Func<string> currentFolder, Action<SearchHit, bool> open, Action closed)
     {
@@ -55,6 +59,7 @@ public sealed class SearchOverlay : Grid
         Grid.SetColumn(_scope, 1);
         top.Children.Add(_scope);
         stack.Children.Add(top);
+        stack.Children.Add(new QuickFilters(_box) { Margin = new Thickness(12, 0, 12, 8) });
         stack.Children.Add(_busy);
         _list.Style = (Style)Application.Current.Resources["WanderList"];
         _list.ItemContainerStyle = (Style)Application.Current.Resources["WanderRow"];
@@ -82,8 +87,9 @@ public sealed class SearchOverlay : Grid
     {
         _release.Stop();
         _folder = _currentFolder();
+        if (ZipFolder.Split(_folder, out var zip, out _)) _folder = Path.GetDirectoryName(zip) ?? _folder;       // from inside an archive: around it
         Visibility = Visibility.Visible;
-        if (FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder)) _wholeDrive = true;
+        _everywhere = FolderReader.IsVirtual(_folder) || !Directory.Exists(_folder);
         _box.Text = initial;
         StartIndex();
         _box.Focus(); Keyboard.Focus(_box);
@@ -120,18 +126,22 @@ public sealed class SearchOverlay : Grid
 
     private void StartIndex()
     {
-        string root = RootForScope();
-        _scope.Content = _wholeDrive ? Tr("This drive") : Tr("This folder");
+        string[] roots = _everywhere ? Drives() : Array.Empty<string>();
+        string root = roots.Length > 0 ? string.Join(" ", roots) : RootForScope();
+        _scope.Content = _everywhere ? Tr("This PC") : _wholeDrive ? Tr("This drive") : Tr("This folder");
+        _scope.IsEnabled = !_everywhere;
         _scope.ToolTip = _wholeDrive ? Tr("Click to search the current folder only") : Tr("Click to search the whole drive");
-        if (_index != null && string.Equals(_index.Root, root, StringComparison.OrdinalIgnoreCase) && (_index.Complete || _buildCts is { IsCancellationRequested: false }))
+        if (_index != null && string.Equals(_indexed, root, StringComparison.OrdinalIgnoreCase) && (_index.Complete || _buildCts is { IsCancellationRequested: false }))
         {
             Run();
-            if (_index.Complete && DateTime.UtcNow - _index.Built > TimeSpan.FromSeconds(3)) Refresh(root);
+            if (_index.Complete && DateTime.UtcNow - _index.Built > TimeSpan.FromSeconds(3)) Refresh(Make());
             return;
         }
+        SearchIndex Make() => roots.Length > 0 ? new SearchIndex(roots[0], roots.Skip(1).ToArray()) : new SearchIndex(root);
         _buildCts?.Cancel();
         var cts = _buildCts = new CancellationTokenSource();
-        var idx = _index = new SearchIndex(root);
+        var idx = _index = Make();
+        _indexed = root;
         _status.Text = Tr("Indexing {0}…", root);
         _busy.Visibility = Visibility.Visible;
         var poll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -146,11 +156,10 @@ public sealed class SearchOverlay : Grid
     }
 
     /// <summary>The list from last time answers at once; a new one is read behind it, so files created or deleted since are right a moment later.</summary>
-    private async void Refresh(string root)
+    private async void Refresh(SearchIndex fresh)
     {
         _buildCts?.Cancel();
         var cts = _buildCts = new CancellationTokenSource();
-        var fresh = new SearchIndex(root);
         try { await fresh.BuildAsync(cts.Token); } catch { return; }
         if (cts.IsCancellationRequested || _index == null) return;
         _index = fresh;
@@ -174,7 +183,7 @@ public sealed class SearchOverlay : Grid
             return;
         }
         var cts = _searchCts = new CancellationTokenSource();
-        string state = idx.Complete ? Tr("{0:N0} items indexed", idx.Count) : Tr("Indexing… {0:N0} items", idx.Count);
+        string state = idx.Complete ? Plural(idx.Count, "{0} item indexed", "{0:N0} items indexed") : Tr("Indexing… {0:N0} items", idx.Count);
         try
         {
             if (query.Content != null)

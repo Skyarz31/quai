@@ -204,6 +204,7 @@ public sealed partial class MainWindow
         if (_sizeJobs.TryGetValue(v, out var old)) old.Cancel();
         var cts = new System.Threading.CancellationTokenSource();
         _sizeJobs[v] = cts;
+        if (v.IsInZip) return;           // known from the archive already
         var dirs = (only ?? v.AllShown).Where(i => i.IsDir && !i.IsDrive).ToList();
         if (dirs.Count == 0) return;
         int next = -1;

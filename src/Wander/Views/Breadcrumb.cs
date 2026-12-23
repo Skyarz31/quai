@@ -261,6 +261,7 @@ public sealed class Breadcrumb : Border
         List<string> dirs;
         if (full == FolderReader.ThisPc) dirs = DriveInfo.GetDrives().Select(d => d.Name).ToList();
         else if (full == FolderReader.Network) dirs = NetworkBrowser.MappedDrives().Select(d => d.FullPath).ToList();
+        else if (ZipFolder.Is(full)) dirs = await Task.Run(() => { try { return ZipFolder.List(full, default).Where(i => i.IsDir).Select(i => i.FullPath).ToList(); } catch { return new List<string>(); } });
         else dirs = await Task.Run(() => SafeDirs(full).Take(300).ToList());
         var menu = MenuUnder(anchor);
         if (dirs.Count == 0) menu.Items.Add(new MenuItem { Header = Tr("(no subfolders)"), IsEnabled = false });
@@ -325,6 +326,8 @@ public sealed class Breadcrumb : Border
             case Key.Escape:
                 e.Handled = true; EndEdit(); EditEnded?.Invoke(); break;
             case Key.Enter:
+                // the line chosen with the arrows is the one that opens, not the beginning that was typed
+                if (_popup.IsOpen && _suggest.SelectedItem is string chosen) _edit.Text = chosen;
                 e.Handled = true; Submit(); break;
             case Key.Down:
                 if (_popup.IsOpen && _suggest.Items.Count > 0)
@@ -375,11 +378,24 @@ public sealed class Breadcrumb : Border
         return null;
     }
 
+    private static string? UserFolder(string text)
+    {
+        foreach (var (path, names) in new[]
+        {
+            (Known.Desktop, new[] { "desktop", Tr("Desktop") }), (Known.Downloads, new[] { "downloads", Tr("Downloads") }),
+            (Known.Documents, new[] { "documents", Tr("Documents") }), (Known.Pictures, new[] { "pictures", Tr("Pictures") }),
+            (Known.Music, new[] { "music", Tr("Music") }), (Known.Videos, new[] { "videos", Tr("Videos") }),
+        })
+            if (path.Length > 0 && names.Any(n => string.Equals(n, text, StringComparison.CurrentCultureIgnoreCase))) return path;
+        return null;
+    }
+
     private int _submitted;
 
     private async void Submit()
     {
         string text = Environment.ExpandEnvironmentVariables(_edit.Text.Trim().Trim('"'));
+        if (text.StartsWith("file:", StringComparison.OrdinalIgnoreCase) && Uri.TryCreate(text, UriKind.Absolute, out var uri) && uri.IsFile) text = uri.LocalPath;
         if (text.Length == 0) { EndEdit(); PathSubmitted?.Invoke(FolderReader.ThisPc); return; }
         if (PlaceByName(text) is { } place) { EndEdit(); PathSubmitted?.Invoke(place); return; }
         if (text.Length == 2 && text[1] == ':') text += "\\";
@@ -399,6 +415,8 @@ public sealed class Breadcrumb : Border
             if (mine != _submitted || !_editing || _edit.Text != typed) return;
         }
         else { _submitted++; _edit.Opacity = 1; dirThere = Directory.Exists(text); fileThere = !dirThere && File.Exists(text); }
+        // the inside of an archive (only the main window goes there: a file to open or save cannot be in one)
+        if (!dirThere && CommandSubmitted != null && ZipFolder.Is(text)) dirThere = true;
         if (dirThere) { EndEdit(); PathSubmitted?.Invoke(text); return; }
         if (fileThere)
         {
@@ -407,6 +425,8 @@ public sealed class Breadcrumb : Border
             if (dir != null) PathSubmitted?.Invoke(dir + "|" + System.IO.Path.GetFileName(text));
             return;
         }
+        // "Documents", "Downloads": the folders of the account, unless the open folder has one of that name
+        if (!full && UserFolder(raw.Trim('"')) is { } mine2) { EndEdit(); PathSubmitted?.Invoke(mine2); return; }
         // not a place: a web address, "ms-settings:display" or a program ("cmd", "notepad a.txt") opens, as in the Windows explorer
         if (!full && CommandSubmitted != null && Wander.Services.RunCommand.Resolve(raw, Reach.IsRemote(_path) ? "" : _path) is { } run
             && (run.Kind != Wander.Services.RunKind.Program || !run.Target.Contains('\\') || System.IO.Path.IsPathRooted(run.Target)))
@@ -427,19 +447,26 @@ public sealed class Breadcrumb : Border
         if (!_editing) return;
         string text = _edit.Text;
         int version = ++_suggestVersion;
-        string expanded = Environment.ExpandEnvironmentVariables(text);
+        string expanded = Environment.ExpandEnvironmentVariables(text.TrimStart().TrimStart('"')).Replace('/', '\\');
         string dir, prefix;
+        if (expanded.Length == 2 && expanded[1] == ':') expanded += "\\";
         int slash = expanded.LastIndexOf('\\');
-        if (slash < 0) { _popup.IsOpen = false; return; }
         dir = expanded.Substring(0, slash + 1);
         prefix = expanded.Substring(slash + 1);
+        if (!System.IO.Path.IsPathRooted(dir))
+        {
+            // the beginning of a folder of the open folder
+            if (expanded.Length == 0 || FolderReader.IsVirtual(_path) || Reach.IsRemote(_path)) { _popup.IsOpen = false; return; }
+            try { dir = System.IO.Path.GetFullPath(System.IO.Path.Combine(_path, dir)); } catch { _popup.IsOpen = false; return; }
+        }
+        var names = System.Globalization.CultureInfo.CurrentCulture.CompareInfo;
         var results = await Task.Run(() =>
         {
             try
             {
                 if (!Directory.Exists(dir)) return new List<string>();
                 return SafeDirs(dir)
-                    .Where(d => System.IO.Path.GetFileName(d).StartsWith(prefix, StringComparison.CurrentCultureIgnoreCase))
+                    .Where(d => prefix.Length == 0 || names.IsPrefix(System.IO.Path.GetFileName(d), prefix, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace))
                     .Take(8).ToList();
             }
             catch { return new List<string>(); }

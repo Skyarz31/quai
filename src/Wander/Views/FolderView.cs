@@ -43,6 +43,7 @@ public sealed partial class FolderView : Grid
     private string _path = "";
     private string? _selectName;
     private string _filter = "";
+    private SearchQuery? _query;
     private bool _loaded;
     private string _view = "";
 
@@ -56,6 +57,7 @@ public sealed partial class FolderView : Grid
     public int ShownCount => _items.Count;
     public bool ListLoaded => _loaded;
     public string? LastError { get; private set; }
+    private bool _gone;
 
     /// <summary>Measurements of the last opening (see docs/PERF.md).</summary>
     public double LastFirstPaintMs { get; private set; }
@@ -179,11 +181,12 @@ public sealed partial class FolderView : Grid
         _path = path;
         _selectName = selectName;
         _loaded = false;
-        LastError = null;
+        LastError = null; _gone = false;
         ColumnModel.SetBinMode(path == FolderReader.RecycleBin);
         LoadSort(path);
         _header.Update();
         _binBar.Visibility = path == FolderReader.RecycleBin ? Visibility.Visible : Visibility.Collapsed;
+        ShowZipBar(path);
         StopWatching();
         bool remote = Reach.IsRemote(path);
         if (!remote) Watch(path, MakeWatcher(path));
@@ -279,6 +282,7 @@ public sealed partial class FolderView : Grid
         _skeleton.Stop();
         _all.Clear(); _byName.Clear(); _items.ReplaceAll(Array.Empty<FileItem>());
         _loaded = true;
+        _gone = ex is DirectoryNotFoundException or FileNotFoundException;
         LastError = ex switch
         {
             UnauthorizedAccessException when FolderReader.IsServer(_path) => ex.Message,
@@ -302,6 +306,8 @@ public sealed partial class FolderView : Grid
 
     private void ReplaceShown()
     {
+        // with groups, WPF looks for each selected row by counting from the first one, for every row: minutes in a folder of 100,000 files
+        if (Grouping.IsActive(Group) && _list.SelectedItems.Count > 0) _list.UnselectAll();
         if (_filter.Length == 0 && ItemFilter == null) _items.ReplaceAll(_all);
         else _items.ReplaceAll(_all.Where(Passes));
     }
@@ -318,7 +324,7 @@ public sealed partial class FolderView : Grid
     public Action<FileItem>? FileActivated { get; set; }
 
     private bool Passes(FileItem i) =>
-        (_itemFilter == null || i.IsDir || _itemFilter(i)) && (_filter.Length == 0 || i.Name.Contains(_filter, StringComparison.CurrentCultureIgnoreCase));
+        (_itemFilter == null || i.IsDir || _itemFilter(i)) && (_query == null || _query.Matches(i.Name, i.IsDir, i.Size, i.Modified));
 
     private void UpdateMessage()
     {
@@ -424,6 +430,8 @@ public sealed partial class FolderView : Grid
         text = text.Trim();
         if (text == _filter) return;
         _filter = text;
+        _query = text.Length == 0 ? null : SearchQuery.Parse(text);          // the words of the search window work here too: *.pdf, type:image, date:week
+        if (_query is { Content: { } inside }) { _query.Words.Add(inside.ToLowerInvariant()); _query.Content = null; }      // only names are looked at here
         if (!_loaded) return;
         var keep = Selected;
         ReplaceShown();
@@ -455,8 +463,10 @@ public sealed partial class FolderView : Grid
         SortChanged?.Invoke(column);                     // the window resorts this view
     }
 
-    /// <summary>By name; the Downloads folder shows what came last first.</summary>
-    internal static (string Column, bool Descending) DefaultSort(string path) => IsDownloads(path) ? ("date", true) : ("name", false);
+    private static readonly string RecentPath = Environment.GetFolderPath(Environment.SpecialFolder.Recent);
+
+    /// <summary>By name; the Downloads folder shows what came last first, and Recent what was opened last.</summary>
+    internal static (string Column, bool Descending) DefaultSort(string path) => IsDownloads(path) || (RecentPath.Length > 0 && string.Equals(path, RecentPath, StringComparison.OrdinalIgnoreCase)) ? ("date", true) : ("name", false);
 
     /// <summary>By date, Downloads is in order of arrival (see <see cref="Sorting.Arrived"/>).</summary>
     internal static string OrderOf(string path, string column) => column == "date" && IsDownloads(path) ? Sorting.Arrived : column;
@@ -480,6 +490,7 @@ public sealed partial class FolderView : Grid
         if (!_loaded) return;
         var s = AppSettings.Current;
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Grouping.IsActive(Group)) _list.UnselectAll();
         Sorting.Sort(_all, OrderOf(_path, SortColumn), SortDescending, Group);
         ReplaceShown();
         if (keep.Count > 0) _list.Select(_items.Where(it => keep.Contains(it.Name)).ToList());
@@ -541,13 +552,17 @@ public sealed partial class FolderView : Grid
         string g = Group;
         if (g == _appliedGroup) return;
         _appliedGroup = g;
+        var keep = Selected;
+        if (keep.Count > 0) _list.UnselectAll();           // see ReplaceShown
         var view = CollectionViewSource.GetDefaultView(_items);
         using (view.DeferRefresh())
         {
             view.GroupDescriptions.Clear();
             if (Grouping.IsActive(g)) view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.Group)));
         }
-        if (_loaded) Resort();
+        if (!_loaded) return;
+        Resort();
+        if (keep.Count > 0) _list.Select(keep);
     }
 
     private static GroupStyle BuildGroupStyle()
@@ -830,6 +845,8 @@ public sealed partial class FolderView : Grid
         else if (it.Ext.Equals(".lnk", StringComparison.OrdinalIgnoreCase) && FileLauncher.ShortcutTarget(it.FullPath) is { } folder && Directory.Exists(folder))
             NavigateRequested?.Invoke(folder);   // a shortcut to a folder opens in Wander, not in the Windows Explorer
         else if (FileActivated != null) FileActivated(it);
+        else if (IsInZip) OpenFromZip(it);
+        else if (it.Ext.Equals(".zip", StringComparison.OrdinalIgnoreCase) && ZipFolder.OpensLikeFolder) NavigateRequested?.Invoke(it.FullPath);
         else
         {
             string? err = FileLauncher.Open(it.FullPath);
@@ -1080,7 +1097,7 @@ public sealed partial class FolderView : Grid
             _dragArmed = false;
             _slowCandidate = null; _slowTimer.Stop();
             if (!_list.SelectedItems.Contains(_dragItem)) { _list.UnselectAll(); _list.SelectedItem = _dragItem; }
-            var paths = Selected.Where(i => !i.IsDrive).Select(i => i.FullPath).ToArray();
+            var paths = IsInZip ? TakeOutForDrag() : Selected.Where(i => !i.IsDrive).Select(i => i.FullPath).ToArray();
             if (paths.Length == 0) return;
             var data = new DataObject(DataFormats.FileDrop, paths);
             DragDrop.DoDragDrop(_list, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
@@ -1258,7 +1275,7 @@ public sealed partial class FolderView : Grid
         item.Icon = null;
         var cmp = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
         _all.Insert(Sorting.InsertIndex(_all, item, cmp), item);
-        if (shown || (_filter.Length > 0 && newName.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)))
+        if (shown || Passes(item))
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
         _list.SelectedItem = item;
         ScrollTo(item);
@@ -1345,7 +1362,12 @@ public sealed partial class FolderView : Grid
             w.Created += (_, e) => Enqueue(e.Name);
             w.Deleted += (_, e) => Enqueue(e.Name);
             w.Changed += (_, e) => Enqueue(e.Name);
-            w.Renamed += (_, e) => { Enqueue(e.OldName); Enqueue(e.Name); };
+            w.Renamed += (_, e) =>
+            {
+                Enqueue(e.OldName);
+                if (e.Name != null) lock (_pendingLock) _pending.Remove(e.Name);           // "a.txt" became "A.txt": the new spelling counts
+                Enqueue(e.Name);
+            };
             w.Error += (_, _) => Dispatcher.BeginInvoke(() => { if (_loaded && ReferenceEquals(w, _watcher)) Refresh(); });
             w.EnableRaisingEvents = true;
             return w;
@@ -1360,12 +1382,34 @@ public sealed partial class FolderView : Grid
         Dispatcher.BeginInvoke(() => { if (!_watchTimer.IsEnabled) _watchTimer.Start(); });
     }
 
+    /// <summary>
+    /// Windows says nothing when the open folder itself is renamed or its drive goes away, nor when it comes back: looked at when the window
+    /// comes to the front. Never for a place of the network, which may take a minute to answer.
+    /// </summary>
+    public async void CheckStillThere()
+    {
+        string path = _path;
+        if (!_loaded || path.Length == 0 || FolderReader.IsVirtual(path) || Reach.IsRemote(path)) return;
+        bool there = await System.Threading.Tasks.Task.Run(() => Directory.Exists(path));
+        if (_loaded && path == _path && there == _gone && !Renaming) Refresh();
+    }
+
+    /// <summary>A name is being typed in the list.</summary>
+    private bool Renaming => Keyboard.FocusedElement is TextBox { IsVisible: true } box && _list.IsAncestorOf(box);
+
     private void ApplyPendingChanges()
     {
         string[] names;
         lock (_pendingLock) { names = _pending.ToArray(); _pending.Clear(); }
         if (!_loaded || names.Length == 0) return;
-        if (names.Length > 300) { Refresh(); return; }
+        if (names.Length > 300)
+        {
+            if (!Renaming) { Refresh(); return; }
+            // reading the folder again would close the name being typed, and give the file half a name: once it is done
+            lock (_pendingLock) foreach (var n in names) _pending.Add(n);
+            _watchTimer.Start();
+            return;
+        }
         bool showHidden = AppSettings.Current.ShowHidden;
         int place = _current == null ? -1 : _items.IndexOf(_current);
         foreach (var name in names)
@@ -1381,6 +1425,7 @@ public sealed partial class FolderView : Grid
             }
             catch { }
             _byName.TryGetValue(name, out var existing);
+            if (existing != null && existing.Name != name && info != null) { RemoveItem(existing); existing.Rename(name); InsertItem(existing); }
             if (info == null)
             {
                 if (existing != null) RemoveItem(existing);
@@ -1395,13 +1440,26 @@ public sealed partial class FolderView : Grid
             if (existing != null && existing.IsDir == isDir)
             {
                 // Downloads: a file downloaded again over the old one has just arrived, it goes back to the top
-                bool again = OrderOf(_path, SortColumn) == Sorting.Arrived && existing.Modified != info.LastWriteTime && _all.IndexOf(existing) > 0 && !_list.SelectedItems.Contains(existing);
+                // Sorted by date or size: a file that has changed goes to its new place too. A selected one does not move under the mouse.
+                long size = info is FileInfo f ? f.Length : -1;
+                bool changed = existing.Modified != info.LastWriteTime || existing.Size != size;
+                bool again = changed && (SortColumn is "date" or "size" or "created") && !_list.SelectedItems.Contains(existing);
                 existing.Attributes = info.Attributes;
-                if (again) RemoveItem(existing);
                 existing.Modified = info.LastWriteTime;
-                existing.Size = info is FileInfo f ? f.Length : -1;
+                existing.Created = info.CreationTime;
+                existing.Size = size;
+                if (changed && !isDir)
+                {
+                    existing.Dimensions = null;
+                    if (existing.Visual is FileVisual v && ReferenceEquals(v.DataContext, existing)) v.ReloadPicture(); else existing.Thumb = null;
+                }
                 existing.Touch();
-                if (again) InsertItem(existing);
+                if (again)
+                {
+                    var order = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
+                    int at = _all.IndexOf(existing);
+                    if ((at > 0 && order(_all[at - 1], existing) > 0) || (at < _all.Count - 1 && order(existing, _all[at + 1]) > 0)) { RemoveItem(existing); InsertItem(existing); }
+                }
             }
             else
             {

@@ -44,7 +44,10 @@ public sealed class SearchIndex
     public bool Complete { get; private set; }
     public int Count { get { lock (_gate) return _count; } }
 
-    public SearchIndex(string root) { Root = root; }
+    /// <summary>Other folders read into the same index (the other drives, when the search starts from This PC).</summary>
+    private readonly string[] _more;
+
+    public SearchIndex(string root, params string[] more) { Root = root; _more = more; }
 
     private int AddDir(string dir)
     {
@@ -57,13 +60,16 @@ public sealed class SearchIndex
         if (batch.Count == 0) return;
         lock (_gate)
         {
-            foreach (var e in batch)
+            foreach (var entry in batch)
             {
+                var e = entry;
+                string name = e.Name;
+                foreach (char c in name) if (c is >= '\u0300' and <= '\u036F') { name = name.Normalize(System.Text.NormalizationForm.FormC); break; }        // from a Mac
                 if (_blocks.Count == 0 || _blocks[^1].N == BlockSize) _blocks.Add(new Block());
                 var b = _blocks[^1];
-                int at = b.Start[b.N], end = at + e.Name.Length + 1;
+                int at = b.Start[b.N], end = at + name.Length + 1;
                 if (end > b.Text.Length) Array.Resize(ref b.Text, Math.Max(end, b.Text.Length * 2));
-                e.Name.AsSpan().ToLowerInvariant(b.Text.AsSpan(at));
+                SearchQuery.Fold(name, b.Text.AsSpan(at));
                 b.Text[end - 1] = '\0';
                 b.Items[b.N] = e;
                 b.Start[++b.N] = end;
@@ -85,8 +91,9 @@ public sealed class SearchIndex
             using var work = new System.Collections.Concurrent.BlockingCollection<(string Path, int Id)>();
             long pending = 0; int foldersDone = 0;
             int rootId = AddDir(Clean(Root));
-            Interlocked.Increment(ref pending);
+            Interlocked.Add(ref pending, 1 + _more.Length);
             work.Add((Root, rootId));
+            foreach (var r in _more) work.Add((r, AddDir(Clean(r))));
 
             void Worker()
             {
@@ -141,6 +148,7 @@ public sealed class SearchIndex
     {
         var result = new List<SearchHit>();
         if (max <= 0 || (query.Words.Count == 0 && !query.HasFilters)) return result;
+        query = query.Folded();
         var (views, dirs, depths) = Snapshot();
         string first = query.Words.Count > 0 ? query.Words[0] : "";
         var best = new List<Hit>[views.Length];
@@ -180,7 +188,8 @@ public sealed class SearchIndex
     {
         if (x.Score != y.Score) return x.Score.CompareTo(y.Score);
         int c = views[x.Block].Lower(x.Index).SequenceCompareTo(views[y.Block].Lower(y.Index));
-        return c != 0 ? c : string.CompareOrdinal(dirs[views[x.Block].Items[x.Index].Dir], dirs[views[y.Block].Items[y.Index].Dir]);
+        if (c == 0) c = string.CompareOrdinal(dirs[views[x.Block].Items[x.Index].Dir], dirs[views[y.Block].Items[y.Index].Dir]);
+        return c != 0 ? c : string.CompareOrdinal(views[x.Block].Items[x.Index].Name, views[y.Block].Items[y.Index].Name);       // "ete" and "été" of the same folder
     }
 
     /// <summary>0: the name (with or without extension) is the word; 1: starts with it; 2: one of its words does; 3: anywhere.</summary>
@@ -263,6 +272,7 @@ public sealed class SearchIndex
     public void SearchContent(SearchQuery query, int max, CancellationToken ct, Action<SearchHit> report)
     {
         string needle = query.Content!;
+        query = query.Folded();
         var (views, dirs, _) = Snapshot();
         int found = 0;
         Parallel.ForEach(Candidates(views, query, ct).Where(e => !e.IsDir && e.Size <= MaxContentSize && TextExt.Contains(Path.GetExtension(e.Name).TrimStart('.'))),
@@ -277,16 +287,20 @@ public sealed class SearchIndex
     }
 
     /// <summary>First line of the file containing the text (trimmed to 160 characters, prefixed by its line number), or null.</summary>
-    public static string? FindInFile(string path, string needle, CancellationToken ct)
+    public static string? FindInFile(string path, string needle, CancellationToken ct) => FindInFile(path, needle, System.Text.Encoding.UTF8, ct);
+
+    private static string? FindInFile(string path, string needle, System.Text.Encoding encoding, CancellationToken ct)
     {
         try
         {
-            using var sr = new StreamReader(PathUtil.ToLong(path), System.Text.Encoding.UTF8, true, new FileStreamOptions { Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, Options = FileOptions.SequentialScan });
+            using var sr = new StreamReader(PathUtil.ToLong(path), encoding, true, new FileStreamOptions { Access = FileAccess.Read, Share = FileShare.ReadWrite | FileShare.Delete, Options = FileOptions.SequentialScan });
             string? line; int n = 0;
             while ((line = sr.ReadLine()) != null)
             {
                 if ((++n & 0xFFF) == 0) ct.ThrowIfCancellationRequested();
                 if (line.Length > 0 && line.Contains('\0')) return null;       // binary file
+                // not UTF-8 after all: a file of an older Windows program, read again in the Windows encoding
+                if (encoding is System.Text.UTF8Encoding && line.Contains('\uFFFD') && sr.CurrentEncoding is System.Text.UTF8Encoding) return FindInFile(path, needle, PreviewFiles.Ansi, ct);
                 int at = line.IndexOf(needle, StringComparison.OrdinalIgnoreCase);
                 if (at < 0) continue;
                 string t = line.Trim();

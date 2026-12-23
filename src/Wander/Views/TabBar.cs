@@ -66,7 +66,7 @@ public sealed class TabPanel : Panel
     public double TabWidth(double available)
     {
         int n = Math.Max(1, InternalChildren.Count);
-        return Math.Max(MinTab, Math.Min(MaxTab, available / n));
+        return Math.Max(Math.Min(MinTab, available / n), Math.Min(MaxTab, available / n));       // many tabs: narrower, never out of the window
     }
 
     protected override Size MeasureOverride(Size availableSize)
@@ -100,6 +100,8 @@ public sealed class TabBar : Grid
     public event Action<TabState>? TabCloseRequested;
     public event Action? NewTabRequested;
     public event Action<TabState>? TabDuplicateRequested;
+    public event Action? ReopenRequested;
+    public Func<bool>? CanReopen;
     public event Action? OrderChanged;
 
     public TabState? Active => _active;
@@ -235,7 +237,7 @@ public sealed class TabBar : Grid
             title.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
             title.SetResourceReference(TextBlock.ForegroundProperty, active ? "TTextBrush" : "TMutedBrush");
             var img = grid.Children.OfType<Image>().First();
-            img.Source = FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
+            img.Source = ZipFolder.Is(t.Path) ? IconCache.GetFast(new FileItem("", "x.zip", false)) : FolderReader.IsVirtual(t.Path) ? null : IconCache.GetFast(new FileItem(System.IO.Path.GetDirectoryName(t.Path) ?? "", PathUtil.DisplayTitle(t.Path), true));
             System.Windows.Automation.AutomationProperties.SetName(h, t.Title);
             var glyph = grid.Children.OfType<TextBlock>().Last();
             glyph.Text = t.Path == FolderReader.ThisPc ? "\uE770" : t.Path == FolderReader.RecycleBin ? "\uE74D" : FolderReader.IsVirtual(t.Path) ? "\uE839" : "";
@@ -318,7 +320,12 @@ public sealed class TabBar : Grid
         dup.Click += (_, _) => TabDuplicateRequested?.Invoke(tab);
         var cls = new MenuItem { Header = Tr("Close tab") };
         cls.Click += (_, _) => TabCloseRequested?.Invoke(tab);
-        menu.Items.Add(dup); menu.Items.Add(cls);
+        var others = new MenuItem { Header = Tr("Close other tabs") };
+        others.Click += (_, _) => { foreach (var t in Tabs.Where(t => !ReferenceEquals(t, tab)).ToList()) TabCloseRequested?.Invoke(t); };
+        var again = new MenuItem { Header = Tr("Reopen closed tab"), InputGestureText = "Ctrl+Shift+T" };
+        again.Click += (_, _) => ReopenRequested?.Invoke();
+        menu.Items.Add(dup); menu.Items.Add(cls); menu.Items.Add(others); menu.Items.Add(new Separator()); menu.Items.Add(again);
+        menu.Opened += (_, _) => { others.IsEnabled = Tabs.Count > 1; again.IsEnabled = CanReopen?.Invoke() == true; };
         header.ContextMenu = menu;
         return header;
     }

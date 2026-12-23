@@ -7,21 +7,18 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using Wander.Core;
 using Wander.Services;
 
 namespace Wander.Views;
 
 /// <summary>
-/// Quick Look: press Space on a file to see it large (images, text, PDF first page, audio and video), Space or Esc to close,
+/// Quick Look: press Space on a file to see it large (images, text, PDF, audio and video), Space or Esc to close,
 /// Left/Right to move to the previous/next file of the folder. Nothing is written or locked.
 /// </summary>
 public sealed class QuickLook
 {
     private static QuickLook? _open;
-    private static readonly HashSet<string> Video = new(StringComparer.OrdinalIgnoreCase) { ".mp4", ".mkv", ".avi", ".mov", ".wmv", ".webm", ".m4v", ".mpg", ".mpeg" };
-    private static readonly HashSet<string> Audio = new(StringComparer.OrdinalIgnoreCase) { ".mp3", ".wav", ".flac", ".m4a", ".aac", ".wma", ".ogg", ".opus" };
     private static readonly HashSet<string> Images = new(StringComparer.OrdinalIgnoreCase) { ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".tif", ".tiff", ".webp", ".jfif" };
     private const int MaxText = 256 * 1024;
 
@@ -30,7 +27,8 @@ public sealed class QuickLook
     private readonly TextBlock _info = new() { FontSize = 12.5, Margin = new Thickness(0, 6, 0, 0) };
     private readonly Func<int, FileItem?> _neighbor;
     private CancellationTokenSource? _cts;
-    private MediaElement? _media;
+    private MediaView? _media;
+    private PdfView? _pdf;
     private FileItem? _item;
 
     /// <summary>Opens Quick Look for <paramref name="item"/>, or closes it if it is already open.</summary>
@@ -64,10 +62,12 @@ public sealed class QuickLook
     {
         switch (e.Key)
         {
-            case Key.Space when _media == null || Keyboard.Modifiers != ModifierKeys.None:
+            case Key.Space when _media == null || _media.Failed || Keyboard.Modifiers != ModifierKeys.None:
             case Key.Escape:
                 _w.Close(); e.Handled = true; break;
-            case Key.Space: TogglePlayback(); e.Handled = true; break;
+            case Key.Space: _media.Toggle(); e.Handled = true; break;
+            case Key.PageDown when _pdf != null: _pdf.ScrollPage(1); e.Handled = true; break;
+            case Key.PageUp when _pdf != null: _pdf.ScrollPage(-1); e.Handled = true; break;
             case Key.Right or Key.Down: Step(1); e.Handled = true; break;
             case Key.Left or Key.Up: Step(-1); e.Handled = true; break;
         }
@@ -79,9 +79,7 @@ public sealed class QuickLook
         if (next != null) _ = Load(next);
     }
 
-    private bool _paused;
-    private void TogglePlayback() { if (_media == null) return; if (_paused) _media.Play(); else _media.Pause(); _paused = !_paused; }
-    private void StopMedia() { if (_media != null) { _media.Stop(); _media.Close(); _media = null; } }
+    private void StopMedia() { _media?.Stop(); _media = null; _pdf = null; }
 
     private static TextBlock Message(string text)
     {
@@ -113,30 +111,35 @@ public sealed class QuickLook
                 if (!ct.IsCancellationRequested) _info.Text = Tr("Folder") + " · " + counts + " · " + Format.Date(it.Modified);
                 return;
             }
+            if (ZipFolder.Is(it.Dir))
+            {
+                string? copy = it.Size > PreviewPane.ZipPreviewMax ? null : await ZipFolder.LocalAsync(it.FullPath);
+                if (ct.IsCancellationRequested) return;
+                if (copy == null) { _body.Children.Add(Message(it.Size > PreviewPane.ZipPreviewMax ? Tr("Preview unavailable.") : Tr("This file is damaged or protected by a password."))); return; }
+                it = new FileItem(Path.GetDirectoryName(copy)!, Path.GetFileName(copy), false) { Size = it.Size, Modified = it.Modified };
+            }
             if (Images.Contains(ext))
             {
-                var bmp = await Task.Run(() => LoadBitmap(it.FullPath), ct);
+                var img = await Task.Run(() => PreviewFiles.LoadImage(it.FullPath, 2400), ct);
                 if (ct.IsCancellationRequested) return;
-                if (bmp == null) { _body.Children.Add(Message(Tr("Preview unavailable."))); return; }
-                _body.Children.Add(new Image { Source = bmp, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
-                _info.Text += " · " + (await Task.Run(() => MediaInfo.ReadImageSize(it.FullPath), ct) ?? $"{bmp.PixelWidth} × {bmp.PixelHeight}");
+                if (img is not { } picture) { _body.Children.Add(Message(Tr("Preview unavailable."))); return; }
+                _body.Children.Add(new Image { Source = picture.Image, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
+                _info.Text += $" · {picture.Width} × {picture.Height}";
             }
             else if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
-                var page = await RenderPdfFirstPage(it.FullPath);
+                var (pdf, why) = await PdfView.Open(it.FullPath);
                 if (ct.IsCancellationRequested) return;
-                if (page == null) { _body.Children.Add(Message(Tr("Preview unavailable."))); return; }
-                _body.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new Image { Source = page, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center } });
-                _info.Text += " · " + Tr("first page");
+                if (pdf == null) { _body.Children.Add(Message(why ?? Tr("Preview unavailable."))); return; }
+                _pdf = pdf;
+                _body.Children.Add(pdf);
+                if (pdf.PageCount > 1) _info.Text += " · " + Tr("{0} pages, Page Up and Page Down to read", pdf.PageCount.ToString("N0"));
             }
-            else if (Video.Contains(ext) || Audio.Contains(ext))
+            else if (MediaView.IsVideo(ext) || MediaView.IsAudio(ext))
             {
-                _media = new MediaElement { LoadedBehavior = MediaState.Manual, UnloadedBehavior = MediaState.Close, Stretch = Stretch.Uniform, Source = new Uri(it.FullPath) };
-                if (Audio.Contains(ext)) _body.Children.Add(Portrait(it));
+                _media = new MediaView(it);
                 _body.Children.Add(_media);
-                _paused = false;
-                _media.MediaFailed += (_, _) => { _body.Children.Clear(); _body.Children.Add(Message(Tr("This media cannot be played here."))); _media = null; };
-                _media.Play();
+                _media.Toggle();
                 _info.Text += " · " + Tr("Space: pause");
             }
             else
@@ -156,58 +159,6 @@ public sealed class QuickLook
         catch (Exception ex) { if (!ct.IsCancellationRequested) { _body.Children.Clear(); _body.Children.Add(Message(ex.Message)); } }
     }
 
-    private static int PixelWidthOf(string path) => MediaInfo.ReadImageSize(path) is { } s && int.TryParse(s.Split(' ')[0], out int w) ? w : 0;
-
-    private static BitmapImage? LoadBitmap(string path)
-    {
-        try
-        {
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.UriSource = new Uri(PathUtil.ToLong(path));
-            // a small picture keeps its size: blown up to 2400 it was blurred, and took 50 times the memory
-            if (PixelWidthOf(path) > 2400) bmp.DecodePixelWidth = 2400;
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
-            bmp.EndInit(); bmp.Freeze();
-            return bmp;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>Text up to 256 KB; null for binary files (a NUL byte in the first 4 KB).</summary>
-    public static string? ReadText(string path)
-    {
-        try
-        {
-            using var fs = new FileStream(PathUtil.ToLong(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var buf = new byte[MaxText];
-            int n = fs.Read(buf, 0, buf.Length);
-            if (Array.IndexOf(buf, (byte)0, 0, Math.Min(n, 4096)) >= 0) return null;
-            string s = new System.Text.UTF8Encoding(false).GetString(buf, 0, n);
-            return fs.Length > n ? s + "\n…" : s;
-        }
-        catch { return null; }
-    }
-
-    /// <summary>First page of a PDF through the Windows PDF renderer (built into Windows 10/11, no extra component).</summary>
-    private static async Task<BitmapImage?> RenderPdfFirstPage(string path)
-    {
-        try
-        {
-            var file = await global::Windows.Storage.StorageFile.GetFileFromPathAsync(path);
-            var doc = await global::Windows.Data.Pdf.PdfDocument.LoadFromFileAsync(file);
-            if (doc.PageCount == 0) return null;
-            using var page = doc.GetPage(0);
-            using var ms = new global::Windows.Storage.Streams.InMemoryRandomAccessStream();
-            await page.RenderToStreamAsync(ms, new global::Windows.Data.Pdf.PdfPageRenderOptions { DestinationWidth = 1400 });
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.StreamSource = System.IO.WindowsRuntimeStreamExtensions.AsStreamForRead(ms.GetInputStreamAt(0));
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.EndInit(); bmp.Freeze();
-            return bmp;
-        }
-        catch { return null; }
-    }
+    /// <summary>Text up to 256 KB; null for a binary file.</summary>
+    public static string? ReadText(string path) => PreviewFiles.ReadText(path, MaxText);
 }

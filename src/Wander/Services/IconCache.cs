@@ -326,6 +326,16 @@ public static class IconCache
         t.Start();
     }
 
+    /// <summary>The large picture Windows makes of a file (first image of a video, cover of an album…), or null.</summary>
+    public static System.Threading.Tasks.Task<ImageSource?> ThumbnailAsync(string path, int size)
+    {
+        var done = new System.Threading.Tasks.TaskCompletionSource<ImageSource?>();
+        var t = new Thread(() => { try { done.SetResult(LoadThumbnail(path, size)); } catch { done.SetResult(null); } }) { IsBackground = true, Name = "Wander.Thumbnail" };
+        t.SetApartmentState(ApartmentState.STA);
+        t.Start();
+        return done.Task;
+    }
+
     private static ImageSource? LoadThumbnail(string path, int size, bool icon = false)
     {
         var iid = typeof(NativeMethods.IShellItemImageFactory).GUID;

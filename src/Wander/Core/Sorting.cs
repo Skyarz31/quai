@@ -8,36 +8,13 @@ namespace Wander.Core;
 
 public static class Sorting
 {
-    /// <summary>Case-insensitive "natural" sort: file2 before file10.</summary>
-    public static int NaturalCompare(string a, string b)
+    /// <summary>Case-insensitive "natural" sort, like the Windows Explorer: file2 before file10, "été" among the "e" (see <see cref="NameOrder"/>).</summary>
+    public static int NaturalCompare(string a, string b) => NameOrder.Compare(a, b);
+
+    private static int ByName(FileItem x, FileItem y)
     {
-        int i = 0, j = 0;
-        while (i < a.Length && j < b.Length)
-        {
-            char ca = a[i], cb = b[j];
-            if (ca is >= '0' and <= '9' && cb is >= '0' and <= '9')
-            {
-                int si = i, sj = j;
-                while (si < a.Length && a[si] == '0') si++;
-                while (sj < b.Length && b[sj] == '0') sj++;
-                int ei = si, ej = sj;
-                while (ei < a.Length && a[ei] is >= '0' and <= '9') ei++;
-                while (ej < b.Length && b[ej] is >= '0' and <= '9') ej++;
-                int la = ei - si, lb = ej - sj;
-                if (la != lb) return la < lb ? -1 : 1;
-                for (int k = 0; k < la; k++)
-                    if (a[si + k] != b[sj + k]) return a[si + k] < b[sj + k] ? -1 : 1;
-                i = ei; j = ej;
-                continue;
-            }
-            if (ca != cb)
-            {
-                char ua = char.ToUpperInvariant(ca), ub = char.ToUpperInvariant(cb);
-                if (ua != ub) return ua < ub ? -1 : 1;
-            }
-            i++; j++;
-        }
-        return (a.Length - i).CompareTo(b.Length - j);
+        int c = x.NameKey.AsSpan().SequenceCompareTo(y.NameKey);
+        return c != 0 ? c : string.CompareOrdinal(x.Name, y.Name);
     }
 
     /// <summary>Folders first, then the chosen column, then the name.</summary>
@@ -60,8 +37,8 @@ public static class Sorting
             "deleted" => (x, y) => dir * Chain((x.Bin?.Deleted ?? default).CompareTo(y.Bin?.Deleted ?? default), x, y),
             "orig" => (x, y) => dir * Chain(string.Compare(x.Dir, y.Dir, StringComparison.OrdinalIgnoreCase), x, y),
             "size" => (x, y) => Folders(x, y) ?? dir * Chain(SizeKey(x).CompareTo(SizeKey(y)), x, y),
-            "type" => (x, y) => Folders(x, y) ?? dir * Chain(string.Compare(TypeKey(x), TypeKey(y), StringComparison.OrdinalIgnoreCase), x, y),
-            _ => (x, y) => Folders(x, y) ?? dir * NaturalCompare(x.Name, y.Name),
+            "type" => (x, y) => Folders(x, y) ?? dir * Chain(ByType(x, y), x, y),
+            _ => (x, y) => Folders(x, y) ?? dir * ByName(x, y),
         };
     }
 
@@ -73,7 +50,13 @@ public static class Sorting
     /// <summary>The size shown in the row: a folder has one only once it is computed (-1 until then).</summary>
     private static long SizeKey(FileItem f) => f.IsDir && !f.IsDrive ? f.FolderSize : f.Size;
 
-    private static string TypeKey(FileItem f) => f.IsDrive ? "" : f.Ext;
+    /// <summary>In the order of the names shown in the "Type" column, not of the extensions behind them; two extensions with the same type name stay apart.</summary>
+    private static int ByType(FileItem x, FileItem y)
+    {
+        if (x.IsDir || string.Equals(x.Ext, y.Ext, StringComparison.OrdinalIgnoreCase)) return 0;
+        int c = NameOrder.TypeKey(x).AsSpan().SequenceCompareTo(NameOrder.TypeKey(y));
+        return c != 0 ? c : string.Compare(x.Ext, y.Ext, StringComparison.OrdinalIgnoreCase);
+    }
 
     private static int? Folders(FileItem x, FileItem y)
     {
@@ -81,7 +64,7 @@ public static class Sorting
         return x.IsDir ? -1 : 1;
     }
 
-    private static int Chain(int primary, FileItem x, FileItem y) => primary != 0 ? primary : NaturalCompare(x.Name, y.Name);
+    private static int Chain(int primary, FileItem x, FileItem y) => primary != 0 ? primary : ByName(x, y);
 
     /// <summary>Below this, one thread is as fast.</summary>
     private const int ParallelFrom = 20_000;
@@ -117,6 +100,7 @@ public static class Sorting
     {
         int slices = items.Length < ParallelFrom ? 1 : (int)BitOperations.RoundUpToPowerOf2((uint)Math.Clamp(Environment.ProcessorCount, 2, 16));
         if (slices == 1) { Array.Sort(items, cmp); return items; }
+        Parallel.ForEach(items, i => _ = i.NameKey);
         var comparer = Comparer<FileItem>.Create(cmp);
         int Edge(int i) => (int)((long)items.Length * i / slices);
         Parallel.For(0, slices, i => Array.Sort(items, Edge(i), Edge(i + 1) - Edge(i), comparer));
