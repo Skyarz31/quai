@@ -113,6 +113,22 @@ public class SolidTests
         finally { if (Directory.Exists(link)) Directory.Delete(link); }
     }
 
+    /// <summary>Only the decision is asked for: nothing here is ever deleted, whatever the answer.</summary>
+    [Fact]
+    public void The_companion_refuses_every_spelling_of_a_system_place()
+    {
+        string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows), root = Path.GetPathRoot(win)!, pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        string?[] places =
+        {
+            win + @"\zz.txt", win.ToUpperInvariant() + @".\zz.txt", root + @"Windows\..\Windows\zz", root + "Windows/zz", root + @"WINDOWS \zz", @"\\?\" + win + @"\zz",
+            @"\\.\" + win + @"\zz", @"\\localhost\c$\Windows\zz", root, root.TrimEnd('\\'), "zz.txt", @"\zz.txt", root + "zz.txt:stream", pf, pf + @"\Wander", pf + @"\Wander\x", "", null,
+        };
+        foreach (var p in places) Assert.True(AdminCompanion.Refusal(new AdminRequest { Kind = "delete", Paths = { p! } }) != null, p ?? "null");
+        foreach (var kind in new[] { "", "run", "DELETE", "shell" }) Assert.NotNull(AdminCompanion.Refusal(new AdminRequest { Kind = kind, Paths = { root + "zz" } }));
+        foreach (var name in new[] { "", "..", @"..\up.txt", "a/b", "a:b", "nul" }) Assert.NotNull(AdminCompanion.Refusal(new AdminRequest { Kind = "file", Dest = Path.GetTempPath(), Name = name }));
+        Assert.NotNull(AdminCompanion.Refusal(new AdminRequest { Kind = "delete" }));
+    }
+
     [Fact]
     public void A_program_left_in_the_open_folder_does_not_replace_the_one_of_windows()
     {
