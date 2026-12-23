@@ -35,13 +35,15 @@ Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already
 - **Run (the Win+R equivalent)**: `Ctrl+Shift+R`, or type anything into the address bar or the palette: folder, program, `shell:startup`, `ms-settings:`, URL, `%APPDATA%` variables. History; `Ctrl+Shift+Enter` runs as administrator (Windows UAC prompt, never automatic).
 - **Command palette** `Ctrl+K`: every action; search ignores accents.
 - **Quick Look**: `Space` on a file shows it large (images, text, PDF first page, audio, video); arrows browse the folder.
-- **Search in subfolders** `Ctrl+E`: in-memory name index, instant results, this folder or the whole drive, wildcards `*` and `?`, and filters: `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, `content:word` (searches inside text files). Nothing is written to disk.
+- **Search in subfolders** `Ctrl+E`: in-memory name index, instant results, this folder or the whole drive, wildcards `*` and `?`, and filters: `type:image`, `ext:pdf`, `size:>10mb`, `date:week`, `content:word` (searches inside text files). Nothing is written to disk. The star keeps a search for next time.
+- **Synchronize two folders** (Tools menu or palette): what is missing or older on each side is shown first, then copied. Nothing is deleted, and a replaced file goes to the Recycle Bin.
+- **ZIP files** open like folders. Making and extracting them goes through the queue (progress, pause, cancel), and files dropped on a ZIP are added to it.
 - **Disk usage analysis** (Tools menu or palette): folders by size, the largest files, exact duplicate files (size, then 64 KB, then SHA-256), with a safe "move to Recycle Bin".
 - **Select by pattern** (`Num +` / `Num -`, `Num *` inverts), with the selection size in the status bar.
 - **Dual pane** `F3` (`Tab` switches pane, `F5`/`F6` copy/move to the other pane), pane comparison, and a **preview pane** `Alt+P`.
 - **Bulk rename** (`F2` on several items): find/replace, regular expressions, counter, pattern `{name}` `{n:3}` `{date}`, case, live preview, conflicts detected before anything is written.
 - **Undo / redo** `Ctrl+Z` / `Ctrl+Y`: copy, move, rename, create, Recycle Bin (real restore).
-- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts; optional byte by byte verification; operations interrupted by a crash can be resumed at the next start.
+- **Safer copies**: queue with progress, speed and time remaining, pause, cancel, conflicts. Different disks work at the same time, and waiting operations can be dragged to change their order. Optional byte by byte verification; operations interrupted by a crash can be resumed at the next start.
 - **Color labels**, **folder sizes**, **grouping** (type, date, size), optional columns (date created, dimensions, attributes), icon zoom (`Ctrl` + wheel), interface size.
 - **Back / Forward history**: right-click either button for the list of visited folders.
 - **Workspaces** (saved sets of tabs and panes), **custom keyboard shortcuts** (`%APPDATA%\Wander\keys.json`), **portable mode** (create an empty `portable.txt` next to `Wander.exe`: settings then live in a `data` folder beside it).
@@ -55,7 +57,9 @@ Measured on one PC, version 1.0.0 (1.2.2 for the 10 GB file), with files already
 - The **Open**, **Save as** and **Select folder** windows of other programs (Chrome, Word…) are Wander's own while Wander runs: the choice is handed back to the program as usual, nothing is installed in it. **Use the Windows window** gives one back to Windows when needed.
 - **Sort remembered per folder**, like the Explorer: sorting the Recycle Bin by date deleted does not change how other folders are sorted.
 - **Programs that open the Explorer themselves**, Win+E, This PC, the Recycle Bin and Network: they come up in Wander while it is the default and running, with the same file selected. The desktop, the taskbar and the Control Panel stay with Windows; `explorer.exe` itself is never changed. See [how it works](docs/HOW-IT-WORKS.md#what-it-replaces).
-- **Always ready** (optional): Wander starts with Windows without a window and stays near the clock when you close it.
+- **Always ready** (optional): Wander starts with Windows without a window and stays near the clock when you close it. Right-click its icon there, or in the taskbar, for your favorites.
+- **Check-up** (Settings): finds what is wrong and repairs it, tells which program slows the right-click menu down, and exports your settings for another PC.
+- **Files dragged from Outlook or a browser** can be dropped into a folder or on the sidebar.
 - **Administrator rights asked only once** (optional): a small separate companion changes protected files and replaces the file windows of administrator programs. A yellow message appears each time, and Wander itself stays a normal program. See [what it does and its risk](docs/HOW-IT-WORKS.md#administrator-rights-optional).
 - A file no application opens (`.env`, `.dll`…) shows the Windows **"Select an app"** picker instead of an error.
 - Paths longer than 260 characters, Unicode names, Windows reserved names refused cleanly. Permanent deletion only with `Shift+Del` + confirmation.
@@ -162,7 +166,7 @@ Measurements: `Wander.exe --bench <folder>` (see [PERF](docs/PERF.md)).
 
 ### Translations
 
-The source text is English and is its own key: `Tr("Open")`. Translations live in `src/Wander/Locales/<lang>.json` (12 languages); a unit test fails when a string has no French entry, and checks the placeholders of every language. A language may be partial: missing texts show in English. To add a language, add `Locales/xx.json`, one line in `Loc.Languages`, and a `release-notes/<version>/xx.md` file per release.
+The source text is English and is its own key: `Tr("Open")`. Translations live in `src/Wander/Locales/<lang>.json` (12 languages); a unit test fails when a string is missing in any of them, and checks the placeholders. A missing text would show in English. To add a language, add `Locales/xx.json`, one line in `Loc.Languages`, and a `release-notes/<version>/xx.md` file per release.
 
 ### Releasing
 
