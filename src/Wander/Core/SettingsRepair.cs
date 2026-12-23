@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Wander.Core;
 
@@ -10,6 +12,22 @@ namespace Wander.Core;
 /// </summary>
 internal static class SettingsRepair
 {
+    /// <summary>One setting of the wrong kind ("ShowHidden": "yes") loses that setting only: the whole file used to be thrown away with it.</summary>
+    public static AppSettings? Read(string text)
+    {
+        try { return JsonSerializer.Deserialize(text, SettingsJson.Default.AppSettings); }
+        catch (JsonException)
+        {
+            if (JsonNode.Parse(text) is not JsonObject all) return null;      // not JSON at all: the previous version of the file is used
+            foreach (var (name, value) in all.ToList())
+            {
+                try { JsonSerializer.Deserialize(new JsonObject { [name] = value?.DeepClone() }.ToJsonString(), SettingsJson.Default.AppSettings); }
+                catch (JsonException) { all.Remove(name); Wander.Services.ErrorLog.Add($"the setting {name} could not be read: back to its default"); }
+            }
+            return JsonSerializer.Deserialize(all.ToJsonString(), SettingsJson.Default.AppSettings);
+        }
+    }
+
     public static void Fix(AppSettings s)
     {
         var d = new AppSettings();
