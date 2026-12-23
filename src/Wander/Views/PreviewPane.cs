@@ -146,6 +146,13 @@ public sealed class PreviewPane : Grid
                 if (ct.IsCancellationRequested) return;
                 Detail(Tr("Contents"), counts);
             }
+            else if (CloudSync.IsOnlineOnly(it.FullPath))      // going through a folder must not download it; Space shows the file when asked
+            {
+                var there = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+                there.Children.Add(new Image { Source = IconCache.Large(it), Width = 96, Height = 96, Margin = new Thickness(0, 0, 0, 12) });
+                there.Children.Add(Muted(Tr("OneDrive: online only")));
+                _body.Children.Add(there);
+            }
             else if (ImageExts.Contains(it.Ext))
             {
                 var img = await Task.Run(() => PreviewFiles.LoadImage(it.FullPath, 900), ct);

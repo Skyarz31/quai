@@ -287,7 +287,7 @@ public sealed class SearchIndex
     }
 
     /// <summary>First line of the file containing the text (trimmed to 160 characters, prefixed by its line number), or null.</summary>
-    public static string? FindInFile(string path, string needle, CancellationToken ct) => FindInFile(path, needle, System.Text.Encoding.UTF8, ct);
+    public static string? FindInFile(string path, string needle, CancellationToken ct) => CloudSync.IsOnlineOnly(path) ? null : FindInFile(path, needle, System.Text.Encoding.UTF8, ct);
 
     private static string? FindInFile(string path, string needle, System.Text.Encoding encoding, CancellationToken ct)
     {

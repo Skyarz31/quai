@@ -119,6 +119,16 @@ public static class CloudSync
     private const uint Hidden = 0x2, System_ = 0x4, Directory_ = 0x10;
     private const uint RecallOnOpen = 0x40000, Pinned = 0x80000, RecallOnDataAccess = 0x400000;
 
+    /// <summary>
+    /// True for a file whose content is not on this PC: reading it would download it. Whatever Wander reads without being asked to
+    /// (previews, comparisons, searches) leaves such a file alone. Only its attributes are read here.
+    /// </summary>
+    public static bool IsOnlineOnly(string path)
+    {
+        uint a = GetFileAttributesW(PathUtil.ToLong(path));
+        return a != 0xFFFFFFFF && (a & Directory_) == 0 && (a & (RecallOnDataAccess | RecallOnOpen | 0x1000 /* offline */)) != 0;
+    }
+
     /// <summary>State of one item (a path inside a OneDrive folder).</summary>
     /// <remarks>
     /// Windows hides the reparse data of cloud placeholders from this process (it does not declare itself "placeholder aware",

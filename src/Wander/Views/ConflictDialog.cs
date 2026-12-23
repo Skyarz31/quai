@@ -66,11 +66,12 @@ public static class ConflictDialog
         Grid.SetColumn(there, 2); cards.Children.Add(there);
         stack.Children.Add(cards);
 
-        var same = Dialogs.Muted(c.SourceSize == c.DestSize ? Tr("Comparing their content…") : Tr("Their contents are different."), 13);
+        bool online = c.SourceSize == c.DestSize && (CloudSync.IsOnlineOnly(c.Source) || CloudSync.IsOnlineOnly(c.Dest));      // not downloaded to be compared
+        var same = Dialogs.Muted(online ? Tr("OneDrive: online only") : c.SourceSize == c.DestSize ? Tr("Comparing their content…") : Tr("Their contents are different."), 13);
         same.Margin = new Thickness(0, 12, 0, 0);
         stack.Children.Add(same);
         var stop = new OperationJob(OpKind.Copy, Array.Empty<string>());
-        if (c.SourceSize == c.DestSize) Compare();
+        if (c.SourceSize == c.DestSize && !online) Compare();
         async void Compare()
         {
             bool? equal = null;

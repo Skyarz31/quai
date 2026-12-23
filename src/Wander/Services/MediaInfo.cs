@@ -24,6 +24,7 @@ public static class MediaInfo
     /// <summary>"1920 × 1080", or null when the file is not a readable image.</summary>
     public static string? ReadImageSize(string path)
     {
+        if (CloudSync.IsOnlineOnly(path)) return null;
         try
         {
             using var fs = new FileStream(PathUtil.ToLong(path), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);

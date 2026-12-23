@@ -38,4 +38,21 @@ public class CloudReplaceTests
         }
         finally { CloudSync.RootsForTest(null); }
     }
+
+    /// <summary>A file that is only online is never read by a comparison or a search: that would download it.</summary>
+    [Fact]
+    public void A_file_only_online_is_not_downloaded_to_be_compared_or_searched()
+    {
+        using var t = new TempDir();
+        t.Write("a.txt", "zebra"); t.Write("b.txt", "zebra");
+        string a = t.Combine("a.txt"), b = t.Combine("b.txt");
+        var job = new OperationJob(OpKind.Copy, new[] { a });
+        Assert.False(CloudSync.IsOnlineOnly(b));
+        Assert.True(FileOperations.SameContent(job, a, b));
+        Assert.NotNull(SearchIndex.FindInFile(b, "zebra", default));
+        File.SetAttributes(b, FileAttributes.Offline);
+        Assert.True(CloudSync.IsOnlineOnly(b));
+        Assert.False(FileOperations.SameContent(job, a, b));
+        Assert.Null(SearchIndex.FindInFile(b, "zebra", default));
+    }
 }

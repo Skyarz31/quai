@@ -815,9 +815,11 @@ public static class FileOperations
     /// <summary>
     /// Every byte of both files must match (as sure as two SHA-256, without computing them). Checked before a replaced file is swapped in
     /// and before a move deletes its source. Several pieces at once between SSDs; a hard disk is read in order.
+    /// A file that is only online is not downloaded for that: it is not known to be the same.
     /// </summary>
     internal static bool SameContent(OperationJob job, string a, string b)
     {
+        if (CloudSync.IsOnlineOnly(a) || CloudSync.IsOnlineOnly(b)) return false;
         const int piece = 1 << 20;
         const FileShare share = FileShare.ReadWrite | FileShare.Delete;
         string la = PathUtil.ToLong(a), lb = PathUtil.ToLong(b);

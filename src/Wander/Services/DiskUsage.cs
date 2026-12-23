@@ -143,7 +143,7 @@ public static class DiskUsage
 
     private static string? Hash(string path, long limit, CancellationToken ct)
     {
-        try { return FileHash.Sha256(path, limit, ct); }
+        try { return CloudSync.IsOnlineOnly(path) ? null : FileHash.Sha256(path, limit, ct); }      // only online: takes no room here, and is not downloaded
         catch (OperationCanceledException) { throw; }
         catch { return null; }
     }
