@@ -54,6 +54,8 @@ public static class Sorting
         return column switch
         {
             "date" => (x, y) => Folders(x, y) ?? dir * Chain(x.Modified.CompareTo(y.Modified), x, y),
+            // Downloads: what came last, folders among the files. A replaced file can keep its old creation date, and an extracted one its old modification date.
+            Arrived => (x, y) => dir * Chain(Arrival(x).CompareTo(Arrival(y)), x, y),
             "created" => (x, y) => Folders(x, y) ?? dir * Chain(x.Created.CompareTo(y.Created), x, y),
             "deleted" => (x, y) => dir * Chain((x.Bin?.Deleted ?? default).CompareTo(y.Bin?.Deleted ?? default), x, y),
             "orig" => (x, y) => dir * Chain(string.Compare(x.Dir, y.Dir, StringComparison.OrdinalIgnoreCase), x, y),
@@ -62,6 +64,11 @@ public static class Sorting
             _ => (x, y) => Folders(x, y) ?? dir * NaturalCompare(x.Name, y.Name),
         };
     }
+
+    /// <summary>The order of the Downloads folder when it is sorted by date.</summary>
+    public const string Arrived = "arrived";
+
+    private static DateTime Arrival(FileItem f) => f.Created > f.Modified ? f.Created : f.Modified;
 
     /// <summary>The size shown in the row: a folder has one only once it is computed (-1 until then).</summary>
     private static long SizeKey(FileItem f) => f.IsDir && !f.IsDrive ? f.FolderSize : f.Size;

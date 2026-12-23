@@ -111,8 +111,14 @@ public static class IconCache
         {
             try
             {
-                if (key == "\\dir") { FolderIcon(); TypeNameFor("\\dir", true, ""); }
-                else { GenericFor(key); TypeNameFor(key, false, key); }
+                // Windows can refuse while it is busy: a few more tries, then the next row that needs this icon asks again
+                for (int i = 0; ; i++)
+                {
+                    if ((key == "\\dir" ? FolderIcon() : GenericFor(key)) != null) break;
+                    if (i == 5) { Warming.TryRemove(key, out byte _); break; }
+                    Thread.Sleep(40 << i);
+                }
+                TypeNameFor(key, key == "\\dir", key == "\\dir" ? "" : key);
             }
             catch { }
             Application.Current?.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => ExtWarmed?.Invoke(key));
@@ -246,8 +252,13 @@ public static class IconCache
     public static ImageSource? ForPath(string path) =>
         Reach.IsRemote(path) ? FolderIcon() : Ahead.TryRemove(path, out var ahead) && ahead.Task.Result is { } ready ? ready : LoadPath(path);
 
+    /// <summary>Windows prepares its list of icons at the first request of a program, and refuses the others that come at the same moment.
+    /// The common types are asked for together at the start: without this, .txt, .png, .pdf and .zip kept a blank page.</summary>
+    private static readonly Lazy<bool> Prepared = new(() => { try { return NativeMethods.FileIconInit(true); } catch { return false; } });
+
     private static ImageSource? Load(string path, uint flags, uint attrs, bool _)
     {
+        _ = Prepared.Value;
         var info = new NativeMethods.SHFILEINFO();
         IntPtr r = NativeMethods.SHGetFileInfo(path, attrs, ref info, (uint)Marshal.SizeOf<NativeMethods.SHFILEINFO>(), flags);
         if (r == IntPtr.Zero || info.hIcon == IntPtr.Zero) return null;

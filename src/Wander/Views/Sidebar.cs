@@ -25,6 +25,8 @@ public sealed class NavNode
     public int Depth { get; init; }
     public bool Expandable { get; init; }
     public bool Expanded { get; set; }
+    /// <summary>The arrow shows only when there is something to unfold.</summary>
+    public bool HasFolders { get; set; }
     public bool IsFavorite { get; init; }
     public string Section { get; init; } = "";
     /// <summary>Stable id of a built-in place ("desktop"...), used to hide and reorder it; empty for favorites and drives.</summary>
@@ -81,6 +83,7 @@ public sealed class Sidebar : Grid
         AppSettings.Changed += () => { };
         NavRow.ChevronClicked += OnChevron;
         WatchDrives();
+        LookForFolders();
         _ = LoadDrivesAsync();
     }
 
@@ -260,7 +263,7 @@ public sealed class Sidebar : Grid
                 if (there.Name != label) { there.Name = label; there.Row?.Redraw(there); }
                 continue;
             }
-            var node = new NavNode { Kind = NavKind.Folder, Name = label, Path = path, Section = "drives", Expandable = true };
+            var node = new NavNode { Kind = NavKind.Folder, Name = label, Path = path, Section = "drives", Expandable = true, HasFolders = true };
             // before the next drive that already has a row, or after the last row of the section
             var next = now.Skip(k + 1).Select(d => DriveRows().FirstOrDefault(n => n.Path == d.Path)).FirstOrDefault(n => n != null);
             int at = next != null ? _nodes.IndexOf(next) : _nodes.ToList().FindLastIndex(n => n.Section == "drives") + 1;
@@ -359,6 +362,7 @@ public sealed class Sidebar : Grid
         var expanded = _nodes.Where(n => n.Expanded).Select(n => n.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var drives = _nodes.Where(n => n.Section == "drives" && n.Depth == 0 && n.Kind == NavKind.Folder).ToList();
         Build();
+        LookForFolders();
         if (AppSettings.Current.SidebarHidden.Contains("drives")) { Reselect(); return; }
         if (drives.Count == 0) { _ = LoadDrivesAsync(); return; }
         foreach (var d in drives) d.Expanded = false;       // their folders are not put back
@@ -366,10 +370,44 @@ public sealed class Sidebar : Grid
         Reselect();
     }
 
+    private bool _looking, _lookAgain;
+
+    /// <summary>Finds out which rows have folders inside, on a side thread. A drive or a folder of the network always keeps its arrow: asking could take long.</summary>
+    private async void LookForFolders()
+    {
+        if (_looking) { _lookAgain = true; return; }
+        _looking = true;
+        try
+        {
+            do
+            {
+                _lookAgain = false;
+                bool hidden = AppSettings.Current.ShowHidden;
+                var rows = _nodes.Where(n => n.Kind == NavKind.Folder && n.Expandable).ToList();
+                var found = await Task.Run(() => rows.Select(n => n.Section == "drives" && n.Depth == 0 || HasFolders(n.Path, hidden)).ToList());
+                for (int i = 0; i < rows.Count; i++)
+                {
+                    if (rows[i].HasFolders == found[i]) continue;
+                    rows[i].HasFolders = found[i];
+                    rows[i].Row?.Redraw(rows[i]);
+                }
+            } while (_lookAgain);
+        }
+        finally { _looking = false; }
+    }
+
+    internal static bool HasFolders(string path, bool hidden)
+    {
+        if (Reach.IsRemote(path)) return true;
+        try { return Directory.EnumerateDirectories(path, "*", new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = hidden ? 0 : FileAttributes.Hidden | FileAttributes.System }).Any(); }
+        catch { return false; }
+    }
+
     public void SetCurrent(string path)
     {
         _current = path;
         Reselect();
+        LookForFolders();
     }
 
     private void Reselect()
@@ -430,8 +468,9 @@ public sealed class Sidebar : Grid
             i++;
             _nodes.Insert(i, new NavNode { Kind = NavKind.Folder, Name = System.IO.Path.GetFileName(d), Path = d, Depth = n.Depth + 1, Section = n.Section, Expandable = true });
         }
-        if (dirs.Count == 0) { n.Expanded = false; Refresh(n); }
+        if (dirs.Count == 0) { n.Expanded = false; n.HasFolders = false; Refresh(n); }
         Reselect();
+        LookForFolders();
     }
 
     private void Refresh(NavNode n)
@@ -784,7 +823,7 @@ public sealed class NavRow : Grid
         _text.Text = n.Name;
         _text.ToolTip = n.FullName ?? (n.Depth == 0 && n.Name.Length > 18 ? n.Name : null);   // long names (OneDrive - <organization>) are cut: show them whole on hover
         _indent.Width = n.Depth * 14;
-        _chev.Visibility = n.Expandable ? Visibility.Visible : Visibility.Hidden;
+        _chev.Visibility = n.Expandable && (n.HasFolders || n.Expanded) ? Visibility.Visible : Visibility.Hidden;
         _arrow.RenderTransform = new RotateTransform(n.Expanded ? 90 : 0);
         if (n.Glyph != null) { _glyph.Text = n.Glyph; _glyph.Visibility = Visibility.Visible; _icon.Visibility = Visibility.Collapsed; return; }
         _glyph.Visibility = Visibility.Collapsed;

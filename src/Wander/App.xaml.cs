@@ -19,8 +19,8 @@ public partial class App : Application
     internal static bool Quitting;
     private static TrayIcon? _tray;
 
-    /// <summary>Closing the window hides it instead (setting "Stay ready in the background").</summary>
-    internal static bool StaysReady => !Quitting && (Secondary ? Environment.GetEnvironmentVariable("WANDER_READY_TEST") != null : AppSettings.Current.StayReady);
+    /// <summary>Closing the window hides it instead (setting "Stay ready in the background"). Not for a "New window": nothing could bring it back.</summary>
+    internal static bool StaysReady => !Quitting && (Secondary ? Environment.GetEnvironmentVariable("WANDER_READY_TEST") != null : UseSingleInstance && AppSettings.Current.StayReady);
 
     public static void Quit()
     {
@@ -125,22 +125,23 @@ public partial class App : Application
         Wander.Services.WinEKey.Pressed += () => Dispatcher.BeginInvoke(() => w.OpenFromOutside(""));
         void SyncCatcher()
         {
-            bool on = Secondary ? Environment.GetEnvironmentVariable("WANDER_CATCH_TEST") != null : AppSettings.Current.DefaultHandler;
+            bool on = SystemWatch.Leading && (Secondary ? Environment.GetEnvironmentVariable("WANDER_CATCH_TEST") != null : AppSettings.Current.DefaultHandler);
             if (on) { Wander.Services.ExplorerCatcher.Start(); Wander.Services.WinEKey.Start(); }
             else { Wander.Services.ExplorerCatcher.Stop(); Wander.Services.WinEKey.Stop(); }
         }
-        SyncCatcher();
         AppSettings.Changed += SyncCatcher;
         // the Windows Open / Save as windows of other programs: Wander shows its own instead
         Wander.Services.DialogCatcher.Caught += d => new Wander.Views.FileDialogWindow(d).Show();
         if (Secondary && uint.TryParse(Environment.GetEnvironmentVariable("WANDER_DIALOG_TEST"), out uint testPid)) Wander.Services.DialogCatcher.OnlyProcess = testPid;
         void SyncDialogs()
         {
-            bool on = Secondary ? Wander.Services.DialogCatcher.OnlyProcess != 0 : AppSettings.Current.WanderFileDialogs;
+            bool on = SystemWatch.Leading && (Secondary ? Wander.Services.DialogCatcher.OnlyProcess != 0 : AppSettings.Current.WanderFileDialogs);
             if (on) Wander.Services.DialogCatcher.Start(); else Wander.Services.DialogCatcher.Stop();
         }
-        SyncDialogs();
         AppSettings.Changed += SyncDialogs;
+        // one Wander at a time answers for Windows, however many run
+        SystemWatch.Start(SingleInstance.Id + ".watch" + (Secondary ? ".test" + Wander.Services.DialogCatcher.OnlyProcess : ""), () => Dispatcher.BeginInvoke(() => { SyncCatcher(); SyncDialogs(); }));
+        if (UseSingleInstance) _ = Leftovers.StopAllAsync();
         TrimWhenIdle();
     }
 

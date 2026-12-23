@@ -378,7 +378,24 @@ public sealed partial class MainWindow
     {
         newName = newName.Trim();
         if (newName == item.Name) return;
-        string oldName = item.Name;
+        string oldName = item.Name, taken = Path.Combine(item.Dir, newName);
+        if (!string.Equals(newName, oldName, StringComparison.OrdinalIgnoreCase) && PathUtil.ValidateName(newName) == null && PathUtil.Exists(taken) && !SameItem.Is(item.FullPath, taken))
+        {
+            string free = PathUtil.UniqueName(item.Dir, newName, item.IsDir);
+            switch (Dialogs.AskNameTaken(this, newName, Directory.Exists(PathUtil.ToLong(taken)), free))
+            {
+                case ConflictChoice.KeepBoth: newName = free; break;
+                case ConflictChoice.Replace:
+                    string from = item.FullPath;
+                    string? failed = await Task.Run(() => ReplaceUndo.Replace(from, taken));
+                    if (failed != null) { Toast.Show(failed, true); return; }
+                    _view.ApplyRename(item, newName);
+                    LabelStore.Move(from, taken);
+                    _undo.Push(new ReplaceUndo(from, taken));
+                    return;
+                default: return;
+            }
+        }
         string? err = FileOperations.Rename(item.FullPath, newName);
         if (err != null && FileOperations.LackedRights && await AdminCompanion.AskAsync(new AdminRequest { Kind = "rename", Paths = { item.FullPath }, Name = newName }) is { } renamed)
         {

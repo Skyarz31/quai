@@ -459,6 +459,22 @@ public sealed partial class MainWindow : Window
         t.Start();
     }
 
+    /// <summary>An operation runs or waits for its turn (a paused one is offered again at the next start).</summary>
+    private bool Working => _queue.Jobs.Any(j => !j.IsFinished) && !_queue.Jobs.Any(j => j.State == JobState.Paused);
+
+    private void QuitWhenDone()
+    {
+        var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        t.Tick += (_, _) =>
+        {
+            if (IsVisible) { t.Stop(); return; }
+            if (Working) return;
+            t.Stop();
+            App.Quit();
+        };
+        t.Start();
+    }
+
     private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         var s = AppSettings.Current;
@@ -469,6 +485,7 @@ public sealed partial class MainWindow : Window
         s.DualPane = _dual; s.RightPath = _tabR.Path;
         AppSettings.Save();
         if (App.StaysReady) { e.Cancel = true; Hide(); App.Trim(); return; }   // stays near the clock
+        if (!App.Quitting && Working) { e.Cancel = true; Hide(); QuitWhenDone(); return; }   // a copy under way is finished first
         _viewL.Detach(); _viewR.Detach();
     }
 

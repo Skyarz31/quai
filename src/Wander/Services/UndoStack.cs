@@ -233,6 +233,40 @@ public sealed class RecycleUndo : UndoAction
     }
 }
 
+/// <summary>A rename that took the place of another item: undo = put the old name back, then the replaced item out of the Recycle Bin.</summary>
+public sealed class ReplaceUndo : UndoAction
+{
+    private readonly string _from, _to;
+    private bool _named;      // the old name is back already: a second try only looks for the replaced item
+    public ReplaceUndo(string from, string to) { _from = from; _to = to; }
+    public override string Description => Tr("Rename “{0}”", Path.GetFileName(_from));
+
+    /// <summary>The item at <paramref name="to"/> goes to the Recycle Bin, never away for good; it comes back if the rename fails. Null when all went well.</summary>
+    public static string? Replace(string from, string to)
+    {
+        if (!PathUtil.Exists(from)) return Tr("“{0}” no longer exists.", Path.GetFileName(from));
+        if (PathUtil.Exists(to))
+        {
+            FileOperations.RecycleNow(new[] { to });
+            if (PathUtil.Exists(to)) return Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(to));
+        }
+        string? err = FileOperations.Rename(from, Path.GetFileName(to));
+        if (err != null) RecycleBin.Restore(new[] { to });
+        return err;
+    }
+
+    public override string? Undo()
+    {
+        if (!_named && FileOperations.Rename(_to, Path.GetFileName(_from)) is { } err) return err;
+        _named = true;
+        if (RecycleBin.Restore(new[] { _to }).Count > 0) return Tr("“{0}” was not found in the Recycle Bin (emptied?).", Path.GetFileName(_to));
+        _named = false;
+        return null;
+    }
+
+    public override string? Redo() => Replace(_from, _to);
+}
+
 /// <summary>Restore from the Recycle Bin, read directly from disk (see <see cref="RecycleBinStore"/>).</summary>
 public static class RecycleBin
 {

@@ -37,6 +37,13 @@ public sealed class TrayIcon : IDisposable
         _added = Shell_NotifyIconW(0 /* NIM_ADD */, ref d);
     }
 
+    /// <summary>Takes away the icon of another Wander (see <see cref="Leftovers"/>).</summary>
+    internal static void Remove(IntPtr window)
+    {
+        var d = new NOTIFYICONDATAW { cbSize = Marshal.SizeOf<NOTIFYICONDATAW>(), hWnd = window, uID = 1 };
+        Shell_NotifyIconW(2 /* NIM_DELETE */, ref d);
+    }
+
     private NOTIFYICONDATAW Data() => new()
     {
         cbSize = Marshal.SizeOf<NOTIFYICONDATAW>(), hWnd = _src.Handle, uID = 1, uCallbackMessage = WM_APP_TRAY, hIcon = _icon,

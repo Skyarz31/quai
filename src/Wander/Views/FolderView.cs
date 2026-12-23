@@ -210,7 +210,7 @@ public sealed partial class FolderView : Grid
         {
             try
             {
-                string sortCol = SortColumn; bool sortDesc = SortDescending;
+                string sortCol = OrderOf(path, SortColumn); bool sortDesc = SortDescending;
                 if (remote && !FolderReader.IsVirtual(path))
                 {
                     // everything that asks the other computer happens here: it may be off, and take 40 s to say so
@@ -252,7 +252,7 @@ public sealed partial class FolderView : Grid
         }
         _all.Clear();
         _all.AddRange(items);
-        if (Grouping.IsActive(Group)) Sorting.Sort(_all, SortColumn, SortDescending, Group);
+        if (Grouping.IsActive(Group)) Sorting.Sort(_all, OrderOf(_path, SortColumn), SortDescending, Group);
         RebuildIndex();
         ReplaceShown();
         _loaded = true;
@@ -440,7 +440,7 @@ public sealed partial class FolderView : Grid
     {
         SortColumn = column; SortDescending = descending;
         var map = AppSettings.Current.FolderSorts;
-        if (column == "name" && !descending) map.Remove(_path);
+        if ((column, descending) == DefaultSort(_path)) map.Remove(_path);
         else
         {
             if (!map.ContainsKey(_path) && map.Count >= 500) map.Remove(map.Keys.First());   // keeps the file small
@@ -450,9 +450,18 @@ public sealed partial class FolderView : Grid
         SortChanged?.Invoke(column);                     // the window resorts this view
     }
 
+    /// <summary>By name; the Downloads folder shows what came last first.</summary>
+    internal static (string Column, bool Descending) DefaultSort(string path) => IsDownloads(path) ? ("date", true) : ("name", false);
+
+    /// <summary>By date, Downloads is in order of arrival (see <see cref="Sorting.Arrived"/>).</summary>
+    internal static string OrderOf(string path, string column) => column == "date" && IsDownloads(path) ? Sorting.Arrived : column;
+
+    private static readonly string DownloadsPath = System.IO.Path.TrimEndingDirectorySeparator(Known.Downloads);
+    private static bool IsDownloads(string path) => string.Equals(System.IO.Path.TrimEndingDirectorySeparator(path), DownloadsPath, StringComparison.OrdinalIgnoreCase);
+
     private void LoadSort(string path)
     {
-        SortColumn = "name"; SortDescending = false;
+        (SortColumn, SortDescending) = DefaultSort(path);
         if (!AppSettings.Current.FolderSorts.TryGetValue(path, out var v) || string.IsNullOrEmpty(v)) return;
         int bar = v.IndexOf('|');
         string col = bar < 0 ? v : v.Substring(0, bar);
@@ -466,7 +475,7 @@ public sealed partial class FolderView : Grid
         if (!_loaded) return;
         var s = AppSettings.Current;
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        Sorting.Sort(_all, SortColumn, SortDescending, Group);
+        Sorting.Sort(_all, OrderOf(_path, SortColumn), SortDescending, Group);
         ReplaceShown();
         if (keep.Count > 0) _list.Select(_items.Where(it => keep.Contains(it.Name)).ToList());
         if (_current != null && _items.Contains(_current)) MoveTo(_current, _anchor);
@@ -487,7 +496,7 @@ public sealed partial class FolderView : Grid
                 if (Keyboard.FocusedElement is TextBox || Mouse.LeftButton == MouseButtonState.Pressed) return;     // not while renaming or dragging: next time
                 _sizeTimer.Stop();
                 if (!_loaded || SortColumn != "size") return;
-                var order = Sorting.Comparer(SortColumn, SortDescending, Group);
+                var order = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
                 bool sorted = true;
                 for (int i = 1; i < _all.Count && sorted; i++) sorted = order(_all[i - 1], _all[i]) <= 0;
                 if (sorted) return;
@@ -1234,10 +1243,11 @@ public sealed partial class FolderView : Grid
         _byName.Remove(item.Name);
         _all.Remove(item);
         bool shown = _items.Remove(item);
+        if (_byName.TryGetValue(newName, out var replaced) && !ReferenceEquals(replaced, item)) RemoveItem(replaced);      // the file it takes the place of
         item.Rename(newName);
         _byName[newName] = item;
         item.Icon = null;
-        var cmp = Sorting.Comparer(SortColumn, SortDescending, Group);
+        var cmp = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
         _all.Insert(Sorting.InsertIndex(_all, item, cmp), item);
         if (shown || (_filter.Length > 0 && newName.Contains(_filter, StringComparison.CurrentCultureIgnoreCase)))
             _items.Insert(Sorting.InsertIndex(_items, item, cmp), item);
@@ -1277,7 +1287,7 @@ public sealed partial class FolderView : Grid
 
     private void InsertItem(FileItem it)
     {
-        var cmp = Sorting.Comparer(SortColumn, SortDescending, Group);
+        var cmp = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
         _byName[it.Name] = it;
         _all.Insert(Sorting.InsertIndex(_all, it, cmp), it);
         if (Passes(it))
@@ -1375,10 +1385,14 @@ public sealed partial class FolderView : Grid
             bool isDir = info is DirectoryInfo;
             if (existing != null && existing.IsDir == isDir)
             {
+                // Downloads: a file downloaded again over the old one has just arrived, it goes back to the top
+                bool again = OrderOf(_path, SortColumn) == Sorting.Arrived && existing.Modified != info.LastWriteTime && _all.IndexOf(existing) > 0 && !_list.SelectedItems.Contains(existing);
                 existing.Attributes = info.Attributes;
+                if (again) RemoveItem(existing);
                 existing.Modified = info.LastWriteTime;
                 existing.Size = info is FileInfo f ? f.Length : -1;
                 existing.Touch();
+                if (again) InsertItem(existing);
             }
             else
             {

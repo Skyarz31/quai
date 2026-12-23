@@ -27,6 +27,9 @@ internal static class NativeMethods
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     public static extern IntPtr SHGetFileInfo(string path, uint attrs, ref SHFILEINFO info, uint cb, uint flags);
 
+    [DllImport("shell32.dll", EntryPoint = "#660")]
+    public static extern bool FileIconInit([MarshalAs(UnmanagedType.Bool)] bool restoreCache);
+
     [DllImport("user32.dll")]
     public static extern bool DestroyIcon(IntPtr h);
 

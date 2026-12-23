@@ -132,6 +132,34 @@ public static class Dialogs
         return tcs.Task;
     }
 
+    /// <summary>The name typed for a file or folder is taken by another one: replace it, keep both, or cancel (null).</summary>
+    public static ConflictChoice? AskNameTaken(Window? owner, string name, bool isDir, string free)
+    {
+        var w = Create(owner, isDir ? Tr("Folder already exists") : Tr("File already exists"), 500);
+        var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
+        stack.Children.Add(new TextBlock { Text = Tr("“{0}” already exists in this folder.", name), TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = FontWeights.SemiBold });
+        var what = Muted(Tr("Replace: the existing one goes to the Recycle Bin.") + "\n" + Tr("Keep both: yours is named “{0}”.", free));
+        what.Margin = new Thickness(0, 10, 0, 0);
+        stack.Children.Add(what);
+        ConflictChoice? picked = null;
+        var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+        Button B(string text, string style, ConflictChoice? choice, bool isDefault = false, bool isCancel = false)
+        {
+            var b = MakeButton(text, (Style)Application.Current.Resources[style], isDefault, isCancel);
+            b.Click += (_, _) => { picked = choice; w.Close(); };
+            buttons.Children.Add(b);
+            return b;
+        }
+        B(Tr("Cancel"), "WanderButton", null, isCancel: true);
+        var both = B(Tr("Keep both"), "WanderButton", ConflictChoice.KeepBoth, isDefault: true);
+        B(Tr("Replace"), "AccentButton", ConflictChoice.Replace);
+        stack.Children.Add(buttons);
+        w.Content = stack;
+        w.Loaded += (_, _) => both.Focus();
+        w.ShowDialog();
+        return picked;
+    }
+
     /// <summary>Single-line text input (name of a favorite, of a folder…).</summary>
     public static string? Prompt(Window? owner, string title, string label, string initial = "")
     {
