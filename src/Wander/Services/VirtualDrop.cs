@@ -28,6 +28,8 @@ internal static class VirtualDrop
     public static List<string> Save(System.Windows.IDataObject data)
     {
         if (data is not IComData com || data.GetData(Descriptor) is not MemoryStream list) return new();
+        try { foreach (var old in Directory.Exists(Root) ? Directory.GetDirectories(Root) : Array.Empty<string>()) if (Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddDays(-1)) Forget(old); }     // left by a power cut
+        catch (IOException) { }
         string dir = Path.Combine(Root, Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(dir);
         try

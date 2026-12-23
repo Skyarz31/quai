@@ -119,11 +119,13 @@ public sealed partial class MainWindow
     /// <summary>Selected items that file commands (copy, delete, rename…) may act on. Computers and shares of the Network are never targets.</summary>
     private List<FileItem> Targets() => _view.IsVirtual && !_view.IsRecycleBin && !_view.IsThisPc ? new() : _view.Selected.Where(i => !i.IsDrive).ToList();
 
-    private void Enqueue(OperationJob job)
+    /// <param name="asker">The Open or Save window it was asked from: questions are shown above it while it is open.</param>
+    internal void Enqueue(OperationJob job, Window? asker = null)
     {
-        job.ResolveConflict = info => ConflictDialog.AskFile(this, info, job.Kind == OpKind.Move);
+        Window Above() => asker is { IsVisible: true } ? asker : this;
+        job.ResolveConflict = info => Dispatcher.Invoke(() => ConflictDialog.AskFile(Above(), info, job.Kind == OpKind.Move));
         job.SpaceShort = (need, free) => Dispatcher.BeginInvoke(() => Toast.Show(Tr("Not enough room on {0}: {1} needed, {2} free.", System.IO.Path.GetPathRoot(job.DestDir)!.TrimEnd('\\'), Format.Size(need), Format.Size(free)), true));
-        job.ResolveFolder = info => ConflictDialog.AskFolder(this, info);
+        job.ResolveFolder = info => Dispatcher.Invoke(() => ConflictDialog.AskFolder(Above(), info));
         job.Replaced = new ReplacedFiles();
         job.Verify = AppSettings.Current.VerifyCopies;
         job.Finished += OnJobFinished;

@@ -1152,12 +1152,22 @@ public sealed partial class FolderView : Grid
         return paths.Any(p => p.Equals(file, StringComparison.OrdinalIgnoreCase) || PathUtil.IsSubPath(p, file)) ? DragDropEffects.None : DragDropEffects.Copy & e.AllowedEffects;
     }
 
+    /// <summary>Whether files of a program that does not have them on the disk can be dropped here (a message of Outlook, a picture of a web page).</summary>
+    public bool TakesOutside { get; set; } = true;
+
+    /// <summary>Those files, written to the disk. Empty: they could not be, and the user was told why.</summary>
+    internal static string[] Receive(IDataObject data)
+    {
+        try { return VirtualDrop.Save(data).ToArray(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException) { Toast.Show(Tr("These files could not be received: {0}", ex.Message), true); return Array.Empty<string>(); }
+    }
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         e.Handled = true;
         e.Effects = DragDropEffects.None;
         ClearDropHighlight();
-        bool outside = VirtualDrop.Has(e.Data);
+        bool outside = TakesOutside && VirtualDrop.Has(e.Data);
         if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         string target = DropTarget(e, out var folder);
         if (target.Length == 0) return;
@@ -1190,17 +1200,11 @@ public sealed partial class FolderView : Grid
     {
         e.Handled = true;
         ClearDropHighlight();
-        bool outside = VirtualDrop.Has(e.Data);
+        bool outside = TakesOutside && VirtualDrop.Has(e.Data);
         if (!outside && !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         string target = DropTarget(e, out _);
         if (target.Length == 0) return;
-        string[] paths;
-        if (outside)
-        {
-            try { paths = VirtualDrop.Save(e.Data).ToArray(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException or InvalidCastException or NotImplementedException) { Toast.Show(Tr("These files could not be received: {0}", ex.Message), true); return; }
-        }
-        else paths = (string[])e.Data.GetData(DataFormats.FileDrop);
+        string[] paths = outside ? Receive(e.Data) : (string[])e.Data.GetData(DataFormats.FileDrop);
         var fx = outside ? DragDropEffects.Copy : EffectOf(paths, target, e);
         if (fx == DragDropEffects.None || paths.Length == 0) return;
         e.Effects = fx;

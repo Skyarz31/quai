@@ -717,11 +717,18 @@ public sealed class Sidebar : Grid
         return c?.DataContext as NavNode;
     }
 
+    public bool TakesOutside { get; set; } = true;
+
     private void OnDragOver(object sender, DragEventArgs e)
     {
         if (TryReorderDrag(e, drop: false)) return;
         e.Handled = true;
         e.Effects = DragDropEffects.None;
+        if (TakesOutside && VirtualDrop.Has(e.Data))
+        {
+            if (DropNode(e) is { Kind: NavKind.Folder } to && !FolderReader.IsVirtual(to.Path)) e.Effects = DragDropEffects.Copy & e.AllowedEffects;
+            return;
+        }
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
         var n = DropNode(e);
@@ -738,6 +745,11 @@ public sealed class Sidebar : Grid
     {
         if (TryReorderDrag(e, drop: true)) return;
         e.Handled = true;
+        if (TakesOutside && VirtualDrop.Has(e.Data))
+        {
+            if (DropNode(e) is { Kind: NavKind.Folder } to && !FolderReader.IsVirtual(to.Path) && FolderView.Receive(e.Data) is { Length: > 0 } got) DropRequested?.Invoke(got, to.Path, DragDropEffects.Copy);
+            return;
+        }
         if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
         var paths = (string[])e.Data.GetData(DataFormats.FileDrop);
         var n = DropNode(e);

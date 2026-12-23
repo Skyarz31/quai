@@ -145,6 +145,8 @@ public sealed partial class FileDialogWindow : Window
         _view.StateChanged += OnSelection;
         _view.SortChanged += _ => _view.Resort();
         _view.RenameRequested += OnRename;
+        _view.ContextMenuRequested += (item, _) => ShowMenu(item);
+        _view.TakesOutside = _side.TakesOutside = false;      // nothing is copied by a drop here
         _view.DropRequested += (paths, _, _) => PickDropped(paths);
         _side.DropRequested += (paths, _, _) => PickDropped(paths);
         AppSettings.Changed += ApplyView;
@@ -200,6 +202,23 @@ public sealed partial class FileDialogWindow : Window
         if (act.StartsWith("name:")) { _name.Text = act[5..]; await AcceptAsync(); }
         else if (act.StartsWith("pick:")) { _view.SelectByName(act[5..]); await System.Threading.Tasks.Task.Delay(300); await AcceptAsync(); }
         else if (act.StartsWith("replace:")) { _replaceForTest = true; _name.Text = act[8..]; await AcceptAsync(); }
+        else if (act.StartsWith("menu:"))
+        {
+            _menuInViewForTest = true;
+            if (act.Length > 5) _view.SelectByName(act[5..]);
+            ShowMenu(act.Length > 5 ? _view.Selected.FirstOrDefault() : null);
+            if (report.Length > 0) File.AppendAllText(report, "menu " + string.Join(" | ", BuildMenu(act.Length > 5 ? _view.Selected : new()).Items.OfType<MenuItem>().Select(i => i.Header + (i.IsEnabled ? "" : " (off)"))) + "\n");
+            await System.Threading.Tasks.Task.Delay(4000);
+            CancelAndClose();
+        }
+        else if (act.StartsWith("trash:"))
+        {
+            _view.SelectByName(act[6..]);
+            Delete(_view.Selected);
+            await System.Threading.Tasks.Task.Delay(2500);
+            if (report.Length > 0) File.AppendAllText(report, "after trash " + DescribeForTest() + "\n");
+            CancelAndClose();
+        }
         else if (act == "cancel") CancelAndClose();
         else if (act == "windows") GiveBack();
         if (report.Length > 0) File.AppendAllText(report, $"acted {act}: native_alive={_d.Alive}\n");

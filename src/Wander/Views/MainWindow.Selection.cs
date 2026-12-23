@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     {
         static string Real(string p) => FolderReader.IsVirtual(p) || !Directory.Exists(p) ? "" : p;
         string one = _view.Selected is [{ IsDir: true } d] ? d.FullPath : _view.Path;
-        SyncWindow.Show(this, Real(_dual ? _viewL.Path : one), _dual ? Real(_viewR.Path) : "", Enqueue);
+        SyncWindow.Show(this, Real(_dual ? _viewL.Path : one), _dual ? Real(_viewR.Path) : "", j => Enqueue(j));
     }
 
     private void ShowDiskUsage() => ShowDiskUsage(false);

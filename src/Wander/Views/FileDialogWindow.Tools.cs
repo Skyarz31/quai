@@ -72,6 +72,13 @@ public sealed partial class FileDialogWindow
         if (mods == ModifierKeys.Control && e.Key == Key.F) { _filter.Focus(); _filter.SelectAll(); return true; }
         if (mods == ModifierKeys.Control && e.Key == Key.L || mods == ModifierKeys.None && e.Key == Key.F4) { _crumb.BeginEdit(); return true; }
         if (mods == ModifierKeys.None && e.Key == Key.F5) { _view.Refresh(); return true; }
+        if (!inText && !FolderReader.IsVirtual(_view.Path))
+        {
+            var sel = _view.Selected.Where(i => !i.IsDrive).ToList();
+            if (mods == ModifierKeys.Control && e.Key == Key.V) { Paste(); return true; }
+            if (sel.Count > 0 && mods == ModifierKeys.Control && e.Key is (Key.C or Key.X)) { ToClipboard(sel.Select(i => i.FullPath).ToList(), e.Key == Key.X); return true; }
+            if (sel.Count > 0 && mods == ModifierKeys.None && e.Key == Key.Delete) { Delete(sel); return true; }
+        }
         if (mods == ModifierKeys.None && e.Key == Key.F2 && !inText && _view.Selected is [{ IsDrive: false } one]) { _view.BeginRename(one); return true; }
         if (mods == ModifierKeys.None && e.Key == Key.Escape && _filter.IsKeyboardFocused && _filter.Text.Length > 0) { _filter.Text = ""; _view.FocusList(); return true; }
         return false;
