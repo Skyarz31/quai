@@ -652,6 +652,7 @@ public class SearchIndexTests
     }
 }
 
+[Collection("labels")]
 public class LabelStoreTests
 {
     [Fact]
