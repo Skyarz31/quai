@@ -396,6 +396,29 @@ internal static class FastCopy
         return full.Length < 3 || full[1] != ':' ? null : char.ToUpperInvariant(full[0]);
     }
 
+    private static readonly ConcurrentDictionary<char, string> Disks = new();
+
+    /// <summary>The disk a path is on: two drives cut from one disk are the same one. A network folder: its computer.</summary>
+    internal static string DiskOf(string path)
+    {
+        if (Letter(path) is not { } l) return @"\\" + PathUtil.Plain(path).TrimStart('\\').Split('\\')[0].ToLowerInvariant();
+        return Disks.GetOrAdd(l, letter =>
+        {
+            try
+            {
+                var type = new DriveInfo(letter + ":").DriveType;
+                using var h = CreateFileW($@"\\.\{letter}:", 0, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                var answer = new int[3];      // STORAGE_DEVICE_NUMBER: type, number, partition
+                if (type != DriveType.Network && !h.IsInvalid && DeviceIoControl(h, 0x2D1080, new long[1], 0, answer, 12, out _, IntPtr.Zero)) return answer[0] + ":" + answer[1];
+            }
+            catch { }
+            return letter.ToString();
+        });
+    }
+
+    /// <summary>A letter can be given to another disk: asked again after a change.</summary>
+    internal static void ForgetDisks() => Disks.Clear();
+
     private static readonly ConcurrentDictionary<char, bool> Solid = new();
 
     /// <summary>A local drive that says it has no seek penalty (SSD). Unknown, network and USB sticks that do not answer: false.</summary>

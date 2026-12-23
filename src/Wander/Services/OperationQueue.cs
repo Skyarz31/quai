@@ -132,6 +132,24 @@ public sealed class OperationJob
     internal Action<OperationJob>? Work { get; init; }
     /// <summary>The file or the folder such a job has made; empty while there is none.</summary>
     public string Made { get; internal set; } = "";
+    /// <summary>The disks it uses (see the queue).</summary>
+    internal HashSet<string>? Disks;
+    private HashSet<string>? _places;
+    /// <summary>What it reads, writes or removes, on the real location.</summary>
+    internal HashSet<string> Places
+    {
+        get
+        {
+            if (_places != null) return _places;
+            var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in Sources)
+            {
+                all.Add(Plain(SameItem.RealPath(s) ?? s));
+                if (DestDir.Length > 0) all.Add(Plain(System.IO.Path.Combine(SameItem.RealPath(DestDir) ?? DestDir, System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(s)))));
+            }
+            return _places = all;
+        }
+    }
     /// <summary>What such a job could not put in the archive, or take out of it.</summary>
     public List<string> LeftOut { get; } = new();
     /// <summary>Between two pieces of work: waits while the job is paused, stops it when it is canceled, counts what is done.</summary>
@@ -215,14 +233,18 @@ public sealed class OperationJob
     internal void RaiseFinished() => Finished?.Invoke(this);
 }
 
-/// <summary>Operation queue: one operation runs at a time, never on the UI thread. One that waits can be started at once by the user.</summary>
+/// <summary>
+/// Operation queue, never on the UI thread. One operation at a time on each disk: those that have no disk in common run side by side, the others
+/// would only slow each other down. One that waits can be started at once by the user, or moved before another.
+/// </summary>
 public sealed class OperationQueue
 {
     public ObservableCollection<OperationJob> Jobs { get; } = new();
     private readonly object _gate = new();
     private readonly List<OperationJob> _waiting = new();
     private readonly HashSet<OperationJob> _running = new();
-    private OperationJob? _turn;      // the one whose end starts the next
+    /// <summary>Tests: which disk a path is on.</summary>
+    internal Func<string, string> DiskOf = FastCopy.DiskOf;
     public QueueJournal Journal { get; }
 
     public OperationQueue(QueueJournal? journal = null) { Journal = journal ?? new QueueJournal(); }
@@ -234,9 +256,10 @@ public sealed class OperationQueue
         Jobs.Add(job);
         lock (_gate)
         {
-            if (_turn == null) { _turn = job; Start(job); }
+            if (_running.Count == 0 && _waiting.Count == 0) Start(job);
             else _waiting.Add(job);
         }
+        _ = Task.Run(Next);      // may start beside the others: on another thread, a network folder can be slow to say where it is
         // canceled while it waits: gone at once, not when its turn comes
         job.Token.Register(() =>
         {
@@ -262,14 +285,51 @@ public sealed class OperationQueue
                 lock (_gate)
                 {
                     _running.Remove(job);
-                    if (_turn == job)
-                    {
-                        _turn = _waiting.FirstOrDefault();
-                        if (_turn != null) { _waiting.RemoveAt(0); Start(_turn); }
-                    }
                 }
+                Next();
             }
         });
+    }
+
+    /// <summary>Starts, in their order, the waiting jobs that have no disk and no file in common with one that runs or that waits before them.</summary>
+    private void Next()
+    {
+        while (true)
+        {
+            List<OperationJob> all;
+            lock (_gate) { if (_waiting.Count == 0) return; all = _running.Concat(_waiting).ToList(); }
+            FastCopy.ForgetDisks();
+            foreach (var j in all) { j.Disks ??= Used(j); _ = j.Places; }        // the slow part, without holding the queue
+            lock (_gate)
+            {
+                if (_waiting.Any(j => j.Disks == null)) continue;                 // one more arrived meanwhile
+                for (int i = 0; i < _waiting.Count; i++)
+                {
+                    var job = _waiting[i];
+                    if (_running.Concat(_waiting.Take(i)).Any(o => (o.Disks ??= Used(o)).Overlaps(job.Disks!) || Touch(o, job))) continue;
+                    _waiting.RemoveAt(i--);
+                    Start(job);
+                }
+                return;
+            }
+        }
+    }
+
+    private HashSet<string> Used(OperationJob j) => j.Sources.Select(System.IO.Path.GetPathRoot).Append(j.DestDir).Where(p => !string.IsNullOrEmpty(p)).Distinct().Select(p => DiskOf(p!)).ToHashSet();
+
+    /// <summary>The jobs that wait, in the order they will start.</summary>
+    public IReadOnlyList<OperationJob> Waiting { get { lock (_gate) return _waiting.ToList(); } }
+
+    /// <summary>Moves a waiting job up (-1) or down (+1) by one. False: at the end of the list, or the two use the same files and must keep their order.</summary>
+    public bool Move(OperationJob job, int by)
+    {
+        lock (_gate)
+        {
+            int at = _waiting.IndexOf(job), to = at + Math.Sign(by);
+            if (at < 0 || to < 0 || to >= _waiting.Count || Touch(job, _waiting[to])) return false;
+            (_waiting[at], _waiting[to]) = (_waiting[to], _waiting[at]);
+            return true;
+        }
     }
 
     /// <summary>A job that ended (done, failed or canceled) is no longer "interrupted".</summary>
@@ -298,23 +358,12 @@ public sealed class OperationQueue
     /// <summary>Whether two jobs have a file or a folder in common, among what they read, write or remove.</summary>
     internal static bool Touch(OperationJob a, OperationJob b)
     {
-        static HashSet<string> Places(OperationJob j)
-        {
-            var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var s in j.Sources)
-            {
-                all.Add(OperationJob.Plain(SameItem.RealPath(s) ?? s));
-                if (j.DestDir.Length > 0) all.Add(OperationJob.Plain(System.IO.Path.Combine(SameItem.RealPath(j.DestDir) ?? j.DestDir, System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(s)))));
-            }
-            return all;
-        }
         static bool Under(HashSet<string> some, HashSet<string> tops)
         {
             foreach (var p in some) for (string? d = p; !string.IsNullOrEmpty(d); d = System.IO.Path.GetDirectoryName(d)) if (tops.Contains(d)) return true;
             return false;
         }
-        HashSet<string> x = Places(a), y = Places(b);
-        return Under(x, y) || Under(y, x);
+        return Under(a.Places, b.Places) || Under(b.Places, a.Places);
     }
 }
 

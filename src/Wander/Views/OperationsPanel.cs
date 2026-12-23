@@ -76,12 +76,56 @@ public sealed class OperationsPanel : Border
         private readonly Button _cancel = Glyph("", Tr("Cancel"));
         private readonly Action _remove;
         private DateTime _doneAt;
+        private readonly OperationQueue _queue;
+        private readonly TranslateTransform _shift = new();
+        private double _from;
+        private bool _dragged;
+
+        /// <summary>A waiting operation can be dragged above or below another one that waits.</summary>
+        private void WireDrag()
+        {
+            RenderTransform = _shift;
+            MouseLeftButtonDown += (_, e) => { if (_job.State == JobState.Queued && Parent is Panel p && CaptureMouse()) { _from = e.GetPosition(p).Y; _dragged = false; SetZIndex(this, 1); } };
+            MouseMove += (_, e) =>
+            {
+                if (!IsMouseCaptured || Parent is not Panel p) return;
+                if (_job.State != JobState.Queued) { ReleaseMouseCapture(); return; }
+                double by = e.GetPosition(p).Y - _from;
+                if (!_dragged && Math.Abs(by) < 4) return;
+                _dragged = true;
+                _shift.Y = by;
+                int at = p.Children.IndexOf(this), side = Math.Sign(by), other = at + side;
+                if (side == 0 || other < 0 || other >= p.Children.Count || p.Children[other] is not JobRow next || next._job.State != JobState.Queued) return;
+                double step = next.ActualHeight + next.Margin.Top + next.Margin.Bottom;
+                if (Math.Abs(by) < step / 2) return;
+                // the order shown is the one of the queue: moved there first, and only if it agrees
+                var waiting = _queue.Waiting;
+                int mine = waiting.ToList().IndexOf(_job);
+                if (mine + side < 0 || mine + side >= waiting.Count || waiting[mine + side] != next._job) return;
+                if (!_queue.Move(_job, side)) { ReleaseMouseCapture(); Toast.Show(Tr("These two operations use the same files: their order cannot change.")); return; }
+                p.Children.RemoveAt(other);
+                p.Children.Insert(at, next);
+                Motion.Enter(next, dy: side * step, ms: 160, opacity: 1);
+                _from += side * step; _shift.Y = by - side * step;
+            };
+            MouseLeftButtonUp += (_, _) => ReleaseMouseCapture();
+            LostMouseCapture += (_, _) =>
+            {
+                SetZIndex(this, 0);
+                if (_shift.Y == 0) return;
+                var back = new System.Windows.Media.Animation.DoubleAnimation(_shift.Y, 0, TimeSpan.FromMilliseconds(140)) { FillBehavior = System.Windows.Media.Animation.FillBehavior.Stop };
+                _shift.Y = 0;
+                if (Skin.AnimationsOn) _shift.BeginAnimation(TranslateTransform.YProperty, back);
+            };
+        }
 
         private static Button Glyph(string g, string tip) => new() { Content = g, ToolTip = tip, Style = (Style)Application.Current.Resources["IconButton"], Width = 28, Height = 28, FontSize = 12 };
 
         public JobRow(OperationJob job, OperationQueue queue, Action remove)
         {
-            _job = job; _remove = remove;
+            _job = job; _remove = remove; _queue = queue;
+            Background = Brushes.Transparent;
+            WireDrag();
             Margin = new Thickness(0, 4, 0, 4);
             ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -113,9 +157,10 @@ public sealed class OperationsPanel : Border
             string count = j.Sources.Count == 1 ? System.IO.Path.GetFileName(j.Sources[0]) : Tr("{0} items", j.Sources.Count);
             switch (j.State)
             {
-                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = Tr("Waiting…"); _pause.Content = "\uE768"; _pause.ToolTip = Tr("Start now, without waiting for the others"); break;
+                case JobState.Queued: _title.Text = $"{j.Title} · {count}"; _sub.Text = Tr("Waiting…"); Cursor = _queue.Waiting.Count > 1 ? Cursors.SizeNS : null; ToolTip = _queue.Waiting.Count > 1 ? Tr("Drag it to change the order") : null; _pause.Content = "\uE768"; _pause.ToolTip = Tr("Start now, without waiting for the others"); break;
                 case JobState.Running:
                 case JobState.Paused:
+                    Cursor = null; ToolTip = null;
                     _title.Text = $"{j.Title} · {count}";
                     string speed = j.TotalBytes > 0 && j.BytesPerSecond > 0 ? $" · {Format.Size((long)j.BytesPerSecond)}/s" : "";
                     if (j.EtaSeconds > 1 && j.State == JobState.Running) speed += " · " + Tr("{0} left", Format.Duration(j.EtaSeconds));
