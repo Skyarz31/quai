@@ -19,7 +19,7 @@ namespace Wander.Views;
 /// (see <see cref="DialogCatcher"/>): Wander's sidebar, address bar and folder view, a name box, the program's file types.
 /// The choice is handed back to the hidden Windows window, so the program gets it exactly as usual.
 /// </summary>
-public sealed class FileDialogWindow : Window
+public sealed partial class FileDialogWindow : Window
 {
     private readonly NativeFileDialog _d;
     private readonly Sidebar _side = new();
@@ -27,6 +27,9 @@ public sealed class FileDialogWindow : Window
     private readonly FolderView _view = new();
     private readonly TextBox _name = new() { MinHeight = 34, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button _types, _ok, _back, _up;
+    private readonly TextBlock _note = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8), Visibility = Visibility.Collapsed };
+    private readonly System.Windows.Threading.DispatcherTimer _alive = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly string _okText;
     private readonly List<string> _history = new();
     private int _typeIndex;
     private bool _done;
@@ -34,8 +37,33 @@ public sealed class FileDialogWindow : Window
     /// <summary>Bench: the window of the last dialog Wander took over.</summary>
     internal static FileDialogWindow? LastForTest;
 
+    private static readonly List<FileDialogWindow> Open = new();
+
+    /// <summary>
+    /// Shows Wander's window for this dialog. When Wander is too busy to do it soon, or fails, Windows gets its window back: a program must never
+    /// wait for an answer without a window in sight.
+    /// </summary>
+    internal static void Answer(NativeFileDialog d, System.Windows.Threading.Dispatcher ui)
+    {
+        int state = 0;      // 1: Wander's window, 2: given back
+        ui.BeginInvoke(() =>
+        {
+            if (System.Threading.Interlocked.CompareExchange(ref state, 1, 0) != 0) return;
+            try { new FileDialogWindow(d).Show(); }
+            catch { d.Restore(); }
+        });
+        _ = System.Threading.Tasks.Task.Delay(1500).ContinueWith(_ => { if (System.Threading.Interlocked.CompareExchange(ref state, 2, 0) == 0) d.Restore(); }, System.Threading.Tasks.TaskScheduler.Default);
+    }
+
+    /// <summary>Wander is closing: the programs that wait for an answer get the Windows window, their question is not canceled.</summary>
+    internal static void GiveAllBack()
+    {
+        foreach (var w in Open.ToList()) w.GiveBack();
+    }
+
     public FileDialogWindow(NativeFileDialog d)
     {
+        Open.Add(this);
         _d = d;
         LastForTest = this;
         Title = d.Title.Length > 0 ? d.Title : d.Mode switch { FileDialogMode.Save => Tr("Save as"), FileDialogMode.Folder => Tr("Select a folder"), _ => Tr("Open") };
@@ -55,6 +83,7 @@ public sealed class FileDialogWindow : Window
         _up.Click += (_, _) => { if (Path.GetDirectoryName(_view.Path) is { Length: > 0 } p) Go(p); };
         var top = new DockPanel { Margin = new Thickness(10, 8, 10, 8) };
         top.Children.Add(_back); top.Children.Add(_up);
+        foreach (var b in BuildTools(iconStyle)) { DockPanel.SetDock(b, Dock.Right); top.Children.Add(b); }
         _crumb.Margin = new Thickness(8, 0, 0, 0);
         _crumb.VerticalAlignment = VerticalAlignment.Center;
         top.Children.Add(_crumb);
@@ -80,8 +109,8 @@ public sealed class FileDialogWindow : Window
         _types.Visibility = d.Types.Count > 0 && d.Mode != FileDialogMode.Folder ? Visibility.Visible : Visibility.Collapsed;
         _types.Click += (_, _) => ShowTypes();
         buttons.Children.Add(_types);
-        _ok = Dialogs.MakeButton(d.OkText.Length > 0 ? d.OkText : d.Mode == FileDialogMode.Save ? Tr("Save") : d.Mode == FileDialogMode.Folder ? Tr("Select folder") : Tr("Open"),
-            (Style)Application.Current.Resources["AccentButton"], isDefault: true);
+        _okText = d.OkText.Length > 0 ? d.OkText : d.Mode == FileDialogMode.Save ? Tr("Save") : d.Mode == FileDialogMode.Folder ? Tr("Select folder") : Tr("Open");
+        _ok = Dialogs.MakeButton(_okText, (Style)Application.Current.Resources["AccentButton"], isDefault: true);
         _ok.Click += async (_, _) => await AcceptAsync();
         var cancel = Dialogs.MakeButton(Tr("Cancel"), (Style)Application.Current.Resources["WanderButton"], isCancel: true);
         cancel.Click += (_, _) => CancelAndClose();
@@ -89,11 +118,18 @@ public sealed class FileDialogWindow : Window
         Grid.SetColumn(buttons, 2); bottom.Children.Add(buttons);
         var windowsLink = new TextBlock { Text = Tr("Use the Windows window"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0), Cursor = Cursors.Hand,
             ToolTip = Tr("Gives this window back to Windows, for a program that needs one of its special options.") };
-        windowsLink.SetResourceReference(TextBlock.ForegroundProperty, "TMutedBrush");
+        windowsLink.SetResourceReference(TextBlock.ForegroundProperty, d.HasMoreOptions ? "TAccentBrush" : "TMutedBrush");
+        if (d.HasMoreOptions) windowsLink.Text = Tr("This program has more options in the Windows window: use it");
         windowsLink.MouseLeftButtonUp += (_, _) => GiveBack();
-        Grid.SetRow(windowsLink, 1); Grid.SetColumnSpan(windowsLink, 3);
-        bottom.RowDefinitions.Add(new RowDefinition()); bottom.RowDefinitions.Add(new RowDefinition());
-        bottom.Children.Add(windowsLink);
+        var low = new DockPanel();
+        DockPanel.SetDock(windowsLink, Dock.Right); low.Children.Add(windowsLink);
+        low.Children.Add(BuildOptions());
+        Grid.SetRow(low, 2); Grid.SetColumnSpan(low, 3);
+        Grid.SetColumnSpan(_note, 3);
+        foreach (UIElement e in bottom.Children) Grid.SetRow(e, 1);
+        for (int i = 0; i < 3; i++) bottom.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        bottom.Children.Add(_note);
+        bottom.Children.Add(low);
 
         var root = new DockPanel();
         DockPanel.SetDock(top, Dock.Top); root.Children.Add(top);
@@ -107,7 +143,14 @@ public sealed class FileDialogWindow : Window
         _crumb.PathSubmitted += p => Go(p);
         _view.FileActivated = it => { _name.Text = it.Name; _ = AcceptAsync(); };
         _view.StateChanged += OnSelection;
-        _view.ApplyView(AppSettings.Current.View);
+        _view.SortChanged += _ => _view.Resort();
+        _view.RenameRequested += OnRename;
+        _view.DropRequested += (paths, _, _) => PickDropped(paths);
+        _side.DropRequested += (paths, _, _) => PickDropped(paths);
+        AppSettings.Changed += ApplyView;
+        ApplyView();
+        _name.TextChanged += (_, _) => { if (_name.IsKeyboardFocused) FolderPicked(false); ClearNote(); };
+        _name.GotKeyboardFocus += (_, _) => FolderPicked(false);
         ApplyType();
         if (d.Mode == FileDialogMode.Save)
         {
@@ -117,6 +160,7 @@ public sealed class FileDialogWindow : Window
         else _name.Loaded += (_, _) => _view.FocusList();
         PreviewKeyDown += (_, e) =>
         {
+            if (ToolKey(e)) { e.Handled = true; return; }
             if (e.Key == Key.Back && e.OriginalSource is not TextBox) { if (Path.GetDirectoryName(_view.Path) is { Length: > 0 } p) Go(p); e.Handled = true; }
             if (e.Key == Key.Left && Keyboard.Modifiers == ModifierKeys.Alt) { GoBack(); e.Handled = true; }
         };
@@ -128,10 +172,16 @@ public sealed class FileDialogWindow : Window
             // owned by the hidden Windows window: always above the program, like its own dialog was
             h.Owner = d.Hwnd;
             var b = d.Bounds;
-            int w = Math.Max(b.Right - b.Left, 900), hgt = Math.Max(b.Bottom - b.Top, 560);
-            SetWindowPos(h.Handle, IntPtr.Zero, b.Left, b.Top, w, hgt, 0x4 | 0x10);
+            var (x, y, w, hgt) = Place(b.Left, b.Top, b.Right - b.Left, b.Bottom - b.Top, ScreenOf(b));
+            // twice: the first one may take the window to a screen of another scale, and Windows then resizes it
+            for (int i = 0; i < 2; i++) SetWindowPos(h.Handle, IntPtr.Zero, x, y, w, hgt, 0x4 | 0x10);
         };
-        Closed += (_, _) => { _view.Detach(); if (!_done) _d.Cancel(); };
+        // the program can close its own dialog, or stop: nobody waits for an answer any more
+        _alive.Tick += (_, _) => { if (!_done && !_d.Alive) { _done = true; Close(); } };
+        _alive.Start();
+        Closing += (_, _) => { if (!_done) { _done = true; _d.Cancel(new WindowInteropHelper(this).Handle); } };
+        Closed += (_, _) => { Open.Remove(this); _alive.Stop(); AppSettings.Changed -= ApplyView; _view.Detach(); _side.Detach(); };
+        _ = System.Threading.Tasks.Task.Run(() => _d.TakesSeveral()).ContinueWith(t => { if (t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion) _several = t.Result; });
         if (App.Secondary && Environment.GetEnvironmentVariable("WANDER_DIALOG_ACT") is { Length: > 0 } act) Loaded += async (_, _) => await ActForTest(act);
     }
 
@@ -161,6 +211,8 @@ public sealed class FileDialogWindow : Window
 
     private void Go(string path, bool record = true)
     {
+        ClearNote();
+        FolderPicked(false);
         if (record && _view.Path is { Length: > 0 } cur && !string.Equals(cur, path, StringComparison.OrdinalIgnoreCase)) _history.Add(cur);
         _back.IsEnabled = _history.Count > 0;
         _view.Load(path);
@@ -180,6 +232,7 @@ public sealed class FileDialogWindow : Window
     private void OnSelection()
     {
         var sel = _view.Selected;
+        FolderPicked(_d.Mode != FileDialogMode.Folder && sel.Count == 1 && sel[0].IsDir);
         if (_d.Mode == FileDialogMode.Folder)
         {
             _name.Text = sel.Count == 1 && sel[0].IsDir ? sel[0].Name : "";
@@ -228,33 +281,51 @@ public sealed class FileDialogWindow : Window
         if (_d.Mode != FileDialogMode.Save || _name.Text.Trim().Length == 0) return;
         string? ext = CurrentPatterns.Select(p => Path.GetExtension(p)).FirstOrDefault(e => e.Length > 1 && !e.Contains('*'));
         if (ext == null) return;
-        _name.Text = Path.GetFileNameWithoutExtension(_name.Text.Trim()) + ext;
+        _name.Text = WithExtension(_name.Text.Trim(), ext, _d.Types.SelectMany(t => t.Patterns));
+    }
+
+    /// <summary>The name with the extension of the new type. Only an extension of one of the types is taken off: "notes v1.2" keeps its ".2".</summary>
+    internal static string WithExtension(string name, string ext, IEnumerable<string> patterns)
+    {
+        string now = Path.GetExtension(name);
+        bool known = now.Length > 1 && patterns.Any(p => string.Equals(Path.GetExtension(p), now, StringComparison.OrdinalIgnoreCase));
+        return (known ? name[..^now.Length] : name) + ext;
     }
 
     // ----- confirm / cancel -----
     private async System.Threading.Tasks.Task AcceptAsync()
     {
         if (_done) return;
+        if (!_d.Alive) { Close(); return; }
+        // a folder is selected in the list: the button says Open, and opens it (not "save here", next to it)
+        if (_folderPicked && _view.Selected is [{ IsDir: true } picked]) { Go(picked.FullPath); return; }
         string folder = _view.Path;
-        string text = _name.Text.Trim();
+        string text = Environment.ExpandEnvironmentVariables(_name.Text.Trim());
+        if (FolderReader.IsVirtual(folder) && !Path.IsPathRooted(text)) { Note(Tr("Open a folder first.")); return; }
         switch (_d.Mode)
         {
             case FileDialogMode.Folder:
             {
                 string target = text.Length == 0 ? folder : Path.IsPathRooted(text) ? text : Path.Combine(folder, text);
-                if (!Directory.Exists(target)) { Toast.Show(Tr("This folder does not exist."), true); return; }
-                await HandBack(c => _d.SubmitAsync(target, false, c));
+                if (!Directory.Exists(target)) { Note(Tr("This folder does not exist.")); return; }
+                await HandBack(target, c => _d.SubmitAsync(target, false, c));
                 return;
             }
             case FileDialogMode.Open:
             {
                 var names = text.StartsWith('"') ? text.Split('"', StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList() : new List<string> { text };
                 if (names.Count == 0 || names[0].Length == 0) return;
-                if (names.Count > 1) { await HandBack(c => _d.SubmitManyAsync(folder, names, c)); return; }
+                if (names.Count > 1)
+                {
+                    if (!_several) { Note(Tr("This program takes one file at a time.")); return; }
+                    await HandBack(folder, c => _d.SubmitManyAsync(folder, names, c, _typeIndex));
+                    return;
+                }
+                if (names[0].IndexOfAny(new[] { '*', '?' }) >= 0) { _view.ItemFilter = it => FileSystemName.MatchesSimpleExpression(names[0], it.Name); return; }     // "*.png" typed: as in Windows
                 string target = Path.IsPathRooted(names[0]) ? names[0] : Path.Combine(folder, names[0]);
                 if (Directory.Exists(target)) { Go(target); _name.Text = ""; return; }   // a folder name typed: go into it
-                if (!File.Exists(target)) { Toast.Show(Tr("This file does not exist."), true); return; }
-                await HandBack(c => _d.SubmitAsync(target, false, c));
+                if (!File.Exists(target)) { Note(Tr("This file does not exist.")); return; }
+                await HandBack(Path.GetDirectoryName(target), c => _d.SubmitAsync(target, false, c, _typeIndex));
                 return;
             }
             default:
@@ -262,29 +333,33 @@ public sealed class FileDialogWindow : Window
                 if (text.Length == 0) return;
                 string target = Path.IsPathRooted(text) ? text : Path.Combine(folder, text);
                 if (Directory.Exists(target)) { Go(target); _name.Text = Path.GetFileName(_d.FileName); return; }
-                if (Path.GetExtension(target).Length == 0 && CurrentPatterns.Select(p => Path.GetExtension(p)).FirstOrDefault(e => e.Length > 1 && !e.Contains('*')) is { } ext)
+                if (Path.GetFileName(target).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Note(Tr("This name contains a character Windows does not allow.")); return; }
+                if (!Directory.Exists(Path.GetDirectoryName(target))) { Note(Tr("This folder does not exist.")); return; }
+                // an extension Windows does not know ("v1.2") is part of the name: Windows would add the one of the type, and find a file we did not ask about
+                if (!IsKnownExtension(Path.GetExtension(target)) && CurrentPatterns.Select(p => Path.GetExtension(p)).FirstOrDefault(e => e.Length > 1 && !e.Contains('*')) is { } ext && !target.EndsWith(ext, StringComparison.OrdinalIgnoreCase))
                     target += ext;
-                if (Path.GetFileName(target).IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) { Toast.Show(Tr("This name contains a character Windows does not allow."), true); return; }
                 bool exists = File.Exists(target);
                 if (exists && !_replaceForTest && !Dialogs.Confirm(this, Tr("Replace the file?"), Tr("{0} already exists. Replace it?", Path.GetFileName(target)), null, Tr("Replace"), true)) return;
-                await HandBack(c => _d.SubmitAsync(target, exists, c));
+                await HandBack(Path.GetDirectoryName(target), c => _d.SubmitAsync(target, exists, c, _typeIndex));
                 return;
             }
         }
     }
 
     /// <summary>Gives the choice to the hidden Windows window; if Windows answers with a message, the user gets its window back.</summary>
-    private async System.Threading.Tasks.Task HandBack(Func<IntPtr, System.Threading.Tasks.Task<bool>> submit)
+    private async System.Threading.Tasks.Task HandBack(string? folder, Func<IntPtr, System.Threading.Tasks.Task<bool>> submit)
     {
         _done = true;
+        await _optionsSent;
         SubmitHook?.Invoke(this);
         // Wander's window stays in front (topmost) while the Windows window, now right behind it, gets the choice
-        Topmost = true;
         var h = new WindowInteropHelper(this);
-        h.Owner = IntPtr.Zero;
+        h.Owner = IntPtr.Zero;      // first: moving a window owned by a program that hangs waits for it
+        Topmost = true;
         IsEnabled = false;
         bool ok = await submit(h.Handle);
         if (!ok && _d.Alive) _d.Restore();
+        else if (folder != null) QuickFolders.Remember(folder);
         Close();
     }
 
@@ -296,8 +371,9 @@ public sealed class FileDialogWindow : Window
     {
         if (_done) return;
         _done = true;
-        new WindowInteropHelper(this).Owner = IntPtr.Zero;
-        _d.Cancel();
+        var h = new WindowInteropHelper(this);
+        h.Owner = IntPtr.Zero;
+        _d.Cancel(h.Handle);
         Close();
     }
 

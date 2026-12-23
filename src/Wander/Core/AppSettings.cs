@@ -61,6 +61,9 @@ public sealed class AppSettings
     public bool ConfirmRecycle { get; set; }                // ask before moving items to the Recycle Bin
     public bool DefaultHandler { get; set; }
     public bool WanderFileDialogs { get; set; } = true;       // Wander's own window replaces the Windows Open / Save as windows of other programs
+    /// <summary>The folders a program last opened or saved a file in, through Wander's window. The latest first.</summary>
+    public List<string> DialogFolders { get; set; } = new();
+    public string DialogView { get; set; } = "";              // details | icons in that window; empty: like the main window
     public bool StayReady { get; set; }                     // closing the window keeps Wander ready in the notification area (and it starts there with Windows)
     public bool SetupSeen { get; set; }                     // the "replace the Windows explorer" window was shown
     public bool VerifyCopies { get; set; }

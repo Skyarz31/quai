@@ -25,6 +25,7 @@ public partial class App : Application
     public static void Quit()
     {
         Quitting = true;
+        FileDialogWindow.GiveAllBack();
         foreach (Window w in Current.Windows) if (!ReferenceEquals(w, Current.MainWindow)) w.Close();
         if (Current.MainWindow is { } m) m.Close();
         Current.Shutdown();
@@ -47,7 +48,9 @@ public partial class App : Application
         if (AdminCompanion.TestSuffix.Length == 0)
         {
             DialogCatcher.Filter = Elevation.IsElevated;
-            DialogCatcher.Caught += d => Dispatcher.BeginInvoke(() => new FileDialogWindow(d).Show());
+            DialogCatcher.Caught += d => FileDialogWindow.Answer(d, Dispatcher);
+            HiddenWindows.GuardAllowed = true;
+            HiddenWindows.GiveBackOrphans();
             DialogCatcher.Start();
         }
         var t = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
@@ -131,7 +134,9 @@ public partial class App : Application
         }
         AppSettings.Changed += SyncCatcher;
         // the Windows Open / Save as windows of other programs: Wander shows its own instead
-        Wander.Services.DialogCatcher.Caught += d => Dispatcher.BeginInvoke(() => new Wander.Views.FileDialogWindow(d).Show());
+        Wander.Services.DialogCatcher.Caught += d => FileDialogWindow.Answer(d, Dispatcher);
+        HiddenWindows.GuardAllowed = true;
+        w.Closed += (_, _) => FileDialogWindow.GiveAllBack();
         if (Secondary && uint.TryParse(Environment.GetEnvironmentVariable("WANDER_DIALOG_TEST"), out uint testPid)) Wander.Services.DialogCatcher.OnlyProcess = testPid;
         void SyncDialogs()
         {
@@ -140,7 +145,7 @@ public partial class App : Application
         }
         AppSettings.Changed += SyncDialogs;
         // one Wander at a time answers for Windows, however many run
-        SystemWatch.Start(SingleInstance.Id + ".watch" + (Secondary ? ".test" + Wander.Services.DialogCatcher.OnlyProcess : ""), () => Dispatcher.BeginInvoke(() => { SyncCatcher(); SyncDialogs(); }));
+        SystemWatch.Start(SingleInstance.Id + ".watch" + (Secondary ? ".test" + Wander.Services.DialogCatcher.OnlyProcess : ""), () => { HiddenWindows.GiveBackOrphans(); Dispatcher.BeginInvoke(() => { SyncCatcher(); SyncDialogs(); }); });
         if (UseSingleInstance) _ = Leftovers.StopAllAsync();
         TrimWhenIdle();
     }
