@@ -396,6 +396,43 @@
         </Setter>
     </Style>
 
+    <!-- Shown by WPF only when the keyboard is in use -->
+    <Style x:Key="FocusRing">
+        <Setter Property="Control.Template">
+            <Setter.Value>
+                <ControlTemplate><Rectangle Stroke="{DynamicResource TAccentBrush}" StrokeThickness="1.5" RadiusX="9" RadiusY="9" SnapsToDevicePixels="True" /></ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- ===== Check box: rounded, filled with the accent ===== -->
+    <Style TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
+        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <StackPanel Orientation="Horizontal" Background="Transparent">
+                        <Border x:Name="Box" Width="18" Height="18" CornerRadius="5" BorderThickness="1.5" Background="{DynamicResource TRaisedBrush}" BorderBrush="{DynamicResource TFaintBrush}" VerticalAlignment="Center">
+                            <Path x:Name="Mark" Data="M 3.5,7.5 L 6.4,10.4 L 11.5,4.8" Stroke="{DynamicResource TOnAccentBrush}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Opacity="0" />
+                        </Border>
+                        <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center" RecognizesAccessKey="True" />
+                    </StackPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" /></Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource TLinkBrush}" /></Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource TAccentBrush}" />
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" />
+                            <Setter TargetName="Mark" Property="Opacity" Value="1" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- ===== Text field ===== -->
     <Style TargetType="TextBox">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
@@ -575,6 +612,7 @@
             </Setter.Value>
         </Setter>
     </Style>
+    <Style x:Key="{x:Static MenuItem.SeparatorStyleKey}" TargetType="Separator" BasedOn="{StaticResource {x:Type Separator}}" />
     <Style TargetType="MenuItem">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
         <Setter Property="FontFamily" Value="{DynamicResource TFont}" />
@@ -592,6 +630,7 @@
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <ContentPresenter x:Name="Ic" ContentSource="Icon" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                <TextBlock x:Name="Check" Text="&#xE73E;" FontFamily="{DynamicResource TIcons}" FontSize="12" VerticalAlignment="Center" Margin="1,0,0,0" Visibility="Collapsed" />
                                 <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center" RecognizesAccessKey="True" />
                                 <TextBlock Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="24,0,0,0" VerticalAlignment="Center" Opacity="0.6" FontSize="12" />
                                 <TextBlock x:Name="Arrow" Grid.Column="3" Text="&#xE76C;" FontFamily="{DynamicResource TIcons}" FontSize="10"
@@ -607,6 +646,7 @@
                         </Popup>
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True"><Setter TargetName="Check" Property="Visibility" Value="Visible" /></Trigger>
                         <Trigger Property="HasItems" Value="True"><Setter TargetName="Arrow" Property="Visibility" Value="Visible" /></Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TAccentBrush}" />
@@ -670,6 +710,11 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Hot" Property="Visibility" Value="Visible" /></Trigger>
                         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Sel" Property="Visibility" Value="Visible" /></Trigger>
+                        <!-- the keyboard is on it but it is not selected (Ctrl + arrows): the selection would show it otherwise -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True" /><Condition Property="IsSelected" Value="False" /></MultiTrigger.Conditions>
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -687,11 +732,19 @@
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
                     <Border x:Name="Bd" HorizontalAlignment="Left" Width="{Binding Tag, RelativeSource={RelativeSource AncestorType=ListBox}}" BorderBrush="{DynamicResource TLineBrush}" BorderThickness="0,0,0,1" SnapsToDevicePixels="True" Background="Transparent">
-                        <ContentPresenter />
+                        <Grid>
+                            <ContentPresenter />
+                            <Border x:Name="Focus" BorderBrush="{DynamicResource TAccentBrush}" BorderThickness="1.5" CornerRadius="6" Margin="4,1" IsHitTestVisible="False" Visibility="Collapsed" />
+                        </Grid>
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
                         <Trigger Property="IsSelected" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" /></Trigger>
+                        <!-- the keyboard is on it but it is not selected (Ctrl + arrows): the selection would show it otherwise -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True" /><Condition Property="IsSelected" Value="False" /></MultiTrigger.Conditions>
+                            <Setter TargetName="Focus" Property="Visibility" Value="Visible" />
+                        </MultiTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -711,6 +764,11 @@
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <!-- the keyboard is on it but it is not selected (Ctrl + arrows): the selection would show it otherwise -->
+                        <MultiTrigger>
+                            <MultiTrigger.Conditions><Condition Property="IsKeyboardFocused" Value="True" /><Condition Property="IsSelected" Value="False" /></MultiTrigger.Conditions>
+                            <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource TAccentBrush}" />
+                        </MultiTrigger>
                         <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bd" Property="Background" Value="{DynamicResource TOverlayBrush}" /></Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="Bd" Property="Background" Value="{DynamicResource TSelectBrush}" />
@@ -725,7 +783,7 @@
     <!-- Navigation entry (sidebar) -->
     <Style x:Key="NavItem" TargetType="ListBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource TTextBrush}" />
-        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource FocusRing}" />
         <Setter Property="Margin" Value="8,1" />
         <Setter Property="Template">
             <Setter.Value>

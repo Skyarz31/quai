@@ -110,7 +110,7 @@ public sealed class QuickLook
                 if (ct.IsCancellationRequested) return;
                 if (bmp == null) { _body.Children.Add(Message(Tr("Preview unavailable."))); return; }
                 _body.Children.Add(new Image { Source = bmp, Stretch = Stretch.Uniform, StretchDirection = StretchDirection.DownOnly });
-                _info.Text += $" · {bmp.PixelWidth} × {bmp.PixelHeight}";
+                _info.Text += " · " + (await Task.Run(() => MediaInfo.ReadImageSize(it.FullPath), ct) ?? $"{bmp.PixelWidth} × {bmp.PixelHeight}");
             }
             else if (ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
             {
@@ -147,6 +147,8 @@ public sealed class QuickLook
         catch (Exception ex) { if (!ct.IsCancellationRequested) { _body.Children.Clear(); _body.Children.Add(Message(ex.Message)); } }
     }
 
+    private static int PixelWidthOf(string path) => MediaInfo.ReadImageSize(path) is { } s && int.TryParse(s.Split(' ')[0], out int w) ? w : 0;
+
     private static BitmapImage? LoadBitmap(string path)
     {
         try
@@ -154,7 +156,8 @@ public sealed class QuickLook
             var bmp = new BitmapImage();
             bmp.BeginInit();
             bmp.UriSource = new Uri(PathUtil.ToLong(path));
-            bmp.DecodePixelWidth = 2400;
+            // a small picture keeps its size: blown up to 2400 it was blurred, and took 50 times the memory
+            if (PixelWidthOf(path) > 2400) bmp.DecodePixelWidth = 2400;
             bmp.CacheOption = BitmapCacheOption.OnLoad;
             bmp.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
             bmp.EndInit(); bmp.Freeze();

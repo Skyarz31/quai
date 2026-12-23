@@ -21,7 +21,7 @@ public sealed partial class MainWindow
 
     private static MenuItem Item(string header, string glyph, Action click, string gesture = "", bool enabled = true)
     {
-        var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = gesture };
+        var mi = new MenuItem { Header = header, IsEnabled = enabled, InputGestureText = KeyNames.Local(gesture) };
         if (glyph.Length > 0) mi.Icon = Glyph(glyph);
         mi.Click += (_, _) => click();
         return mi;

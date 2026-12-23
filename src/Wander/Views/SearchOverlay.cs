@@ -38,7 +38,7 @@ public sealed class SearchOverlay : Grid
     public SearchOverlay(Func<string> currentFolder, Action<SearchHit, bool> open, Action closed)
     {
         _currentFolder = currentFolder; _open = open; _closed = closed;
-        Background = (Brush)Application.Current.Resources["TSmokeBrush"];
+        SetResourceReference(BackgroundProperty, "TSmokeBrush");
         MouseDown += (_, e) => { if (e.OriginalSource == this) Close(); };
 
         var card = new Border { Style = (Style)Application.Current.Resources["Card"], Width = 700, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 70, 0, 0), Effect = (System.Windows.Media.Effects.Effect)Application.Current.Resources["SoftShadow"] };

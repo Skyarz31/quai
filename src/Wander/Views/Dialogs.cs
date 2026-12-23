@@ -165,7 +165,7 @@ public static class Dialogs
     {
         var w = Create(owner, title, 420);
         var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
-        stack.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 0, 0, 8) });
+        stack.Children.Add(new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 8) });
         var box = new TextBox { Text = initial };
         stack.Children.Add(box);
         string? result = null;
