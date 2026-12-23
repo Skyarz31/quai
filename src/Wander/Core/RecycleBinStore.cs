@@ -161,14 +161,19 @@ public static class RecycleBinStore
     /// <summary>Restores by original path (for "Undo"): the most recently deleted match wins. Returns the paths not found or not restored.</summary>
     public static List<string> Restore(IReadOnlyList<string> originals)
     {
-        var bin = List().Where(i => i.Bin != null).Select(i => i.Bin!).ToList();
-        var failed = new List<string>();
-        foreach (var o in originals)
-        {
-            var m = bin.Where(b => string.Equals(b.Original, o, StringComparison.OrdinalIgnoreCase)).OrderByDescending(b => b.Deleted).FirstOrDefault();
-            if (m == null || Restore(new[] { m }).Count > 0) failed.Add(o);
-        }
-        return failed;
+        var bin = Latest(originals);
+        return originals.Where(o => !bin.TryGetValue(o, out var m) || Restore(new[] { m }).Count > 0).ToList();
+    }
+
+    /// <summary>For each original path, the item deleted last.</summary>
+    internal static Dictionary<string, BinInfo> Latest(IReadOnlyList<string> originals)
+    {
+        var want = new HashSet<string>(originals, StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, BinInfo>(StringComparer.OrdinalIgnoreCase);
+        if (want.Count > 0)
+            foreach (var b in List().Where(i => i.Bin != null).Select(i => i.Bin!))
+                if (want.Contains(b.Original) && !(found.TryGetValue(b.Original, out var m) && m.Deleted >= b.Deleted)) found[b.Original] = b;
+        return found;
     }
 
     /// <summary>Every file behind the bin (data + records), to hand to the delete engine.</summary>

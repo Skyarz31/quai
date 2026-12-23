@@ -28,10 +28,15 @@ public sealed class UndoStack
     public string? UndoText => _undo.Count > 0 ? _undo[^1].Description : null;
     public string? RedoText => _redo.Count > 0 ? _redo[^1].Description : null;
 
+    private readonly object _gate = new();      // an undo may last (another drive): it runs beside the window, and an operation may end meanwhile
+
     public void Push(UndoAction a)
     {
-        _undo.Add(a); _redo.Clear();
-        if (_undo.Count > Max) _undo.RemoveAt(0);
+        lock (_gate)
+        {
+            _undo.Add(a); _redo.Clear();
+            if (_undo.Count > Max) _undo.RemoveAt(0);
+        }
         Changed?.Invoke();
     }
 
@@ -43,8 +48,7 @@ public sealed class UndoStack
     {
         if (!ReferenceEquals(_stuck, a) || _stuckOn != err) { _stuck = a; _stuckOn = err; return err; }
         _stuck = null; _stuckOn = null;
-        from.Remove(a);
-        if (a.Partly) to.Add(a);
+        lock (_gate) { from.Remove(a); if (a.Partly) to.Add(a); }
         Changed?.Invoke();
         return err + " " + Tr("This action is left aside: the same keys now act on the one before.");
     }
@@ -52,12 +56,12 @@ public sealed class UndoStack
     public string? Undo(out string? done)
     {
         done = null;
-        if (_undo.Count == 0) return Tr("Nothing to undo.");
-        var a = _undo[^1];
+        UndoAction a;
+        lock (_gate) { if (_undo.Count == 0) return Tr("Nothing to undo."); a = _undo[^1]; }
         string? err = a.Undo();
         if (err != null) return Failed(a, err, _undo, _redo);
         _stuck = null;
-        _undo.RemoveAt(_undo.Count - 1); _redo.Add(a);
+        lock (_gate) { _undo.Remove(a); _redo.Add(a); }
         done = a.Description;
         Changed?.Invoke();
         return null;
@@ -66,12 +70,12 @@ public sealed class UndoStack
     public string? Redo(out string? done)
     {
         done = null;
-        if (_redo.Count == 0) return Tr("Nothing to redo.");
-        var a = _redo[^1];
+        UndoAction a;
+        lock (_gate) { if (_redo.Count == 0) return Tr("Nothing to redo."); a = _redo[^1]; }
         string? err = a.Redo();
         if (err != null) return Failed(a, err, _redo, _undo);
         _stuck = null;
-        _redo.RemoveAt(_redo.Count - 1); _undo.Add(a);
+        lock (_gate) { _redo.Remove(a); _undo.Add(a); }
         done = a.Description;
         Changed?.Invoke();
         return null;
@@ -102,20 +106,39 @@ public sealed class MoveUndo : UndoAction
 {
     private readonly List<(string From, string To)> _moved;
     private readonly bool[] _back;      // items at their first place again: a second try only treats the others
-    public MoveUndo(List<(string From, string To)> moved) { _moved = moved; _back = new bool[moved.Count]; }
+    private readonly List<(string From, string To)> _folders;      // made at the destination: gone from the first place, even when they were empty
+    private readonly ReplacedFiles? _replaced;
+    public MoveUndo(List<(string From, string To)> moved, List<(string From, string To)>? folders = null, ReplacedFiles? replaced = null)
+    {
+        _moved = moved; _back = new bool[moved.Count];
+        _folders = folders ?? new(); _replaced = replaced;
+    }
     public override bool Partly => _back.Distinct().Count() == 2;
-    public override string Description => _moved.Count == 1 ? Tr("Move “{0}”", Path.GetFileName(_moved[0].From)) : Tr("Move {0} items", _moved.Count);
+    public override string Description => _moved.Count == 1 || _folders.Count == 1 && _moved.Count == 0 ? Tr("Move “{0}”", Path.GetFileName((_moved.Count == 1 ? _moved : _folders)[0].From)) : Tr("Move {0} items", _moved.Count);
 
     /// <summary>One item that cannot move does not stop the others.</summary>
     private string? Do(bool back)
     {
         string? first = null;
+        if (!back) _replaced?.PutAway();
+        foreach (var (from, to) in _folders)      // from the top down
+        {
+            string gone = back ? to : from, made = PathUtil.ToLong(back ? from : to);
+            if (Directory.Exists(made) || !Directory.Exists(PathUtil.ToLong(gone))) continue;
+            try { Directory.CreateDirectory(made); File.SetAttributes(made, File.GetAttributes(PathUtil.ToLong(gone))); } catch { }
+        }
         for (int i = 0; i < _moved.Count; i++)
         {
             if (_back[i] == back) continue;
             string? err = MoveOne(back ? _moved[i].To : _moved[i].From, back ? _moved[i].From : _moved[i].To);
             if (err == null) _back[i] = back; else first ??= err;
         }
+        for (int i = _folders.Count - 1; i >= 0; i--)      // only the empty ones go
+        {
+            string gone = PathUtil.ToLong(back ? _folders[i].To : _folders[i].From);
+            try { if (Directory.Exists(gone) && !Directory.EnumerateFileSystemEntries(gone).Any()) { File.SetAttributes(gone, FileAttributes.Normal); Directory.Delete(gone); } } catch { }
+        }
+        if (back) first ??= _replaced?.PutBack();
         return first;
     }
 
@@ -147,9 +170,11 @@ public sealed class CreateUndo : UndoAction
     private readonly Dictionary<string, string> _origins = new(StringComparer.OrdinalIgnoreCase);   // created item → its source, to redo a copy
     private readonly bool _isFolderCreation, _isCopy;
     private List<string> _binned = new();
+    private readonly ReplacedFiles? _replaced;
 
-    public CreateUndo(string label, List<string> created, List<(string Source, string Dest)>? origins = null, bool isFolderCreation = false)
+    public CreateUndo(string label, List<string> created, List<(string Source, string Dest)>? origins = null, bool isFolderCreation = false, ReplacedFiles? replaced = null)
     {
+        _replaced = replaced;
         _label = label; _isFolderCreation = isFolderCreation; _isCopy = origins != null;
         // a copied folder stands for all it contains
         var all = created.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -168,20 +193,23 @@ public sealed class CreateUndo : UndoAction
     public override string? Undo()
     {
         var existing = _created.Where(PathUtil.Exists).ToList();
-        if (existing.Count == 0) return null;
+        if (existing.Count == 0) return _replaced?.PutBack();
         var failed = FileOperations.RecycleNow(existing);
         _binned = _binned.Concat(existing.Except(failed)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        return failed.Count == 0 ? null : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
+        string? back = _replaced?.PutBack();
+        return failed.Count == 0 ? back : Tr("Could not move “{0}” to the Recycle Bin.", Path.GetFileName(failed[0]));
     }
 
     public override string? Redo()
     {
         string? first = null;
+        var latest = RecycleBinStore.Latest(_binned);      // before the files they replaced join them in the bin, under the same names
+        _replaced?.PutAway();
         var left = _binned.Where(PathUtil.Exists).ToList();
         if (left.Count > 0) first = Tr("“{0}” already exists.", Path.GetFileName(left[0]));
         // as they were when they were undone, with what the user had written in them; what is no longer in the bin is made again
-        foreach (var path in RecycleBin.Restore(_binned.Except(left).ToList()))
-            if (Again(path) is { } err) { first ??= err; left.Add(path); }
+        foreach (var path in _binned.Except(left).ToList())
+            if (!(latest.TryGetValue(path, out var b) && RecycleBinStore.Restore(new[] { b }).Count == 0) && Again(path) is { } err) { first ??= err; left.Add(path); }
         _binned = left;
         return first;
     }
