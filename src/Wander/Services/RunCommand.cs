@@ -2,6 +2,7 @@ using System;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using Wander.Core;
 
@@ -90,6 +91,7 @@ public static class RunCommand
         {
             var psi = new ProcessStartInfo(t.Target) { UseShellExecute = true };
             if (t.Args.Length > 0) psi.Arguments = t.Args;
+            if (t.Kind == RunKind.Program && FromPath(t.Target, cwd) is { } known) psi.FileName = known;
             if (t.Kind is RunKind.Program or RunKind.File)
             {
                 string? wd = t.Kind == RunKind.File || t.Args.Length == 0 ? Path.GetDirectoryName(t.Target) : null;
@@ -105,6 +107,17 @@ public static class RunCommand
             return Tr("Windows cannot find “{0}”. Check the name and try again.", t.Target);
         }
         catch (Exception ex) { return ex.Message; }
+    }
+
+    /// <summary>
+    /// "cmd" typed while the open folder holds a cmd.exe (Downloads, for example): Windows would start that one. The program of the PATH, or null
+    /// when the folder has no such file or the PATH no such program. The file itself still starts when its whole name is typed.
+    /// </summary>
+    internal static string? FromPath(string program, string cwd)
+    {
+        if (program.IndexOfAny(new[] { '\\', '/', ':', '.' }) >= 0 || !Directory.Exists(cwd)) return null;
+        var there = (Environment.GetEnvironmentVariable("PATHEXT") ?? ".COM;.EXE;.BAT;.CMD").Split(';', StringSplitOptions.RemoveEmptyEntries);
+        return there.Any(ext => File.Exists(Path.Combine(cwd, program + ext))) ? ShellExtras.FindOnPath(program) : null;
     }
 
     /// <summary>Adds to the top of the history (no duplicates, 25 max).</summary>

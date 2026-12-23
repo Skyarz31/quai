@@ -81,7 +81,7 @@ public sealed partial class MainWindow
 
     private static void OpenInCode(string folder)
     {
-        try { Process.Start(new ProcessStartInfo("code", $"\"{folder}\"") { UseShellExecute = true, CreateNoWindow = true }); }
+        try { Process.Start(new ProcessStartInfo("code") { UseShellExecute = true, CreateNoWindow = true, ArgumentList = { folder } }); }
         catch (Exception ex) { Toast.Show(ex.Message, true); }
     }
 

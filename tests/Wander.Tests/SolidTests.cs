@@ -114,6 +114,16 @@ public class SolidTests
     }
 
     [Fact]
+    public void A_program_left_in_the_open_folder_does_not_replace_the_one_of_windows()
+    {
+        using var t = new TempDir();
+        Assert.Null(RunCommand.FromPath("cmd", t.Path));      // nothing there: Windows finds it as usual
+        t.Write("cmd.exe"); t.Write("mytool.exe");
+        Assert.Equal(Path.Combine(Environment.SystemDirectory, "cmd.exe"), RunCommand.FromPath("cmd", t.Path), ignoreCase: true);
+        Assert.Null(RunCommand.FromPath("mytool", t.Path));
+    }
+
+    [Fact]
     public void Version_1_2_1_does_not_accept_the_program_of_1_2_10()
     {
         string exe = Path.Combine(Path.GetDirectoryName(typeof(Updater).Assembly.Location)!, "Wander.exe");
