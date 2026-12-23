@@ -61,12 +61,16 @@ public sealed partial class MainWindow
 
     private void CreateLink(FileItem target, bool junction)
     {
-        string? name = Dialogs.Prompt(this, junction ? Tr("Create junction") : Tr("Create symbolic link"), Tr("Name of the link (created in {0})", PathUtil.DisplayTitle(_view.Path)), target.Name + " - " + Tr("link"));
-        if (string.IsNullOrWhiteSpace(name)) return;
-        string? bad = PathUtil.ValidateName(name);
-        if (bad != null) { Toast.Show(bad, true); return; }
-        string link = Path.Combine(_view.Path, name);
-        if (PathUtil.Exists(link)) { Toast.Show(Tr("An item with this name already exists."), true); return; }
+        string label = Tr("Name of the link (created in {0})", PathUtil.DisplayTitle(_view.Path)), start = PathUtil.UniqueName(_view.Path, target.Name + " - " + Tr("link"), true), link;
+        while (true)      // a name that cannot do is asked again, with the reason and what was typed
+        {
+            string? name = Dialogs.Prompt(this, junction ? Tr("Create junction") : Tr("Create symbolic link"), label, start)?.Trim();
+            if (string.IsNullOrEmpty(name)) return;
+            link = Path.Combine(_view.Path, name);
+            string? bad = PathUtil.ValidateName(name) ?? (PathUtil.Exists(link) ? Tr("An item named “{0}” already exists here.", name) : null);
+            if (bad == null) break;
+            label = bad; start = PathUtil.ValidateName(name) == null ? PathUtil.UniqueName(_view.Path, name, true) : name;
+        }
         try
         {
             if (junction) ShellExtras.CreateJunction(link, target.FullPath);

@@ -18,7 +18,7 @@ public static class Dialogs
     {
         var w = new Window
         {
-            Title = title, Width = width, SizeToContent = SizeToContent.Height, ShowInTaskbar = false,
+            Title = title, Width = width, SizeToContent = SizeToContent.Height, ShowInTaskbar = owner == null,
             WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             Owner = owner,
         };
@@ -80,56 +80,6 @@ public static class Dialogs
         stack.Children.Add(ok);
         w.Content = stack;
         w.ShowDialog();
-    }
-
-    /// <summary>Name conflict: replace / skip / keep both, with "apply to all". Runs on the UI thread.</summary>
-    public static Task<ConflictAnswer> AskConflict(Window? owner, ConflictInfo c)
-    {
-        var tcs = new TaskCompletionSource<ConflictAnswer>();
-        Application.Current.Dispatcher.BeginInvoke(() =>
-        {
-            var w = Create(owner, Tr("File already exists"), 520);
-            var stack = new StackPanel { Margin = new Thickness(22, 20, 22, 18) };
-            string name = System.IO.Path.GetFileName(c.Dest);
-            stack.Children.Add(new TextBlock { Text = Tr("“{0}” already exists in the destination folder.", name), TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(Muted(System.IO.Path.GetDirectoryName(c.Dest) ?? ""));
-
-            Grid Card(string caption, long size, DateTime date, bool newer)
-            {
-                var g = new Grid { Margin = new Thickness(0, 12, 0, 0) };
-                var b = new Border { Padding = new Thickness(12, 9, 12, 9) };
-                b.Style = (Style)Application.Current.Resources["Card"];
-                var sp = new StackPanel();
-                sp.Children.Add(new TextBlock { Text = caption, FontWeight = FontWeights.SemiBold, FontSize = 13 });
-                sp.Children.Add(Muted($"{Format.Size(size)}  ·  {Format.Date(date)}" + (newer ? "  ·  " + Tr("newer") : ""), 12));
-                b.Child = sp; g.Children.Add(b);
-                return g;
-            }
-            stack.Children.Add(Card(Tr("File to copy"), c.SourceSize, c.SourceDate, c.SourceDate > c.DestDate));
-            stack.Children.Add(Card(Tr("Existing file"), c.DestSize, c.DestDate, c.DestDate > c.SourceDate));
-
-            var all = new CheckBox { Content = Tr("Apply to all following conflicts"), Margin = new Thickness(0, 14, 0, 0), Foreground = (Brush)Application.Current.Resources["TTextBrush"] };
-            stack.Children.Add(all);
-
-            var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0) };
-            ConflictChoice? picked = null;
-            Button B(string text, string style, ConflictChoice choice)
-            {
-                var btn = MakeButton(text, (Style)Application.Current.Resources[style]);
-                btn.Margin = new Thickness(8, 0, 0, 0);
-                btn.Click += (_, _) => { picked = choice; w.Close(); };
-                return btn;
-            }
-            buttons.Children.Add(B(Tr("Cancel"), "WanderButton", ConflictChoice.Cancel));
-            buttons.Children.Add(B(Tr("Skip"), "WanderButton", ConflictChoice.Skip));
-            buttons.Children.Add(B(Tr("Keep both"), "WanderButton", ConflictChoice.KeepBoth));
-            buttons.Children.Add(B(Tr("Replace"), "AccentButton", ConflictChoice.Replace));
-            stack.Children.Add(buttons);
-            w.Content = stack;
-            w.Closed += (_, _) => tcs.TrySetResult(new ConflictAnswer(picked ?? ConflictChoice.Cancel, all.IsChecked == true && picked != ConflictChoice.Cancel));
-            w.ShowDialog();
-        });
-        return tcs.Task;
     }
 
     /// <summary>The name typed for a file or folder is taken by another one: replace it, keep both, or cancel (null).</summary>

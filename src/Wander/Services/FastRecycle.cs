@@ -38,7 +38,7 @@ internal static class FastRecycle
             ct.ThrowIfCancellationRequested();
             wait?.Invoke();
             bool ok = false;
-            try { ok = MoveOne(p, bins, ct); }
+            try { ok = MoveOne(p, bins, ct, Act.Move, out _); }
             catch (OperationCanceledException) { throw; }
             catch { /* Windows will try, and say why it cannot */ }
             if (ok) moved?.Invoke(p); else left.Add(p);
@@ -47,36 +47,61 @@ internal static class FastRecycle
         return left;
     }
 
-    private static bool MoveOne(string path, Dictionary<char, Bin?> bins, CancellationToken ct)
+    /// <summary>The same rules for one file at a time, with what is known of each bin kept from one to the next.</summary>
+    internal sealed class Session
     {
-        string full = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        private readonly Dictionary<char, Bin?> _bins = new();
+        private bool? _refused;
+
+        private T? Try<T>(Func<T?> act) { try { return (_refused ??= Elevation.SelfElevated || HasPolicy()) ? default : act(); } catch { return default; } }
+        public bool Takes(string path) => Try(() => MoveOne(path, _bins, default, Act.Ask, out _));
+        /// <summary>Moves the file to the bin.</summary>
+        public BinInfo? Take(string path) => Try(() => MoveOne(path, _bins, default, Act.Move, out var b) ? b : null);
+        /// <summary>Gives the file a second name in the bin; it also stays where it is.</summary>
+        public BinInfo? Link(string path) => Try(() => MoveOne(path, _bins, default, Act.Link, out var b) ? b : null);
+    }
+
+    private enum Act { Move, Link, Ask }
+
+    private static bool MoveOne(string path, Dictionary<char, Bin?> bins, CancellationToken ct, Act act, out BinInfo? made)
+    {
+        made = null;
+        string full = Path.TrimEndingDirectorySeparator(PathUtil.IsOdd(path) ? path : Path.GetFullPath(path));      // "notes." is not "notes"
+        string exact = PathUtil.ToLong(full);
         if (full.Length < 4 || full.Length >= 260 || full[1] != ':' || full[2] != '\\') return false;
         if (full.AsSpan(3).StartsWith("$Recycle.Bin", StringComparison.OrdinalIgnoreCase) || CloudSync.RootOf(full) != null) return false;
-        var attrs = File.GetAttributes(full);
+        var attrs = File.GetAttributes(exact);
         bool dir = (attrs & FileAttributes.Directory) != 0;
         if ((attrs & Unusual) != 0 || dir && (attrs & (FileAttributes.ReadOnly | FileAttributes.System)) != 0) return false;
 
         char letter = char.ToUpperInvariant(full[0]);
         if (!bins.TryGetValue(letter, out var bin)) bins[letter] = bin = Open(letter);
         if (bin == null) return false;
-        long size = dir ? FolderSize(full, ct) : new FileInfo(full).Length;
-        if (size > bin.Room || !Store(full, size, bin.Folder)) return false;
+        long size = dir ? FolderSize(exact, ct) : new FileInfo(exact).Length;
+        if (size > bin.Room) return false;
+        if (act == Act.Ask) return true;
+        if (!Store(full, size, bin.Folder, act == Act.Link, out made)) return false;
         bin.Room -= size;
         return true;
     }
 
     /// <summary>Writes the record, then renames. The record goes away if the rename is refused, so there is never one without the other.</summary>
-    internal static bool Store(string full, long size, string folder)
+    internal static bool Store(string full, long size, string folder) => Store(full, size, folder, false, out _);
+
+    private static bool Store(string full, long size, string folder, bool link, out BinInfo? made)
     {
-        string ext = Path.GetExtension(full);
+        made = null;
+        string ext = Path.GetExtension(full).TrimEnd(' ', '.');
         for (int attempt = 0; attempt < 8; attempt++)
         {
             string key = Key() + ext, info = Path.Combine(folder, "$I" + key), data = Path.Combine(folder, "$R" + key);
             if (PathUtil.Exists(data)) continue;
             try { using var f = new FileStream(info, FileMode.CreateNew, FileAccess.Write, FileShare.None, 0); f.Write(Record(full, size, DateTime.UtcNow)); }
             catch (IOException) when (File.Exists(info)) { continue; }
-            if (MoveFileExW(full, data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
+            made = new BinInfo { Original = full, Deleted = DateTime.Now, InfoPath = info, DataPath = data };
+            if (link ? CreateHardLinkW(data, PathUtil.ToLong(full), IntPtr.Zero) : MoveFileExW(PathUtil.ToLong(full), data, 0)) return true;     // 0: a rename or nothing, never a copy to another drive
             try { File.Delete(info); } catch { }
+            made = null;
             return false;
         }
         return false;
@@ -152,6 +177,7 @@ internal static class FastRecycle
     }
 
     [DllImport("shell32.dll")] private static extern int SHUpdateRecycleBinIcon();
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool CreateHardLinkW(string made, string existing, IntPtr sec);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool MoveFileExW(string from, string to, uint flags);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool GetVolumeNameForVolumeMountPointW(string mount, StringBuilder name, int length);
 }

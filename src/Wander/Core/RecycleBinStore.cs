@@ -126,7 +126,8 @@ public static class RecycleBinStore
     }
 
     /// <summary>Restores the given items to where they were deleted from. Returns the error messages (empty: all restored).</summary>
-    public static List<string> Restore(IEnumerable<BinInfo> items)
+    /// <param name="where">Receives where each restored item is now.</param>
+    public static List<string> Restore(IEnumerable<BinInfo> items, List<string>? where = null)
     {
         var errors = new List<string>();
         foreach (var it in items)
@@ -138,8 +139,9 @@ public static class RecycleBinStore
                 if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(PathUtil.ToLong(parent));
                 dest = FreeName(dest);
                 string src = PathUtil.ToLong(it.DataPath), to = PathUtil.ToLong(dest);
-                if (Directory.Exists(src)) Directory.Move(src, to); else File.Move(src, to);
+                if (Directory.Exists(src)) PathUtil.MoveDir(src, to); else File.Move(src, to);
                 try { File.Delete(it.InfoPath); } catch { }
+                where?.Add(dest);
             }
             catch (Exception ex) { errors.Add(Path.GetFileName(it.Original) + ": " + ex.Message); }
         }
@@ -147,13 +149,13 @@ public static class RecycleBinStore
     }
 
     /// <summary>The path, or "name (restored).ext" if something already has that name: a restore never overwrites.</summary>
-    private static string FreeName(string path)
+    internal static string FreeName(string path)
     {
         if (!PathUtil.Exists(path)) return path;
         string dir = Path.GetDirectoryName(path) ?? "", name = Path.GetFileNameWithoutExtension(path), ext = Path.GetExtension(path);
         for (int i = 1; ; i++)
         {
-            string cand = Path.Combine(dir, $"{name} (restored{(i > 1 ? " " + i : "")}){ext}");
+            string cand = Path.Combine(dir, $"{name} ({Tr("restored")}{(i > 1 ? " " + i : "")}){ext}");
             if (!PathUtil.Exists(cand)) return cand;
         }
     }
@@ -161,14 +163,19 @@ public static class RecycleBinStore
     /// <summary>Restores by original path (for "Undo"): the most recently deleted match wins. Returns the paths not found or not restored.</summary>
     public static List<string> Restore(IReadOnlyList<string> originals)
     {
-        var bin = List().Where(i => i.Bin != null).Select(i => i.Bin!).ToList();
-        var failed = new List<string>();
-        foreach (var o in originals)
-        {
-            var m = bin.Where(b => string.Equals(b.Original, o, StringComparison.OrdinalIgnoreCase)).OrderByDescending(b => b.Deleted).FirstOrDefault();
-            if (m == null || Restore(new[] { m }).Count > 0) failed.Add(o);
-        }
-        return failed;
+        var bin = Latest(originals);
+        return originals.Where(o => !bin.TryGetValue(o, out var m) || Restore(new[] { m }).Count > 0).ToList();
+    }
+
+    /// <summary>For each original path, the item deleted last.</summary>
+    internal static Dictionary<string, BinInfo> Latest(IReadOnlyList<string> originals)
+    {
+        var want = new HashSet<string>(originals, StringComparer.OrdinalIgnoreCase);
+        var found = new Dictionary<string, BinInfo>(StringComparer.OrdinalIgnoreCase);
+        if (want.Count > 0)
+            foreach (var b in List().Where(i => i.Bin != null).Select(i => i.Bin!))
+                if (want.Contains(b.Original) && !(found.TryGetValue(b.Original, out var m) && m.Deleted >= b.Deleted)) found[b.Original] = b;
+        return found;
     }
 
     /// <summary>Every file behind the bin (data + records), to hand to the delete engine.</summary>

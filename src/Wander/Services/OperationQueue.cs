@@ -16,12 +16,18 @@ namespace Wander.Services;
 
 public enum OpKind { Copy, Move, Recycle, Delete }
 public enum JobState { Queued, Running, Paused, Done, Failed, Canceled }
-public enum ConflictChoice { Replace, Skip, KeepBoth, Cancel }
+/// <summary>For two folders, Replace means merging them. ReplaceOlder: only when the file to copy is the newer one, otherwise it is skipped.</summary>
+public enum ConflictChoice { Replace, Skip, KeepBoth, Cancel, ReplaceOlder }
 
 /// <summary>Details of a name conflict, presented to the user.</summary>
-public sealed record ConflictInfo(string Source, string Dest, bool IsDir, long SourceSize, long DestSize, DateTime SourceDate, DateTime DestDate);
+public sealed record ConflictInfo(string Source, string Dest, bool IsDir, long SourceSize, long DestSize, DateTime SourceDate, DateTime DestDate, bool DestIsDir = false);
 
-public sealed record ConflictAnswer(ConflictChoice Choice, bool ApplyToAll);
+/// <param name="ForFiles">Two folders to merge: what to do with every file they both have, chosen at once. Null: each one is asked.</param>
+public sealed record ConflictAnswer(ConflictChoice Choice, bool ApplyToAll, ConflictChoice? ForFiles = null);
+
+public enum NoteKind { Replaced, Skipped, KeptBoth, Link }
+/// <summary>Something the user may want to know once the copy is over: what was replaced, skipped or given another name.</summary>
+public sealed record JobNote(NoteKind Kind, string Source, string Dest);
 
 /// <summary>A queued file operation (copy, move, Recycle Bin, delete).</summary>
 public sealed class OperationJob
@@ -84,11 +90,13 @@ public sealed class OperationJob
     {
         var left = new HashSet<string>(Failed, StringComparer.OrdinalIgnoreCase);
         if (done != null) left.ExceptWith(done.Select(Plain));
-        return Kind is OpKind.Delete or OpKind.Recycle ? new OperationJob(Kind, left) : new OperationJob(Kind, Sources, DestDir) { Only = left, Remembered = Remembered };
+        return Kind is OpKind.Delete or OpKind.Recycle ? new OperationJob(Kind, left) : new OperationJob(Kind, Sources, DestDir) { Only = left, Remembered = Remembered, RememberedFolder = RememberedFolder, RememberedOther = RememberedOther, FolderNames = FolderNames };
     }
 
     /// <summary>Destinations that a copy is still writing: the name is taken even if the file does not exist yet.</summary>
     internal System.Collections.Concurrent.ConcurrentDictionary<string, byte> InFlight { get; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>New folders and the date of the ones they are copies of.</summary>
+    internal List<(string Dir, DateTime Date)> FolderDates { get; } = new();
     /// <summary>Source folders of a move, removed once empty when the whole job is done.</summary>
     internal List<string> SourceDirs { get; } = new();
     internal CopyPool? Pool;
@@ -101,6 +109,23 @@ public sealed class OperationJob
     public List<string> CopiedTo { get; } = new();
     /// <summary>What each item of <see cref="CopiedTo"/> is a copy of: its name may be another one ("- Copy").</summary>
     public List<(string Source, string Dest)> CopiedFrom { get; } = new();
+    /// <summary>Folders made at the destination, and the ones they are copies of: "undo" brings the empty ones back too.</summary>
+    public List<(string Source, string Dest)> MadeFolders { get; } = new();
+    /// <summary>Folders copied under another name ("keep both", or a copy beside the original): a retry goes on in the same one.</summary>
+    internal Dictionary<string, string> FolderNames { get; private init; } = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The real folders reached through the links being followed.</summary>
+    internal List<string> Links { get; } = new();
+    /// <summary>What was replaced, skipped or renamed, for the summary. Limited: the counts are exact, the list is there to be read.</summary>
+    public List<JobNote> Notes { get; } = new();
+    private readonly int[] _noted = new int[4];
+    public int Noted(NoteKind kind) => _noted[(int)kind];
+    internal void Note(NoteKind kind, string source, string dest)
+    {
+        Interlocked.Increment(ref _noted[(int)kind]);
+        lock (Gate) if (Notes.Count < 5000) Notes.Add(new JobNote(kind, PathUtil.Plain(source), PathUtil.Plain(dest)));
+    }
+    /// <summary>Set by the window: a replaced file goes to the Recycle Bin (when it has one with enough room) instead of being lost.</summary>
+    internal ReplacedFiles? Replaced { get; set; }
     /// <summary>Told when a file is begun under a temporary name, and when that name is gone: what an interruption leaves behind can then be removed.</summary>
     internal Action<string, bool>? Writing;
     public DateTime Started { get; internal set; }
@@ -112,11 +137,13 @@ public sealed class OperationJob
     internal bool NoLinks { get; init; }
     public string Id { get; } = Guid.NewGuid().ToString("N");
     public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveConflict { get; set; }
+    /// <summary>Two folders of the same name, or a file and a folder. Without it, folders are merged and the other case is an error.</summary>
+    public Func<ConflictInfo, Task<ConflictAnswer>>? ResolveFolder { get; set; }
     public event Action<OperationJob>? Finished;
 
     internal readonly CancellationTokenSource Cts = new();
     internal readonly ManualResetEventSlim PauseGate = new(true);
-    internal ConflictAnswer? Remembered;
+    internal ConflictAnswer? Remembered, RememberedFolder, RememberedOther;
 
     internal readonly object Gate = new();
     public CancellationToken Token => Cts.Token;
@@ -136,7 +163,7 @@ public sealed class OperationJob
     {
         get
         {
-            double s = (DateTime.UtcNow - Started).TotalSeconds;
+            double s = ((State == JobState.Paused ? _pausedAt : DateTime.UtcNow) - Started).TotalSeconds;
             return s > 0.5 ? Interlocked.Read(ref DoneBytes) / s : 0;
         }
     }
@@ -167,18 +194,22 @@ public sealed class OperationJob
         };
     }
 
-    public void Pause() { if (State == JobState.Running) { PauseGate.Reset(); State = JobState.Paused; } }
-    public void Resume() { if (State == JobState.Paused) { State = JobState.Running; PauseGate.Set(); } }
+    public void Pause() { if (State == JobState.Running) { PauseGate.Reset(); State = JobState.Paused; _pausedAt = DateTime.UtcNow; } }
+    private DateTime _pausedAt;
+    public void Resume() { if (State == JobState.Paused) { Started += DateTime.UtcNow - _pausedAt; State = JobState.Running; PauseGate.Set(); } }      // a pause does not slow the copy down
     public void Cancel() { Cts.Cancel(); PauseGate.Set(); }
 
     internal void RaiseFinished() => Finished?.Invoke(this);
 }
 
-/// <summary>Operation queue: one operation runs at a time, never on the UI thread.</summary>
+/// <summary>Operation queue: one operation runs at a time, never on the UI thread. One that waits can be started at once by the user.</summary>
 public sealed class OperationQueue
 {
     public ObservableCollection<OperationJob> Jobs { get; } = new();
-    private readonly SemaphoreSlim _gate = new(1, 1);
+    private readonly object _gate = new();
+    private readonly List<OperationJob> _waiting = new();
+    private readonly HashSet<OperationJob> _running = new();
+    private OperationJob? _turn;      // the one whose end starts the next
     public QueueJournal Journal { get; }
 
     public OperationQueue(QueueJournal? journal = null) { Journal = journal ?? new QueueJournal(); }
@@ -188,9 +219,25 @@ public sealed class OperationQueue
         Journal.Add(new JournalEntry(job.Id, job.Kind.ToString(), job.Sources.ToList(), job.DestDir));
         job.Writing = (temp, begun) => Journal.Writing(job.Id, temp, begun);
         Jobs.Add(job);
-        _ = Task.Run(async () =>
+        lock (_gate)
         {
-            await _gate.WaitAsync();
+            if (_turn == null) { _turn = job; Start(job); }
+            else _waiting.Add(job);
+        }
+        // canceled while it waits: gone at once, not when its turn comes
+        job.Token.Register(() =>
+        {
+            lock (_gate) if (!_waiting.Remove(job)) return;
+            job.State = JobState.Canceled;
+            End(job);
+        });
+    }
+
+    private void Start(OperationJob job)
+    {
+        _running.Add(job);
+        _ = Task.Run(() =>
+        {
             try
             {
                 if (job.Token.IsCancellationRequested) job.State = JobState.Canceled;
@@ -198,12 +245,63 @@ public sealed class OperationQueue
             }
             finally
             {
-                // A job that ended (done, failed or canceled) is no longer "interrupted".
-                Journal.Remove(job.Id);
-                _gate.Release();
-                Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
+                End(job);
+                lock (_gate)
+                {
+                    _running.Remove(job);
+                    if (_turn == job)
+                    {
+                        _turn = _waiting.FirstOrDefault();
+                        if (_turn != null) { _waiting.RemoveAt(0); Start(_turn); }
+                    }
+                }
             }
         });
+    }
+
+    /// <summary>A job that ended (done, failed or canceled) is no longer "interrupted".</summary>
+    private void End(OperationJob job)
+    {
+        Journal.Remove(job.Id);
+        Application.Current?.Dispatcher.BeginInvoke(job.RaiseFinished);
+    }
+
+    /// <summary>
+    /// Starts a waiting job beside the one that runs. False: it has files in common with an operation asked for before it, and must stay after it
+    /// (deleting a folder that is still being copied…), or it does not wait any more.
+    /// </summary>
+    public bool StartNow(OperationJob job)
+    {
+        lock (_gate)
+        {
+            int at = _waiting.IndexOf(job);
+            if (at < 0 || _running.Concat(_waiting.Take(at)).Any(o => Touch(o, job))) return false;
+            _waiting.RemoveAt(at);
+            Start(job);
+            return true;
+        }
+    }
+
+    /// <summary>Whether two jobs have a file or a folder in common, among what they read, write or remove.</summary>
+    internal static bool Touch(OperationJob a, OperationJob b)
+    {
+        static HashSet<string> Places(OperationJob j)
+        {
+            var all = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var s in j.Sources)
+            {
+                all.Add(OperationJob.Plain(SameItem.RealPath(s) ?? s));
+                if (j.DestDir.Length > 0) all.Add(OperationJob.Plain(System.IO.Path.Combine(SameItem.RealPath(j.DestDir) ?? j.DestDir, System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(s)))));
+            }
+            return all;
+        }
+        static bool Under(HashSet<string> some, HashSet<string> tops)
+        {
+            foreach (var p in some) for (string? d = p; !string.IsNullOrEmpty(d); d = System.IO.Path.GetDirectoryName(d)) if (tops.Contains(d)) return true;
+            return false;
+        }
+        HashSet<string> x = Places(a), y = Places(b);
+        return Under(x, y) || Under(y, x);
     }
 }
 
@@ -277,6 +375,7 @@ public static class FileOperations
             }
             pool?.Drain();
             if (move) foreach (var dir in job.SourceDirs.OrderByDescending(d => d.Length)) { try { Directory.Delete(PathUtil.ToLong(dir)); } catch { /* not empty (errors or skipped files): left in place */ } }
+            foreach (var (dir, date) in job.FolderDates) { try { Directory.SetLastWriteTimeUtc(PathUtil.ToLong(dir), date); } catch { } }     // last: each file put in a folder changes its date
         }
         finally { job.Pool = null; }
         try { scan.Wait(job.Token); } catch (Exception) { }
@@ -334,6 +433,12 @@ public static class FileOperations
         WaitIfPaused(job);
         if (job.Only != null && !all && !(all = job.Only.Contains(OperationJob.Plain(src))) && !job.LeadsToRetry(src)) return;
         string name = System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(src));
+        if (name.Length == 0)
+        {
+            // a whole drive: its content goes to a folder of its own, never loose into the destination
+            if (move) throw new IOException(Tr("a whole drive cannot be moved"));
+            name = PathUtil.Plain(src)[..1];
+        }
         string dest = System.IO.Path.Combine(destDir, name);
         bool isDir;
         if (known != null) isDir = (known.Attributes & FileAttributes.Directory) != 0;
@@ -352,32 +457,80 @@ public static class FileOperations
             if (!samePlace && known == null && !(move && PathUtil.SameVolume(src, dest) && !PathUtil.Exists(dest)))
             {
                 // the same place written in another way (share of this PC, junction…)
-                if (Directory.Exists(dest) && SameItem.Is(src, dest)) samePlace = true;
+                if (Directory.Exists(PathUtil.ToLong(dest)) && SameItem.Is(src, dest)) samePlace = true;
                 else if (SameItem.IsInside(src, destDir)) throw new IOException(Tr("cannot copy a folder into itself"));
             }
             if (samePlace && move) return;
+            string itself = OperationJob.Plain(src);
+            bool link = FolderLink.Is(src, known);
+            if (job.FolderNames.TryGetValue(itself, out var given)) { dest = given; samePlace = false; }
+            else if (!samePlace && PathUtil.Exists(dest))
+            {
+                bool merge = Directory.Exists(PathUtil.ToLong(dest));
+                if (merge && link && FolderLink.SameTarget(src, dest)) { Interlocked.Increment(ref job.DoneItems); return; }     // done before an interruption
+                // folders chosen by the user are asked about once; those inside a folder being merged are merged too
+                if (job.ResolveFolder != null && (!merge || link || known == null && !job.ResumeMode && job.Only == null))
+                {
+                    var answer = ResolveFolder(job, src, dest, merge && !link);
+                    if (answer.Choice == ConflictChoice.Skip) { job.Note(NoteKind.Skipped, src, dest); Interlocked.Increment(ref job.DoneItems); return; }
+                    if (answer.Choice == ConflictChoice.KeepBoth || !merge || link)
+                    {
+                        dest = job.FolderNames[itself] = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true));
+                        job.Note(NoteKind.KeptBoth, src, dest);
+                    }
+                }
+            }
             if (!samePlace && PathUtil.IsSubPath(src, dest)) throw new IOException(Tr("cannot copy a folder into itself"));
             if (samePlace)
             {
                 // copy into the same folder: "name - Copy"
-                dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true, Tr(" - Copy")));
+                dest = job.FolderNames[itself] = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, true, Tr(" - Copy")));
             }
             bool sameVol = PathUtil.SameVolume(src, dest);
             if (move && sameVol && !PathUtil.Exists(dest))
             {
-                Directory.Move(PathUtil.ToLong(src), PathUtil.ToLong(dest));
+                PathUtil.MoveDir(PathUtil.ToLong(src), PathUtil.ToLong(dest));
                 lock (job.Gate) job.Moved.Add((src, dest));
                 Interlocked.Increment(ref job.DoneItems);
                 return;
             }
-            if (File.Exists(dest)) throw new IOException(Tr("a file already has this name"));
-            bool created = !Directory.Exists(dest);
+            if (File.Exists(PathUtil.ToLong(dest))) throw new IOException(Tr("a file already has this name"));
+            bool created = !Directory.Exists(PathUtil.ToLong(dest));
+            bool followed = false;
+            if (link)
+            {
+                // on the same drive, and always for a move, a link stays a link. A copy on another drive (a backup…) gets the files themselves: a link would save nothing.
+                if (created && (move || sameVol) && FolderLink.Clone(src, dest) is var why)
+                {
+                    if (why == null)
+                    {
+                        if (move) { Directory.Delete(PathUtil.ToLong(src)); lock (job.Gate) job.Moved.Add((src, dest)); }
+                        else lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
+                        Interlocked.Increment(ref job.DoneItems);
+                        return;
+                    }
+                    if (move) throw new IOException(Tr("this is a link to another folder, and it could not be made at the destination: {0}", why));
+                }
+                else if (move) throw new IOException(Tr("a folder already has this name"));
+                string? real = SameItem.RealPath(src);
+                bool hiddenLink = (File.GetAttributes(PathUtil.ToLong(src)) & (FileAttributes.Hidden | FileAttributes.System)) == (FileAttributes.Hidden | FileAttributes.System);
+                // it leads back to a folder being copied (its content is there already), or it is one of those Windows keeps for old programs in the user's folder
+                if (hiddenLink || real != null && (job.Links.Contains(real, StringComparer.OrdinalIgnoreCase) || SameItem.IsInside(src, System.IO.Path.GetDirectoryName(src)!)))
+                {
+                    job.Note(NoteKind.Link, src, dest);
+                    Interlocked.Increment(ref job.DoneItems);
+                    return;
+                }
+                if (real == null) throw new IOException(Tr("this is a link to a folder that no longer exists"));
+                job.Links.Add(real); followed = true;
+            }
+            var date = (known ?? new DirectoryInfo(PathUtil.ToLong(src))).LastWriteTimeUtc;
             Directory.CreateDirectory(PathUtil.ToLong(dest));
-            if (created) CopyDirAttributes(src, dest);
+            if (created) { CopyDirAttributes(src, dest); job.FolderDates.Add((dest, date)); }
+            if (created && move) job.MadeFolders.Add((src, dest));
             if (!move && created) lock (job.Gate) { job.CopiedTo.Add(dest); job.CopiedFrom.Add((src, dest)); }
             Interlocked.Increment(ref job.DoneItems);
-            var reparse = (File.GetAttributes(PathUtil.ToLong(src)) & FileAttributes.ReparsePoint) != 0;
-            if (!reparse)
+            try
             {
                 if (move) lock (job.Gate) job.SourceDirs.Add(src);
                 // a folder that cannot be read is an error, said to the user: never a silent half copy
@@ -389,6 +542,7 @@ public static class FileOperations
                     catch (Exception ex) { job.AddProblem(child.FullName, ex); }
                 }
             }
+            finally { if (followed) job.Links.RemoveAt(job.Links.Count - 1); }
             return;
         }
 
@@ -404,7 +558,14 @@ public static class FileOperations
         if (busy && job.Remembered?.Choice != ConflictChoice.KeepBoth) { job.Pool?.WaitIdle(job.Token); busy = false; }
         if (busy || PathUtil.Exists(dest))
         {
-            if (Directory.Exists(dest)) throw new IOException(Tr("a folder already has this name"));
+            if (Directory.Exists(PathUtil.ToLong(dest)))
+            {
+                if (job.ResolveFolder == null) throw new IOException(Tr("a folder already has this name"));
+                if (ResolveFolder(job, src, dest, false).Choice == ConflictChoice.Skip) { Skipped(); return; }
+                dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, "", job.InFlight.ContainsKey));
+                job.Note(NoteKind.KeptBoth, src, dest);
+                goto free;
+            }
             if (!busy && SameItem.Is(src, dest))
             {
                 // the same file, by another path: replacing it would destroy it
@@ -412,7 +573,7 @@ public static class FileOperations
                 dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, Tr(" - Copy"), job.InFlight.ContainsKey));
                 goto free;
             }
-            if (!busy && (job.ResumeMode || job.Only != null) && LooksFinished(src, dest) && (!move || SameContent(job, src, dest)))
+            if (!busy && (job.ResumeMode || job.Only != null) && LooksFinished(src, dest) && (!move && !job.ResumeMode || SameContent(job, src, dest)))      // after a power cut a file can have its size and date but only zeros inside
             {
                 // already copied: a move still has to remove the original
                 if (move)
@@ -425,25 +586,39 @@ public static class FileOperations
                 Interlocked.Increment(ref job.DoneItems);
                 return;
             }
+            // a small file cut short by the interruption: finished without a question, it holds nothing that the source has not
+            if (!busy && job.ResumeMode && HalfWritten(src, dest))
+            {
+                File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); File.Delete(PathUtil.ToLong(dest));
+                goto free;
+            }
+            // merging two folders that hold the very same file: nothing to ask
+            if (!busy && !move && known != null && job.ResolveFolder != null && job.Remembered == null && LooksFinished(src, dest) && SameContent(job, src, dest)) { Skipped(); return; }
             var answer = busy ? job.Remembered! : Resolve(job, src, dest);
-            switch (answer.Choice)
+            var choice = answer.Choice;
+            if (choice == ConflictChoice.ReplaceOlder) choice = IsNewer(src, dest) ? ConflictChoice.Replace : ConflictChoice.Skip;
+            switch (choice)
             {
                 case ConflictChoice.Cancel: throw new OperationCanceledException();
-                case ConflictChoice.Skip:
-                    Interlocked.Add(ref job.DoneBytes, known is FileInfo ki ? ki.Length : SafeLength(src));
-                    Interlocked.Increment(ref job.DoneItems);
-                    return;
+                case ConflictChoice.Skip: Skipped(); return;
                 case ConflictChoice.KeepBoth:
                     dest = System.IO.Path.Combine(destDir, PathUtil.UniqueName(destDir, name, false, "", job.InFlight.ContainsKey));
+                    job.Note(NoteKind.KeptBoth, src, dest);
                     break;
-                default: overwrite = true; break;
+                default: overwrite = true; job.Note(NoteKind.Replaced, src, dest); break;
             }
+        }
+        void Skipped()
+        {
+            job.Note(NoteKind.Skipped, src, dest);
+            Interlocked.Add(ref job.DoneBytes, known is FileInfo ki ? ki.Length : SafeLength(src));
+            Interlocked.Increment(ref job.DoneItems);
         }
     free:
 
         if (move && PathUtil.SameVolume(src, dest))
         {
-            File.Move(PathUtil.ToLong(src), PathUtil.ToLong(dest), overwrite);
+            TakePlace(job, src, dest, overwrite);
             lock (job.Gate) job.Moved.Add((src, dest));
             Interlocked.Add(ref job.DoneBytes, 0);
             Interlocked.Increment(ref job.DoneItems);
@@ -499,6 +674,7 @@ public static class FileOperations
     {
         try
         {
+            src = PathUtil.ToLong(src);
             var a = File.GetAttributes(src) & ~FileAttributes.ReparsePoint;
             File.SetAttributes(PathUtil.ToLong(dest), a);
             Directory.SetCreationTime(PathUtil.ToLong(dest), Directory.GetCreationTime(src));
@@ -513,6 +689,26 @@ public static class FileOperations
         {
             FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
             return s.Length == d.Length && Math.Abs((s.LastWriteTimeUtc - d.LastWriteTimeUtc).TotalSeconds) < 2;
+        }
+        catch { return false; }
+    }
+
+    /// <summary>Whether a file holds only the beginning of another, or zeros where the rest was to be written. Big files are written under another name.</summary>
+    internal static bool HalfWritten(string src, string dest)
+    {
+        try
+        {
+            FileInfo s = new(PathUtil.ToLong(src)), d = new(PathUtil.ToLong(dest));
+            if (d.Length > s.Length || d.Length > 64 << 20 || (d.Attributes & FileAttributes.ReparsePoint) != 0) return false;
+            using var a = s.OpenRead();
+            using var b = d.OpenRead();
+            byte[] x = new byte[1 << 16], y = new byte[1 << 16];
+            for (int n; (n = b.ReadAtLeast(y, y.Length, false)) > 0;)
+            {
+                a.ReadExactly(x, 0, n);
+                for (int i = 0; i < n; i++) if (y[i] != 0 && y[i] != x[i]) return false;
+            }
+            return true;
         }
         catch { return false; }
     }
@@ -589,6 +785,20 @@ public static class FileOperations
         return answer;
     }
 
+    /// <param name="merge">Two folders, that can be merged. False: one of the two is a file (or a link), they can only live side by side.</param>
+    private static ConflictAnswer ResolveFolder(OperationJob job, string src, string dest, bool merge)
+    {
+        if ((merge ? job.RememberedFolder : job.RememberedOther) is { } known) return known;
+        FileSystemInfo Info(string p) => Directory.Exists(PathUtil.ToLong(p)) ? new DirectoryInfo(PathUtil.ToLong(p)) : new FileInfo(PathUtil.ToLong(p));
+        FileSystemInfo s = Info(src), d = Info(dest);
+        var info = new ConflictInfo(src, dest, s is DirectoryInfo, (s as FileInfo)?.Length ?? -1, (d as FileInfo)?.Length ?? -1, s.LastWriteTime, d.LastWriteTime, d is DirectoryInfo);
+        var answer = job.ResolveFolder!(info).GetAwaiter().GetResult();
+        if (answer.Choice == ConflictChoice.Cancel) throw new OperationCanceledException();
+        if (answer.ForFiles is { } files) job.Remembered = new ConflictAnswer(files, true);
+        if (answer.ApplyToAll) { if (merge) job.RememberedFolder = answer; else job.RememberedOther = answer; }
+        return answer;
+    }
+
     private static void WaitIfPaused(OperationJob job)
     {
         while (!job.PauseGate.Wait(100))
@@ -660,13 +870,43 @@ public static class FileOperations
         {
             try
             {
-                if (overwrite) try { File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); } catch { }
-                File.Move(PathUtil.ToLong(target), PathUtil.ToLong(dest), overwrite);
+                TakePlace(job, target, dest, overwrite);
             }
             catch { TryDelete(target); throw; }
         }
         if (soon && !late) FastCopy.WriteSoon(dest, length);
         return soon && late;
+    }
+
+    /// <summary>Gives a file its name. The one it replaces, if any, keeps its content in the Recycle Bin when that is possible: "undo" brings it back.</summary>
+    private static void TakePlace(OperationJob job, string from, string dest, bool overwrite)
+    {
+        var kept = overwrite ? job.Replaced?.Keep(dest) : null;
+        FileAttributes? before = null;
+        try
+        {
+            if (overwrite)
+                try
+                {
+                    var a = File.GetAttributes(PathUtil.ToLong(dest));
+                    if ((a & (FileAttributes.ReadOnly | FileAttributes.Hidden | FileAttributes.System)) != 0) { File.SetAttributes(PathUtil.ToLong(dest), FileAttributes.Normal); before = a; }
+                }
+                catch { }
+            File.Move(PathUtil.ToLong(from), PathUtil.ToLong(dest), overwrite);
+        }
+        catch
+        {
+            if (before is { } b) try { File.SetAttributes(PathUtil.ToLong(dest), b); } catch { }
+            if (kept != null) job.Replaced!.Forget(kept, dest);
+            throw;
+        }
+        if (kept != null && before is { } old) try { File.SetAttributes(kept.DataPath, old); } catch { }
+    }
+
+    private static bool IsNewer(string src, string dest)
+    {
+        try { return (File.GetLastWriteTimeUtc(PathUtil.ToLong(src)) - File.GetLastWriteTimeUtc(PathUtil.ToLong(dest))).TotalSeconds > 2; }      // FAT rounds to 2 s
+        catch { return false; }
     }
 
     private static void TryDelete(string p) { try { File.Delete(PathUtil.ToLong(p)); } catch { } }
@@ -846,7 +1086,7 @@ public static class FileOperations
         if (!caseOnly && PathUtil.Exists(target)) return Tr("An item named “{0}” already exists here.", newName);
         try
         {
-            if (Directory.Exists(fullPath)) Directory.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
+            if (Directory.Exists(PathUtil.ToLong(fullPath))) PathUtil.MoveDir(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
             else File.Move(PathUtil.ToLong(fullPath), PathUtil.ToLong(target));
             return null;
         }

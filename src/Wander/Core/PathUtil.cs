@@ -39,18 +39,66 @@ public static class PathUtil
         string candidate = stem + suffix + ext;
         int i = 2;
         while (taken != null && taken(Path.Combine(dir, candidate)) || Exists(Path.Combine(dir, candidate)))      // "taken" first: a file that is no longer taken exists
-            candidate = $"{stem}{suffix} ({i++}){ext}";
+        {
+            string end = $"{suffix} ({i++}){ext}";
+            candidate = (stem.Length + end.Length > 255 && end.Length < 255 ? stem[..(255 - end.Length)] : stem) + end;      // the longest name Windows takes
+        }
         return candidate;
     }
 
-    public static bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+    public static bool Exists(string path) { path = ToLong(path); return File.Exists(path) || Directory.Exists(path); }
 
-    /// <summary>\\?\ prefix so that Win32 APIs accept paths longer than 260 characters.</summary>
+    /// <summary>
+    /// \\?\ prefix so that Win32 APIs accept paths longer than 260 characters, and names that Windows would read as another one:
+    /// without it, "notes." and "notes " both mean "notes", and deleting one deletes the other.
+    /// </summary>
     public static string ToLong(string path)
     {
-        if (path.Length < 240 || path.StartsWith(@"\\?\", StringComparison.Ordinal)) return path;
+        if (path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal) || path.Length < 240 && !IsOdd(path)) return path;
         if (path.StartsWith(@"\\", StringComparison.Ordinal)) return @"\\?\UNC\" + path.Substring(2);
         return @"\\?\" + path;
+    }
+
+    /// <summary>
+    /// A full path with a name that ends with a dot or a space, or that Windows keeps for a device ("nul", "con.txt"): made by another system or program.
+    /// Only the exact form (<see cref="ToLong"/>) reaches it; never pass it through Path.GetFullPath, which changes it into the path of another file.
+    /// </summary>
+    public static bool IsOdd(string path)
+    {
+        if (path.Length < 4 || path.StartsWith(@"\\?\", StringComparison.Ordinal) || path.StartsWith(@"\\.\", StringComparison.Ordinal) || path.Contains('/')) return false;
+        if (!(path[1] == ':' && path[2] == '\\') && !path.StartsWith(@"\\", StringComparison.Ordinal)) return false;
+        bool odd = false;
+        for (int start = path[1] == ':' ? 3 : 2; start < path.Length;)
+        {
+            int end = path.IndexOf('\\', start);
+            if (end < 0) end = path.Length;
+            var name = path.AsSpan(start, end - start);
+            start = end + 1;
+            if (name.Length == 0) continue;
+            if (name.SequenceEqual(".") || name.SequenceEqual("..")) return false;      // to be resolved first
+            odd |= name[^1] is '.' or ' ' || IsDevice(name);
+        }
+        return odd;
+    }
+
+    /// <summary>Renames a folder. .NET compares the two roots as text: both get the \\?\ prefix, or none ("identical roots" otherwise).</summary>
+    public static void MoveDir(string from, string to)
+    {
+        string a = ToLong(from), b = ToLong(to);
+        if (a.StartsWith(@"\\?\", StringComparison.Ordinal) != b.StartsWith(@"\\?\", StringComparison.Ordinal)) { a = Exact(a); b = Exact(b); }
+        Directory.Move(a, b);
+    }
+
+    private static string Exact(string p) => p.StartsWith(@"\\?\", StringComparison.Ordinal) ? p : p.StartsWith(@"\\", StringComparison.Ordinal) ? @"\\?\UNC\" + p.Substring(2) : @"\\?\" + p;
+
+    private static bool IsDevice(ReadOnlySpan<char> name)
+    {
+        if (name.Length < 3 || (name[0] | 0x20) is not ('c' or 'p' or 'a' or 'n' or 'l')) return false;
+        int dot = name.IndexOf('.');
+        var stem = (dot < 0 ? name : name[..dot]).TrimEnd(' ');
+        if (stem.Length is not (3 or 4)) return false;
+        foreach (var r in Reserved) if (stem.Equals(r, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
     }
 
     public static bool IsSubPath(string parent, string child)
@@ -61,7 +109,11 @@ public static class PathUtil
     }
 
     public static bool SameVolume(string a, string b) =>
-        string.Equals(Path.GetPathRoot(a), Path.GetPathRoot(b), StringComparison.OrdinalIgnoreCase);
+        string.Equals(Path.GetPathRoot(Plain(a)), Path.GetPathRoot(Plain(b)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The path without the \\?\ prefix, to compare it or to show it.</summary>
+    public static string Plain(string p) =>
+        p.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ? @"\\" + p.Substring(8) : p.StartsWith(@"\\?\", StringComparison.Ordinal) && p.Length > 5 && p[5] == ':' ? p.Substring(4) : p;
 
     /// <summary>Localized name of a standard user folder (the folder on disk is always "Desktop", "Pictures"...: Explorer shows "Bureau", "Images").</summary>
     private static string? KnownTitle(string path)

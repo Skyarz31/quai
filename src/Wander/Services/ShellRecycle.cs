@@ -34,6 +34,7 @@ internal static class ShellRecycle
     /// <summary>False when the item would surely be deleted for good.</summary>
     internal static bool HasBin(string path)
     {
+        if (PathUtil.IsOdd(path)) return false;      // the shell would take "notes" for "notes."
         try
         {
             string full = Path.GetFullPath(path);

@@ -26,6 +26,7 @@ public static class AdminOps
         foreach (var raw in paths)
         {
             string p;
+            if (PathUtil.IsOdd(raw)) { rc = Math.Max(rc, 2); continue; }      // would become the path of another file
             try { p = Path.GetFullPath(raw); } catch { rc = Math.Max(rc, 2); continue; }
             if (IsProtected(p)) { rc = Math.Max(rc, 2); continue; }
             try { FileOperations.DeleteTree(p, default, null, null, (_, _) => { }); } catch { }

@@ -273,6 +273,7 @@ public sealed partial class MainWindow
         {
             var missed = new List<string>();
             string zip = await ShellExtras.ZipAsync(t.Select(i => i.FullPath).ToList(), _view.Path, missed);
+            _undo.Push(new CreateUndo(Tr("Archive “{0}”", Path.GetFileName(zip)), new() { zip }, new()));
             if (missed.Count > 0)
                 Dialogs.Info(this, Tr("Incomplete archive"), Tr("{0} was created without these items: another program is using them, or they cannot be read. Keep the originals.", Path.GetFileName(zip)), missed);
             else Toast.Show(Tr("Archive created: {0}", Path.GetFileName(zip)));
@@ -291,6 +292,7 @@ public sealed partial class MainWindow
             try
             {
                 string d = await ShellExtras.UnzipAsync(z.FullPath, damaged);
+                _undo.Push(new CreateUndo(Tr("Extraction of “{0}”", z.Name), new() { d }, new()));
                 if (damaged.Count == 0) Toast.Show(Tr("Extracted to: {0}", Path.GetFileName(d)));
                 else Dialogs.Info(this, Tr("Damaged archive"), Tr("These files are damaged or protected by a password. They were not extracted; the others are in “{0}”.", Path.GetFileName(d)), damaged);
             }
@@ -305,6 +307,7 @@ public sealed partial class MainWindow
         if (FolderReader.IsVirtual(dir)) return;
         string? name = ShellExtras.CreateNew(dir, e, out string? err);
         if (name == null) { Toast.Show(err ?? Tr("Could not create the item."), true); return; }
+        _undo.Push(new CreateUndo(Tr("New file “{0}”", name), new() { Path.Combine(dir, name) }, new()));
         var it = _view.AddCreated(name, false);
         if (it != null) _view.BeginRename(it);
     }

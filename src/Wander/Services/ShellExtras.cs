@@ -131,10 +131,12 @@ public static class ShellExtras
             if (paths.Count == 1 && Directory.Exists(paths[0])) baseName = Path.GetFileName(paths[0].TrimEnd('\\'));
             string zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));
             missed ??= new();
+            string temp = QueueJournal.TempFor(zip);      // stopped in the middle, half an archive must not look like a whole one
             try
             {
-                using var fs = new FileStream(PathUtil.ToLong(zip), FileMode.CreateNew);
-                using var za = new ZipArchive(fs, ZipArchiveMode.Create);
+                using (var fs = new FileStream(PathUtil.ToLong(temp), FileMode.CreateNew))
+                using (var za = new ZipArchive(fs, ZipArchiveMode.Create))
+                {
                 var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var p in paths)
                 {
@@ -143,11 +145,14 @@ public static class ShellExtras
                     // two items of the same name (from a search): two names in the archive, or it could not be extracted
                     string stem = dir ? name : Path.GetFileNameWithoutExtension(name), ext = dir ? "" : Path.GetExtension(name), entry = name;
                     for (int n = 2; !names.Add(entry); n++) entry = $"{stem} ({n}){ext}";
-                    if (dir) AddDir(za, item, entry, zip, missed, new List<string>());
-                    else AddFile(za, item, entry, zip, missed);
+                    if (dir) AddDir(za, item, entry, temp, missed, new List<string>());
+                    else AddFile(za, item, entry, temp, missed);
                 }
+                }
+                if (PathUtil.Exists(zip)) zip = Path.Combine(destDir, PathUtil.UniqueName(destDir, baseName + ".zip", false));      // taken meanwhile
+                File.Move(PathUtil.ToLong(temp), PathUtil.ToLong(zip));
             }
-            catch { try { File.Delete(PathUtil.ToLong(zip)); } catch { } throw; }      // disk full…: no half archive left behind
+            catch { try { File.Delete(PathUtil.ToLong(temp)); } catch { } throw; }      // disk full…: no half archive left behind
             return zip;
         });
     }
