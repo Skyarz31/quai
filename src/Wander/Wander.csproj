@@ -13,7 +13,7 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Resources\wander.ico</ApplicationIcon>
-    <Version>1.4.0</Version>
+    <Version>1.4.1</Version>
     <!-- The published file does not say where on the developer's disk it was built. -->
     <PathMap>$(MSBuildProjectDirectory)=/Wander</PathMap>
     <Product>Wander</Product>

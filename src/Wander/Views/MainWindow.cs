@@ -408,8 +408,8 @@ public sealed partial class MainWindow : Window
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         App.Mark("loaded");
-        _queue.Journal.Enabled = !App.Secondary;
-        if (!App.Secondary)
+        _queue.Journal.Enabled = KeepsJournal;
+        if (KeepsJournal)
         {
             KeptOriginals.Enabled = true;
             KeptOriginals.PutBack += p => Dispatcher.BeginInvoke(() => Toast.Show(Tr("The copy of {0} was not finished: the original is back in its place.", System.IO.Path.GetFileName(p)), true));

@@ -92,11 +92,14 @@ public sealed partial class MainWindow
     //  File operations
     // ============================================================================================
 
+    /// <summary>Not in the test modes, unless the test is about it (with a portable copy: the journal is then in its own folder).</summary>
+    private static bool KeepsJournal => !App.Secondary || Environment.GetEnvironmentVariable("WANDER_JOURNAL_TEST") != null;
+
     /// <summary>Offers to finish file operations that were interrupted by a crash or a power cut.</summary>
     private void RecoverInterruptedOperations()
     {
         var prev = _queue.Journal.Previous;
-        if (prev.Count == 0 || App.Secondary) return;
+        if (prev.Count == 0 || !KeepsJournal) return;
         _ = System.Threading.Tasks.Task.Run(() => QueueJournal.RemoveUnfinished(prev));
         prev = prev.Where(e => e.Kind != "None").ToList();
         if (prev.Count == 0) { _queue.Journal.Reset(); return; }
