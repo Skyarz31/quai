@@ -325,6 +325,7 @@ public sealed partial class MainWindow : Window
         PreviewKeyDown += OnPreviewKeyDown;
         PreviewMouseDown += OnMouseNav;
         StateChanged += (_, _) => { };
+        Activated += (_, _) => { _viewL.CheckStillThere(); if (_dual) _viewR.CheckStillThere(); };
     }
 
     private void OnSettingsChanged()

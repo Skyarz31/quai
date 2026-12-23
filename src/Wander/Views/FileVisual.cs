@@ -166,6 +166,9 @@ public abstract class FileVisual : Grid, IRenameTarget
     protected virtual int IconRequestSize => 32;
     protected virtual bool WantThumb => false;
 
+    /// <summary>The file has other content now: its picture is read again (the old one stays on screen until then).</summary>
+    internal void ReloadPicture() { if (Item is { } it) IconCache.Request(it, IconRequestSize, WantThumb); }
+
     protected void ApplyIcon()
     {
         var it = Item;

@@ -60,6 +60,7 @@ public sealed partial class FolderView : Grid
     public int ShownCount => _items.Count;
     public bool ListLoaded => _loaded;
     public string? LastError { get; private set; }
+    private bool _gone;
 
     /// <summary>Measurements of the last opening (see docs/PERF.md).</summary>
     public double LastFirstPaintMs { get; private set; }
@@ -183,7 +184,7 @@ public sealed partial class FolderView : Grid
         _path = path;
         _selectName = selectName;
         _loaded = false;
-        LastError = null;
+        LastError = null; _gone = false;
         ColumnModel.SetBinMode(path == FolderReader.RecycleBin);
         LoadSort(path);
         _header.Update();
@@ -271,6 +272,7 @@ public sealed partial class FolderView : Grid
         _skeleton.Stop();
         _all.Clear(); _byName.Clear(); _items.ReplaceAll(Array.Empty<FileItem>());
         _loaded = true;
+        _gone = ex is DirectoryNotFoundException or FileNotFoundException;
         LastError = ex switch
         {
             UnauthorizedAccessException when FolderReader.IsServer(_path) => ex.Message,
@@ -1343,7 +1345,12 @@ public sealed partial class FolderView : Grid
             w.Created += (_, e) => Enqueue(e.Name);
             w.Deleted += (_, e) => Enqueue(e.Name);
             w.Changed += (_, e) => Enqueue(e.Name);
-            w.Renamed += (_, e) => { Enqueue(e.OldName); Enqueue(e.Name); };
+            w.Renamed += (_, e) =>
+            {
+                Enqueue(e.OldName);
+                if (e.Name != null) lock (_pendingLock) _pending.Remove(e.Name);           // "a.txt" became "A.txt": the new spelling counts
+                Enqueue(e.Name);
+            };
             w.Error += (_, _) => Dispatcher.BeginInvoke(() => { if (_loaded && ReferenceEquals(w, _watcher)) Refresh(); });
             w.EnableRaisingEvents = true;
             return w;
@@ -1358,12 +1365,34 @@ public sealed partial class FolderView : Grid
         Dispatcher.BeginInvoke(() => { if (!_watchTimer.IsEnabled) _watchTimer.Start(); });
     }
 
+    /// <summary>
+    /// Windows says nothing when the open folder itself is renamed or its drive goes away, nor when it comes back: looked at when the window
+    /// comes to the front. Never for a place of the network, which may take a minute to answer.
+    /// </summary>
+    public async void CheckStillThere()
+    {
+        string path = _path;
+        if (!_loaded || path.Length == 0 || FolderReader.IsVirtual(path) || Reach.IsRemote(path)) return;
+        bool there = await System.Threading.Tasks.Task.Run(() => Directory.Exists(path));
+        if (_loaded && path == _path && there == _gone && !Renaming) Refresh();
+    }
+
+    /// <summary>A name is being typed in the list.</summary>
+    private bool Renaming => Keyboard.FocusedElement is TextBox { IsVisible: true } box && _list.IsAncestorOf(box);
+
     private void ApplyPendingChanges()
     {
         string[] names;
         lock (_pendingLock) { names = _pending.ToArray(); _pending.Clear(); }
         if (!_loaded || names.Length == 0) return;
-        if (names.Length > 300) { Refresh(); return; }
+        if (names.Length > 300)
+        {
+            if (!Renaming) { Refresh(); return; }
+            // reading the folder again would close the name being typed, and give the file half a name: once it is done
+            lock (_pendingLock) foreach (var n in names) _pending.Add(n);
+            _watchTimer.Start();
+            return;
+        }
         bool showHidden = AppSettings.Current.ShowHidden;
         int place = _current == null ? -1 : _items.IndexOf(_current);
         foreach (var name in names)
@@ -1379,6 +1408,7 @@ public sealed partial class FolderView : Grid
             }
             catch { }
             _byName.TryGetValue(name, out var existing);
+            if (existing != null && existing.Name != name && info != null) { RemoveItem(existing); existing.Rename(name); InsertItem(existing); }
             if (info == null)
             {
                 if (existing != null) RemoveItem(existing);
@@ -1393,13 +1423,26 @@ public sealed partial class FolderView : Grid
             if (existing != null && existing.IsDir == isDir)
             {
                 // Downloads: a file downloaded again over the old one has just arrived, it goes back to the top
-                bool again = OrderOf(_path, SortColumn) == Sorting.Arrived && existing.Modified != info.LastWriteTime && _all.IndexOf(existing) > 0 && !_list.SelectedItems.Contains(existing);
+                // Sorted by date or size: a file that has changed goes to its new place too. A selected one does not move under the mouse.
+                long size = info is FileInfo f ? f.Length : -1;
+                bool changed = existing.Modified != info.LastWriteTime || existing.Size != size;
+                bool again = changed && (SortColumn is "date" or "size" or "created") && !_list.SelectedItems.Contains(existing);
                 existing.Attributes = info.Attributes;
-                if (again) RemoveItem(existing);
                 existing.Modified = info.LastWriteTime;
-                existing.Size = info is FileInfo f ? f.Length : -1;
+                existing.Created = info.CreationTime;
+                existing.Size = size;
+                if (changed && !isDir)
+                {
+                    existing.Dimensions = null;
+                    if (existing.Visual is FileVisual v && ReferenceEquals(v.DataContext, existing)) v.ReloadPicture(); else existing.Thumb = null;
+                }
                 existing.Touch();
-                if (again) InsertItem(existing);
+                if (again)
+                {
+                    var order = Sorting.Comparer(OrderOf(_path, SortColumn), SortDescending, Group);
+                    int at = _all.IndexOf(existing);
+                    if ((at > 0 && order(_all[at - 1], existing) > 0) || (at < _all.Count - 1 && order(existing, _all[at + 1]) > 0)) { RemoveItem(existing); InsertItem(existing); }
+                }
             }
             else
             {
