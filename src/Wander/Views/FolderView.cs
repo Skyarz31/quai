@@ -294,6 +294,8 @@ public sealed partial class FolderView : Grid
 
     private void ReplaceShown()
     {
+        // with groups, WPF looks for each selected row by counting from the first one, for every row: minutes in a folder of 100,000 files
+        if (Grouping.IsActive(Group) && _list.SelectedItems.Count > 0) _list.UnselectAll();
         if (_filter.Length == 0 && ItemFilter == null) _items.ReplaceAll(_all);
         else _items.ReplaceAll(_all.Where(Passes));
     }
@@ -475,6 +477,7 @@ public sealed partial class FolderView : Grid
         if (!_loaded) return;
         var s = AppSettings.Current;
         var keep = Selected.Select(i => i.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (Grouping.IsActive(Group)) _list.UnselectAll();
         Sorting.Sort(_all, OrderOf(_path, SortColumn), SortDescending, Group);
         ReplaceShown();
         if (keep.Count > 0) _list.Select(_items.Where(it => keep.Contains(it.Name)).ToList());
@@ -536,13 +539,17 @@ public sealed partial class FolderView : Grid
         string g = Group;
         if (g == _appliedGroup) return;
         _appliedGroup = g;
+        var keep = Selected;
+        if (keep.Count > 0) _list.UnselectAll();           // see ReplaceShown
         var view = CollectionViewSource.GetDefaultView(_items);
         using (view.DeferRefresh())
         {
             view.GroupDescriptions.Clear();
             if (Grouping.IsActive(g)) view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(FileItem.Group)));
         }
-        if (_loaded) Resort();
+        if (!_loaded) return;
+        Resort();
+        if (keep.Count > 0) _list.Select(keep);
     }
 
     private static GroupStyle BuildGroupStyle()
