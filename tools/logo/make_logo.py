@@ -1,5 +1,5 @@
 """Draws the Wander logo (tools/logo → src/Wander/Resources/wander.ico + wander.png). Needs Pillow: python make_logo.py <out_dir>"""
-import sys, os
+import io, os, struct, sys
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 
 S = 1024
@@ -61,6 +61,32 @@ def build():
     rr(d, (232, 822, 792, 884), 31, (57, 95, 206, 255))
     return img.resize((S, S), Image.LANCZOS)
 
+def bitmap(im):
+    """One icon image in the plain format of Windows: BGRA rows from the bottom up, then a 1-bit mask."""
+    w, h = im.size
+    rows = im.transpose(Image.FLIP_TOP_BOTTOM)
+    alpha = rows.getchannel("A")
+    stride = (w + 31) // 32 * 4
+    mask = bytearray(stride * h)
+    for y in range(h):
+        for x in range(w):
+            if alpha.getpixel((x, y)) == 0: mask[y * stride + x // 8] |= 0x80 >> x % 8
+    pixels = rows.tobytes("raw", "BGRA")
+    return struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, len(pixels) + len(mask), 0, 0, 0, 0) + pixels + bytes(mask)
+
+def save_ico(path, images):
+    """PNG for 256 x 256 only: the download list of Chrome shows no icon for a program whose small ones are PNG (what Pillow writes)."""
+    blobs = []
+    for im in images:
+        if im.width < 256: blobs.append(bitmap(im)); continue
+        png = io.BytesIO(); im.save(png, "PNG"); blobs.append(png.getvalue())
+    at = 6 + 16 * len(images)
+    with open(path, "wb") as f:
+        f.write(struct.pack("<HHH", 0, 1, len(images)))
+        for im, b in zip(images, blobs):
+            f.write(struct.pack("<BBBBHHII", im.width % 256, im.height % 256, 0, 0, 1, 32, len(b), at)); at += len(b)
+        for b in blobs: f.write(b)
+
 if __name__ == "__main__":
     out = sys.argv[1] if len(sys.argv) > 1 else "."
     os.makedirs(out, exist_ok=True)
@@ -68,5 +94,5 @@ if __name__ == "__main__":
     big.save(os.path.join(out, "wander-1024.png"))
     big.resize((256, 256), Image.LANCZOS).save(os.path.join(out, "wander.png"))
     sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256]
-    big.save(os.path.join(out, "wander.ico"), sizes=[(s, s) for s in sizes])
+    save_ico(os.path.join(out, "wander.ico"), [big.resize((s, s), Image.LANCZOS) for s in sizes])
     print("ok")
