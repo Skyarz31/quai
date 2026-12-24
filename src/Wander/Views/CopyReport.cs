@@ -73,9 +73,9 @@ public static class CopyReport
             save.HorizontalAlignment = HorizontalAlignment.Left; save.Margin = new Thickness(0, 12, 0, 0);
             save.Click += (_, _) =>
             {
-                var d = new Microsoft.Win32.SaveFileDialog { FileName = Path.GetFileName(PathUtil.Plain(j.DestDir)) is { Length: > 0 } n ? n + ".sha256" : "Wander.sha256", DefaultExt = ".sha256", Filter = Tr("List of checksums") + "|*.sha256" };
-                if (d.ShowDialog(w) != true) return;
-                try { File.WriteAllText(d.FileName, Checksums(j, Path.GetDirectoryName(d.FileName)!)); Toast.Show(Tr("Report saved: {0}", Path.GetFileName(d.FileName))); }
+                string name = Path.GetFileName(PathUtil.Plain(j.DestDir)) is { Length: > 0 } n ? n + ".sha256" : "Wander.sha256";
+                if (FileDialogWindow.Ask(w, FileDialogMode.Save, Tr("Save as"), fileName: name, folder: j.DestDir, types: (Tr("List of checksums"), new[] { "*.sha256" })) is not { } file) return;
+                try { File.WriteAllText(file, Checksums(j, Path.GetDirectoryName(file)!)); Toast.Show(Tr("Report saved: {0}", Path.GetFileName(file))); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Toast.Show(ex.Message, true); }
             };
             root.Children.Add(save);

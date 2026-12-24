@@ -191,26 +191,8 @@ public static class DialogCatcher
 }
 
 /// <summary>One Windows file dialog, read and driven from outside through its standard controls.</summary>
-public sealed class NativeFileDialog
+public sealed class NativeFileDialog : FileQuestion
 {
-    /// <summary>Bench: when each step was reached, in ms after the Windows window was found.</summary>
-    internal readonly System.Text.StringBuilder Steps = new();
-    private readonly long _from = System.Diagnostics.Stopwatch.GetTimestamp();
-    internal void Step(string name) { lock (Steps) Steps.Append(' ').Append(name).Append('=').Append((int)System.Diagnostics.Stopwatch.GetElapsedTime(_from).TotalMilliseconds); }
-
-    public IntPtr Hwnd { get; }
-    public FileDialogMode Mode { get; }
-    public string Title { get; }
-    public string OkText { get; }
-    public string FileName { get; }
-    public string Folder { get; private set; } = "";
-    /// <summary>The file types the program offers ("PDF (*.pdf)"), with their patterns, and the one chosen.</summary>
-    public List<(string Label, string[] Patterns)> Types { get; } = new();
-    public int TypeIndex { get; }
-    public uint ProcessId { get; }
-    /// <summary>Where the Windows window was, in screen pixels: Wander's window takes its place.</summary>
-    public OtherWindow.RECT Bounds { get; }
-
     private readonly IntPtr _nameEdit, _ok, _address, _types;
 
     private NativeFileDialog(IntPtr hwnd, FileDialogMode mode, IntPtr nameEdit, IntPtr ok, IntPtr address, IntPtr types)
@@ -230,11 +212,6 @@ public sealed class NativeFileDialog
         Options = DialogOption.Read(OtherWindow.Descendants(hwnd), h => h == types || h == nameEdit || h == OtherWindow.GetParent(nameEdit), out bool more);
         HasMoreOptions = more;
     }
-
-    /// <summary>What the program itself added to its window (a box to tick, a list such as the encoding of Notepad): shown in Wander's window too.</summary>
-    public List<DialogOption> Options { get; }
-    /// <summary>It also added something Wander cannot show (a button, a field).</summary>
-    public bool HasMoreOptions { get; }
 
     /// <summary>The patterns in the last parentheses of "PDF (*.pdf;*.PDF)"; none means every file.</summary>
     internal static string[] Patterns(string label)
@@ -286,7 +263,7 @@ public sealed class NativeFileDialog
     }
 
     /// <summary>Puts the Windows window back where it was, in front, and leaves it to the user (with its message, if it shows one).</summary>
-    public void Restore()
+    public override void Restore()
     {
         DialogCatcher.Ignore(Hwnd);
         var b = Bounds;
@@ -305,10 +282,10 @@ public sealed class NativeFileDialog
     /// <summary>A message Windows showed after the choice was handed to it (an invalid name...), still open.</summary>
     private IntPtr Message;
 
-    public bool Alive => OtherWindow.IsWindow(Hwnd);
+    public override bool Alive => OtherWindow.IsWindow(Hwnd);
 
     /// <summary>The program accepts several files. Asked to the list of the Windows window; true when it does not say.</summary>
-    internal bool TakesSeveral()
+    internal override bool TakesSeveral()
     {
         if (Mode != FileDialogMode.Open) return false;
         try
@@ -382,7 +359,7 @@ public sealed class NativeFileDialog
     /// Presses Cancel in the Windows window: the program gets "canceled", as if the user had clicked it. First back in the place of Wander's window, still
     /// transparent: Windows remembers where a dialog was closed, and would open the next one of this program in the corner of another screen.
     /// </summary>
-    public void Cancel(IntPtr cover = default)
+    public override void Cancel(IntPtr cover = default)
     {
         PutBehind(cover);
         IntPtr cancel = OtherWindow.GetDlgItem(Hwnd, 2);
@@ -396,7 +373,7 @@ public sealed class NativeFileDialog
     /// <paramref name="overwriteConfirmed"/>, since Wander already asked.
     /// </summary>
     /// <param name="type">The file type chosen in Wander: programs such as Word or Paint go by it, not by the extension.</param>
-    public Task<bool> SubmitAsync(string text, bool overwriteConfirmed, IntPtr cover = default, int type = -1) => Task.Run(async () =>
+    public override Task<bool> SubmitAsync(string text, bool overwriteConfirmed, IntPtr cover = default, int type = -1) => Task.Run(async () =>
     {
         // on another thread: a program that is busy would freeze the whole of Wander
         DialogCatcher.BeginAnswer(Hwnd);
@@ -457,7 +434,7 @@ public sealed class NativeFileDialog
     }
 
     /// <summary>Opening several files: the window is first taken to their folder, then given their names in quotes.</summary>
-    public Task<bool> SubmitManyAsync(string folder, IReadOnlyList<string> names, IntPtr cover = default, int type = -1) => Task.Run(async () =>
+    public override Task<bool> SubmitManyAsync(string folder, IReadOnlyList<string> names, IntPtr cover = default, int type = -1) => Task.Run(async () =>
     {
         PutBehind(cover);
         if (!OtherWindow.Send(_nameEdit, 0x000C, IntPtr.Zero, folder)) return false;

@@ -19,7 +19,8 @@ public sealed class OpenWithApp
     public bool Recommended { get; init; }
     public bool IsDefault { get; init; }
     public ImageSource? Icon { get; init; }
-    internal OpenWithApps.IAssocHandler Handler { get; init; } = null!;
+    /// <summary>Null: a program of the PC that Windows does not list for this type.</summary>
+    internal OpenWithApps.IAssocHandler? Handler { get; init; }
 }
 
 /// <summary>
@@ -35,9 +36,58 @@ public static class OpenWithApps
     /// <summary>The applications for this file: the default one first, then the recommended ones, then the others. Must run on the UI thread.</summary>
     public static List<OpenWithApp> For(string path)
     {
+        string ext = TypeOf(path);
+        var list = Known(ext.Length > 1 ? ext : ".txt");      // a file without a type: what opens text
+        if (list.Count == 0 && ext.Length > 1) list = Known(".txt");
+        if (Kept(path) is { } kept)
+        {
+            if (!list.Any(a => Same(a.Id, kept)) && IsProgram(kept)) list.Add(Program(kept));
+            if (list.Any(a => Same(a.Id, kept))) list = list.Select(a => Copy(a, Same(a.Id, kept))).ToList();
+        }
+        return list.OrderByDescending(a => a.IsDefault).ThenByDescending(a => a.Recommended)
+                   .ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    // ---------- the app kept for a type, in Wander only ----------
+    internal static string TypeOf(string path) => Path.GetExtension(path).ToLowerInvariant();
+
+    /// <summary>Not for a file without a type, nor for the programs themselves.</summary>
+    internal static bool CanKeep(string ext) => ext.Length > 1 && ext is not (".exe" or ".com" or ".bat" or ".cmd" or ".msi" or ".lnk" or ".url" or ".scr" or ".ps1");
+
+    internal static string? Kept(string path) => TypeOf(path) is { } ext && CanKeep(ext) && Wander.Core.AppSettings.Current.OpenWith.TryGetValue(ext, out var app) ? app : null;
+
+    /// <summary>Null: back to the app of Windows.</summary>
+    internal static void Keep(string path, OpenWithApp? app)
+    {
+        var kept = Wander.Core.AppSettings.Current.OpenWith;
+        if (app == null) { if (!kept.Remove(TypeOf(path))) return; }
+        else kept[TypeOf(path)] = app.Id;
+        Wander.Core.AppSettings.Notify(raise: false);
+    }
+
+    /// <summary>Opens the file with the app kept for its type. False: none, or it is no longer on this PC (Windows then decides).</summary>
+    internal static bool LaunchKept(string path)
+    {
+        if (Kept(path) is not { } kept) return false;
+        var apps = For(path);
+        try { return apps.FirstOrDefault(a => Same(a.Id, kept)) is { } app && Launch(app, path) == null; }
+        finally { Release(apps); }
+    }
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    private static bool IsProgram(string id) => Path.IsPathFullyQualified(id) && File.Exists(id);
+
+    /// <summary>Any program of the PC.</summary>
+    internal static OpenWithApp Program(string exe)
+    {
+        string name = "";
+        try { name = System.Diagnostics.FileVersionInfo.GetVersionInfo(exe).FileDescription?.Trim() ?? ""; } catch { }
+        return new() { Name = name.Length > 0 ? name : Path.GetFileNameWithoutExtension(exe), Id = exe, Recommended = true, Icon = LoadIcon(exe, 0, exe) };
+    }
+
+    private static List<OpenWithApp> Known(string ext)
+    {
         var list = new List<OpenWithApp>();
-        string ext = Path.GetExtension(path);
-        if (string.IsNullOrEmpty(ext)) return list;
         string defExe = Query(ext, 2 /* ASSOCSTR_EXECUTABLE */), defName = Query(ext, 4 /* ASSOCSTR_FRIENDLYAPPNAME */);
         if (SHAssocEnumHandlers(ext, 0 /* ASSOC_FILTER_NONE */, out var e) != 0 || e == null) return list;
         try
@@ -66,8 +116,7 @@ public static class OpenWithApps
         // one default at most: the first match
         int first = list.FindIndex(a => a.IsDefault);
         for (int i = first + 1; first >= 0 && i < list.Count; i++) if (list[i].IsDefault) list[i] = Copy(list[i], false);
-        return list.OrderByDescending(a => a.IsDefault).ThenByDescending(a => a.Recommended)
-                   .ThenBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        return list;
     }
 
     private static OpenWithApp Copy(OpenWithApp a, bool isDefault) => new()
@@ -76,12 +125,23 @@ public static class OpenWithApps
     /// <summary>Releases the applications of a menu that closed.</summary>
     public static void Release(IEnumerable<OpenWithApp> apps)
     {
-        foreach (var a in apps) try { Marshal.ReleaseComObject(a.Handler); } catch { }
+        foreach (var a in apps) if (a.Handler != null) try { Marshal.ReleaseComObject(a.Handler); } catch { }
     }
 
     /// <summary>Opens the file with this application. Returns an error message, or null.</summary>
     public static string? Launch(OpenWithApp app, string path)
     {
+        if (app.Handler == null)
+        {
+            if (LaunchHook != null) { LaunchHook(app, path); return null; }
+            try
+            {
+                using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(app.Id, "\"" + path + "\"") { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(path) ?? "" });
+                return null;
+            }
+            catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; }      // refused in the Windows prompt
+            catch (Exception ex) { return ex.Message; }
+        }
         IntPtr pdo = IntPtr.Zero; object? item = null;
         try
         {

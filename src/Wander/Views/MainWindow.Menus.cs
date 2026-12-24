@@ -218,7 +218,7 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// "Open with", drawn by Wander: the applications Windows offers for this type, with their icons (the default one first),
-    /// the others in "Other apps", and the Windows picker last, to look for another application or change the default.
+    /// the others in "Other apps", and Wander's own picker last, to look for another application or keep one for the type.
     /// Asked for when the submenu opens.
     /// </summary>
     internal static MenuItem OpenWithMenu(string path)

@@ -16,6 +16,7 @@ public static class FileLauncher
         try
         {
             string? dir = Path.GetDirectoryName(path);
+            if (OpenWithApps.LaunchKept(path)) return null;
             // our own ShellExecuteEx, without the Windows error box: a file no application opens (.env, .log2…)
             // gets the "How do you want to open this file?" picker instead, like in the Windows Explorer
             var info = new NativeMethods.SHELLEXECUTEINFO
@@ -37,14 +38,12 @@ public static class FileLauncher
     /// <summary>Bench only: called instead of showing the "Open with" picker.</summary>
     internal static Action<string>? ChooseAppHook;
 
-    /// <summary>The Windows "How do you want to open this file?" picker (it can also make the choice the default).</summary>
+    /// <summary>Wander's own "How do you want to open this file?". Shown a moment later: the menu it was asked from is closed first.</summary>
     public static string? ChooseApp(string path)
     {
         if (ChooseAppHook != null) { ChooseAppHook(path); return null; }
-        var oai = new NativeMethods.OPENASINFO { pcszFile = path, oaifInFlags = 0x1 | 0x2 | 0x4 /* ALLOW_REGISTRATION | REGISTER_EXT | EXEC */ };
-        int hr = NativeMethods.SHOpenWithDialog(OwnerWindow(), ref oai);
-        if (hr >= 0 || hr == unchecked((int)0x800704C7)) return null;                      // shown, or closed without a choice
-        return new Win32Exception(hr & 0xFFFF).Message;
+        System.Windows.Application.Current?.Dispatcher.BeginInvoke(() => Wander.Views.AppPicker.Show(path), System.Windows.Threading.DispatcherPriority.Background);
+        return null;
     }
 
     private static IntPtr OwnerWindow()
@@ -73,20 +72,22 @@ public static class FileLauncher
         catch { return null; }
     }
 
-    /// <summary>The Windows "Open with…" picker. Returns an error message, or null.
-    /// Not the "openas" verb: Windows 11 answers it with the "no associated application" error box.</summary>
-    public static string? OpenWith(string path) => ChooseApp(path);
-
     public static void Properties(string path) => Verb(path, "properties", true);
 
-    public static void RunAsAdmin(string path) => Verb(path, "runas", false);
+    /// <summary>On a thread of its own: Windows waits there for the answer to its prompt, and the menu would stay on the screen meanwhile.</summary>
+    public static void RunAsAdmin(string path)
+    {
+        var t = new System.Threading.Thread(() => Verb(path, "runas", false)) { IsBackground = true, Name = "run-as-admin" };
+        t.SetApartmentState(System.Threading.ApartmentState.STA);
+        t.Start();
+    }
 
     private static void Verb(string path, string verb, bool idList)
     {
         var info = new NativeMethods.SHELLEXECUTEINFO
         {
             cbSize = Marshal.SizeOf<NativeMethods.SHELLEXECUTEINFO>(),
-            fMask = idList ? NativeMethods.SEE_MASK_INVOKEIDLIST : 0,
+            fMask = idList ? NativeMethods.SEE_MASK_INVOKEIDLIST : 0x100 /* SEE_MASK_NOASYNC */,
             lpVerb = verb, lpFile = path, nShow = 1,
         };
         NativeMethods.ShellExecuteExW(ref info);

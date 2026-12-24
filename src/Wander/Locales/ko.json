@@ -1036,5 +1036,10 @@
   "… and {0} more": "… 외 {0}개",
   "“{0}” cannot be renamed: a program is using it.": "“{0}”의 이름을 바꿀 수 없습니다. 프로그램에서 사용 중입니다.",
   "Looking for the program that uses it…": "사용 중인 프로그램을 찾는 중…",
-  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Wander 자신입니다. 이 폴더에서 시작되었거나 Wander 창 중 하나가 그 안의 폴더를 표시하고 있습니다. 그 창을 닫거나, Wander를 종료한 후 Windows 탐색기에서 폴더 이름을 바꾸세요."
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Wander 자신입니다. 이 폴더에서 시작되었거나 Wander 창 중 하나가 그 안의 폴더를 표시하고 있습니다. 그 창을 닫거나, Wander를 종료한 후 Windows 탐색기에서 폴더 이름을 바꾸세요.",
+  "How do you want to open “{0}”?": "“{0}”을(를) 어떤 앱으로 여시겠습니까?",
+  "Always use this app for {0} files in Wander": "Wander에서 {0} 파일을 항상 이 앱으로 열기",
+  "Find an app on this PC…": "이 PC에서 앱 찾기…",
+  "Choose an app": "앱 선택",
+  "Programs": "프로그램"
 }

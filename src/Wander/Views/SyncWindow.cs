@@ -61,7 +61,7 @@ internal sealed class SyncWindow
         var box = new TextBox { Text = path, Height = 32, VerticalContentAlignment = VerticalAlignment.Center };
         System.Windows.Automation.AutomationProperties.SetName(box, label);
         var pick = Dialogs.MakeButton(Tr("Browse"), (Style)Application.Current.Resources["WanderButton"]);
-        pick.Click += (_, _) => { var d = new Microsoft.Win32.OpenFolderDialog { Title = label }; if (Directory.Exists(box.Text)) d.InitialDirectory = box.Text; if (d.ShowDialog(_w) == true) box.Text = d.FolderName; };
+        pick.Click += (_, _) => { if (FileDialogWindow.Ask(_w, FileDialogMode.Folder, label, folder: box.Text) is { } chosen) box.Text = chosen; };
         var row = new DockPanel { Margin = new Thickness(0, 3, 0, 8) };
         DockPanel.SetDock(pick, Dock.Right);
         row.Children.Add(pick); row.Children.Add(box);

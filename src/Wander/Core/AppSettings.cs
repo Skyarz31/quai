@@ -60,6 +60,8 @@ public sealed class AppSettings
     /// <summary>Order of the sidebar sections chosen by the user ("fav", "pc", "drives"); empty = Favorites, Places, Drives.</summary>
     public List<string> SidebarSectionOrder { get; set; } = new();
     public List<string> RunHistory { get; set; } = new();
+    /// <summary>The app chosen for a file type in Wander (".log" → its program, or the name Windows gives a Store app).</summary>
+    public Dictionary<string, string> OpenWith { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public bool ShowSidebar { get; set; } = true;
     public bool DualPane { get; set; }
     public string RightPath { get; set; } = "";

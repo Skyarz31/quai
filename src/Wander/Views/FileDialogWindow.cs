@@ -21,7 +21,9 @@ namespace Wander.Views;
 /// </summary>
 public sealed partial class FileDialogWindow : Window
 {
-    private readonly NativeFileDialog _d;
+    private readonly FileQuestion _d;
+    /// <summary>Wander asks for itself: an ordinary window over its own, and no window of Windows behind it.</summary>
+    private readonly bool _own;
     private readonly Sidebar _side = new();
     private readonly Breadcrumb _crumb = new();
     private readonly FolderView _view = new();
@@ -61,16 +63,40 @@ public sealed partial class FileDialogWindow : Window
         foreach (var w in Open.ToList()) w.GiveBack();
     }
 
-    public FileDialogWindow(NativeFileDialog d)
+    /// <summary>
+    /// Wander itself needs a file or a folder: the path that was chosen, or null. Every Open, Save as and Select folder window of Wander comes from here,
+    /// never from Windows.
+    /// </summary>
+    internal static string? Ask(Window? owner, FileDialogMode mode, string title, string ok = "", string fileName = "", string folder = "", params (string Label, string[] Patterns)[] types)
+    {
+        if (owner is { IsVisible: false } or { WindowState: WindowState.Minimized }) owner = null;
+        IntPtr over = owner == null ? IntPtr.Zero : new WindowInteropHelper(owner).Handle;
+        // in the middle of the window that asks, or where the mouse is
+        if (over == IntPtr.Zero || !OtherWindow.GetWindowRect(over, out var r)) { GetCursorPos(out var at); r = new() { Left = at.X, Right = at.X, Top = at.Y, Bottom = at.Y }; }
+        double scale = ScreenOf(r).Item5;
+        int w = (int)(980 * scale), h = (int)(640 * scale), x = (r.Left + r.Right - w) / 2, y = (r.Top + r.Bottom - h) / 2;
+        if (!Directory.Exists(folder)) folder = AppSettings.Current.DialogFolders.FirstOrDefault(Directory.Exists) ?? Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var q = new OwnQuestion(mode, over, new() { Left = x, Top = y, Right = x + w, Bottom = y + h }, title, ok, fileName, folder, types);
+        var window = new FileDialogWindow(q);
+        if (owner != null) window.Owner = owner;
+        window.ShowDialog();
+        return q.Choice;
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct POINT { public int X, Y; }
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out POINT p);
+
+    public FileDialogWindow(FileQuestion d)
     {
         Open.Add(this);
         _d = d;
+        _own = d is OwnQuestion;
         if (App.Secondary) LastForTest = this;
         Title = d.Title.Length > 0 ? d.Title : d.Mode switch { FileDialogMode.Save => Tr("Save as"), FileDialogMode.Folder => Tr("Select a folder"), _ => Tr("Open") };
         Style = (Style)Application.Current.Resources["WanderDialog"];
         ResizeMode = ResizeMode.CanResize;
         WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 40, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
-        ShowInTaskbar = true;
+        ShowInTaskbar = !_own;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Width = 980; Height = 640; MinWidth = 640; MinHeight = 420;
         _typeIndex = d.TypeIndex;
@@ -121,6 +147,7 @@ public sealed partial class FileDialogWindow : Window
         windowsLink.SetResourceReference(TextBlock.ForegroundProperty, d.HasMoreOptions ? "TLinkBrush" : "TMutedBrush");
         if (d.HasMoreOptions) windowsLink.Text = Tr("This program has more options in the Windows window: use it");
         windowsLink.MouseLeftButtonUp += (_, _) => GiveBack();
+        if (_own) windowsLink.Visibility = Visibility.Collapsed;
         var low = new DockPanel();
         DockPanel.SetDock(windowsLink, Dock.Right); low.Children.Add(windowsLink);
         low.Children.Add(BuildOptions());
@@ -178,7 +205,7 @@ public sealed partial class FileDialogWindow : Window
         };
         // Drawn first, then owned by the hidden Windows window (always above the program, like its own dialog was) and activated: Windows ties the two
         // programs together at that moment, and waits for the other one, which is still filling its window (0.25 s with nothing on the screen).
-        ShowActivated = false;
+        ShowActivated = _own;
         Activated += (_, _) => d.Step("active");
         void OnDrawn(object? sender, EventArgs e)
         {
@@ -186,7 +213,7 @@ public sealed partial class FileDialogWindow : Window
             d.Step("drawn");
             Dispatcher.BeginInvoke(() => { if (_done) return; new WindowInteropHelper(this).Owner = d.Hwnd; d.Step("owner"); _ = ComeForward(); }, System.Windows.Threading.DispatcherPriority.Input);
         }
-        ContentRendered += OnDrawn;
+        if (!_own) ContentRendered += OnDrawn;
         // the program can close its own dialog, or stop: nobody waits for an answer any more
         _alive.Tick += (_, _) => { if (!_done && !_d.Alive) { _done = true; Close(); } };
         _alive.Start();
@@ -411,6 +438,7 @@ public sealed partial class FileDialogWindow : Window
         _done = true;
         await _optionsSent;
         SubmitHook?.Invoke(this);
+        if (_own) { await submit(IntPtr.Zero); Close(); return; }
         // Wander's window stays in front (topmost) while the Windows window, now right behind it, gets the choice
         var h = new WindowInteropHelper(this);
         h.Owner = IntPtr.Zero;      // first: moving a window owned by a program that hangs waits for it
@@ -430,6 +458,7 @@ public sealed partial class FileDialogWindow : Window
     {
         if (_done) return;
         _done = true;
+        if (_own) { Close(); return; }
         var h = new WindowInteropHelper(this);
         h.Owner = IntPtr.Zero;
         _d.Cancel(h.Handle);
@@ -440,6 +469,7 @@ public sealed partial class FileDialogWindow : Window
     {
         if (_done) return;
         _done = true;
+        if (_own) { Close(); return; }
         new WindowInteropHelper(this).Owner = IntPtr.Zero;
         _d.Restore();
         Close();

@@ -1042,5 +1042,10 @@
   "… and {0} more": "… и ещё {0}",
   "“{0}” cannot be renamed: a program is using it.": "Не удаётся переименовать «{0}»: элемент используется программой.",
   "Looking for the program that uses it…": "Поиск программы, которая его использует…",
-  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Это сам Wander: он запущен из этой папки, или одно из его окон показывает папку внутри неё. Закройте это окно или выйдите из Wander и переименуйте папку в Проводнике Windows."
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Это сам Wander: он запущен из этой папки, или одно из его окон показывает папку внутри неё. Закройте это окно или выйдите из Wander и переименуйте папку в Проводнике Windows.",
+  "How do you want to open “{0}”?": "Как вы хотите открыть «{0}»?",
+  "Always use this app for {0} files in Wander": "Всегда использовать это приложение для файлов {0} в Wander",
+  "Find an app on this PC…": "Найти приложение на этом компьютере…",
+  "Choose an app": "Выберите приложение",
+  "Programs": "Программы"
 }

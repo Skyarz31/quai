@@ -1036,5 +1036,10 @@
   "… and {0} more": "… 還有 {0} 個",
   "“{0}” cannot be renamed: a program is using it.": "無法重新命名「{0}」：有程式正在使用它。",
   "Looking for the program that uses it…": "正在尋找使用它的程式…",
-  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "這是 Wander 本身：它是從此資料夾啟動的，或它的某個視窗正顯示其中的資料夾。請關閉該視窗，或結束 Wander 後用 Windows 檔案總管重新命名該資料夾。"
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "這是 Wander 本身：它是從此資料夾啟動的，或它的某個視窗正顯示其中的資料夾。請關閉該視窗，或結束 Wander 後用 Windows 檔案總管重新命名該資料夾。",
+  "How do you want to open “{0}”?": "要如何開啟「{0}」？",
+  "Always use this app for {0} files in Wander": "在 Wander 中一律使用此應用程式開啟 {0} 檔案",
+  "Find an app on this PC…": "在此電腦上尋找應用程式…",
+  "Choose an app": "選擇應用程式",
+  "Programs": "程式"
 }

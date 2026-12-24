@@ -76,17 +76,6 @@ internal static class NativeMethods
     [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     public static extern bool ShellExecuteExW(ref SHELLEXECUTEINFO info);
 
-    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    public struct OPENASINFO
-    {
-        public string pcszFile;
-        public string? pcszClass;
-        public uint oaifInFlags;
-    }
-
-    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
-    public static extern int SHOpenWithDialog(IntPtr hwndParent, ref OPENASINFO info);
-
     // ---------- Miniatures ----------
     [StructLayout(LayoutKind.Sequential)]
     public struct SIZE { public int cx, cy; }

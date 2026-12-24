@@ -47,8 +47,7 @@ public static class RunDialog
         cancel.Click += (_, _) => w.Close();
         browse.Click += (_, _) =>
         {
-            var d = new Microsoft.Win32.OpenFileDialog { Title = Tr("Browse"), CheckFileExists = true };
-            if (d.ShowDialog(w) == true) { box.Text = "\"" + d.FileName + "\""; box.CaretIndex = box.Text.Length; }
+            if (FileDialogWindow.Ask(w, FileDialogMode.Open, Tr("Browse")) is { } file) { box.Text = "\"" + file + "\""; box.CaretIndex = box.Text.Length; }
         };
         box.PreviewKeyDown += (_, e) =>
         {

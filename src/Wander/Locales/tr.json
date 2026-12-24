@@ -1036,5 +1036,10 @@
   "… and {0} more": "… ve {0} tane daha",
   "“{0}” cannot be renamed: a program is using it.": "“{0}” yeniden adlandırılamıyor: bir program onu kullanıyor.",
   "Looking for the program that uses it…": "Onu kullanan program aranıyor…",
-  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Bu, Wander'ın kendisi: bu klasörden başlatıldı veya pencerelerinden biri içindeki bir klasörü gösteriyor. O pencereyi kapatın ya da Wander'dan çıkıp klasörü Windows Gezgini ile yeniden adlandırın."
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "Bu, Wander'ın kendisi: bu klasörden başlatıldı veya pencerelerinden biri içindeki bir klasörü gösteriyor. O pencereyi kapatın ya da Wander'dan çıkıp klasörü Windows Gezgini ile yeniden adlandırın.",
+  "How do you want to open “{0}”?": "“{0}” nasıl açılsın?",
+  "Always use this app for {0} files in Wander": "Wander'da {0} dosyaları için her zaman bu uygulamayı kullan",
+  "Find an app on this PC…": "Bu bilgisayarda uygulama bul…",
+  "Choose an app": "Uygulama seç",
+  "Programs": "Programlar"
 }

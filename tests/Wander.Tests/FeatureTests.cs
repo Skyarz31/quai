@@ -724,6 +724,41 @@ public class RealTreeIndexTests
 
 public class IndependenceTests
 {
+    [Fact]
+    public void Wander_never_opens_a_file_window_of_Windows()
+    {
+        using var pe = new System.Reflection.PortableExecutable.PEReader(File.OpenRead(typeof(Wander.App).Assembly.Location));
+        var md = System.Reflection.Metadata.PEReaderExtensions.GetMetadataReader(pe);
+        var used = md.TypeReferences.Select(h => md.GetTypeReference(h)).Select(t => md.GetString(t.Namespace) + "." + md.GetString(t.Name));
+        Assert.DoesNotContain(used, n => n.StartsWith("Microsoft.Win32.") && n.EndsWith("Dialog") || n.StartsWith("System.Windows.Forms.") && n.EndsWith("Dialog"));
+        var native = md.MethodDefinitions.Select(h => md.GetMethodDefinition(h).GetImport()).Where(i => !i.Name.IsNil).Select(i => md.GetString(i.Name));
+        Assert.DoesNotContain(native, n => n is "SHOpenWithDialog" or "GetOpenFileNameW" or "GetSaveFileNameW" or "SHBrowseForFolderW");
+    }
+
+    [Fact]
+    public void An_app_kept_for_a_type_opens_it_in_Wander()
+    {
+        var kept = Wander.Core.AppSettings.Current.OpenWith;
+        string exe = Path.Combine(Environment.SystemDirectory, "notepad.exe"), file = @"C:\x\My File.ZZQ";
+        var seen = new List<string>();
+        try
+        {
+            Assert.False(OpenWithApps.LaunchKept(file));
+            kept[".zzq"] = exe;
+            var t = new Thread(() =>
+            {
+                OpenWithApps.LaunchHook = (a, p) => seen.Add(a.Id + "|" + p + "|" + a.IsDefault);
+                seen.Add(OpenWithApps.LaunchKept(file).ToString());
+                kept[".zzq"] = @"C:\gone\app.exe";      // removed from the PC: Windows decides again
+                seen.Add(OpenWithApps.LaunchKept(file).ToString());
+            });
+            t.SetApartmentState(ApartmentState.STA); t.Start(); t.Join();
+            Assert.Equal(new[] { exe + "|" + file + "|True", "True", "False" }, seen);
+        }
+        finally { OpenWithApps.LaunchHook = null; kept.Remove(".zzq"); }
+        Assert.False(OpenWithApps.CanKeep(".exe") || OpenWithApps.CanKeep(".lnk") || OpenWithApps.CanKeep(""));
+    }
+
     private static byte[] Record(long version, string path, long size = 1234)
     {
         var ms = new MemoryStream();

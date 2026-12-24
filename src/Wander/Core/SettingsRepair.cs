@@ -52,6 +52,12 @@ internal static class SettingsRepair
             foreach (var (path, sort) in s.FolderSorts ?? new()) if (!string.IsNullOrEmpty(sort)) sorts[path] = sort;
             s.FolderSorts = sorts;
         }
+        if (s.OpenWith == null || !ReferenceEquals(s.OpenWith.Comparer, StringComparer.OrdinalIgnoreCase))
+        {
+            var apps = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var (type, app) in s.OpenWith ?? new()) if (!string.IsNullOrEmpty(app)) apps[type] = app;
+            s.OpenWith = apps;
+        }
 
         s.UiScale = Math.Clamp(s.UiScale, 50, 300);
         s.IconSize = Math.Clamp(s.IconSize, 16, 1024);

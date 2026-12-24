@@ -1036,5 +1036,10 @@
   "… and {0} more": "… i {0} więcej",
   "“{0}” cannot be renamed: a program is using it.": "Nie można zmienić nazwy „{0}”: używa go program.",
   "Looking for the program that uses it…": "Szukanie programu, który go używa…",
-  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "To sam Wander: uruchomiono go z tego folderu albo jedno z jego okien pokazuje folder w środku. Zamknij to okno albo zakończ Wandera i zmień nazwę folderu w Eksploratorze Windows."
+  "This is Wander itself: it was started from this folder, or one of its windows shows a folder inside. Close that window, or quit Wander and rename the folder with the Windows explorer.": "To sam Wander: uruchomiono go z tego folderu albo jedno z jego okien pokazuje folder w środku. Zamknij to okno albo zakończ Wandera i zmień nazwę folderu w Eksploratorze Windows.",
+  "How do you want to open “{0}”?": "Jak chcesz otworzyć „{0}”?",
+  "Always use this app for {0} files in Wander": "Zawsze używaj tej aplikacji do plików {0} w Wander",
+  "Find an app on this PC…": "Znajdź aplikację na tym komputerze…",
+  "Choose an app": "Wybierz aplikację",
+  "Programs": "Programy"
 }
