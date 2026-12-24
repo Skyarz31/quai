@@ -315,9 +315,16 @@ public sealed partial class FileDialogWindow : Window
         _back.IsEnabled = _history.Count > 0;
     }
 
+    /// <summary>The folder and what is selected in it, when the name box was last filled from the list.</summary>
+    private string _selection = "";
+
     private void OnSelection()
     {
         var sel = _view.Selected;
+        // the list also reports every file that comes or goes in the folder: the name being typed stays
+        string now = _view.Path + "|" + string.Join("|", sel.Select(s => s.FullPath));
+        if (now == _selection) return;
+        _selection = now;
         FolderPicked(_d.Mode != FileDialogMode.Folder && sel.Count == 1 && sel[0].IsDir);
         if (_d.Mode == FileDialogMode.Folder)
         {

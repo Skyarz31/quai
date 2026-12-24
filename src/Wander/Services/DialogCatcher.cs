@@ -391,10 +391,12 @@ public sealed class NativeFileDialog : FileQuestion
     private async Task<bool> AnswerAsync(string text, bool overwriteConfirmed, IntPtr cover, int type)
     {
         PutBehind(cover);
-        if (type >= 0 && type != TypeIndex && _types != IntPtr.Zero)
+        bool otherType = type >= 0 && type != TypeIndex && _types != IntPtr.Zero;
+        if (otherType) OtherWindow.Choose(_types, type);
+        if (otherType || Mode == FileDialogMode.Save)
         {
-            OtherWindow.Choose(_types, type);
-            // the dialog has just changed the name itself: typed over it as a person would, or it keeps its own
+            // typed over the name as a person would, or the dialog keeps its own: it has just changed it for the new type, and when Windows
+            // hides the extensions, "Save as" only takes a name that was typed
             OtherWindow.Send(_nameEdit, 0xC5 /* EM_SETLIMITTEXT */, (IntPtr)32000, IntPtr.Zero);
             OtherWindow.Send(_nameEdit, 0xB1 /* EM_SETSEL */, IntPtr.Zero, (IntPtr)(-1));
             if (!OtherWindow.Send(_nameEdit, 0xC2 /* EM_REPLACESEL */, (IntPtr)1, text)) return false;
