@@ -30,7 +30,7 @@ Date: 2026-12-17. Windows 11 (10.0.26300), SSD, .NET 8. Median values of 5 to 7 
 ## Honest reading
 
 - About 60 ms remain to be gained inside Wander's code to reach 300 ms; the rest (≈ 120 ms before `Main`) is the .NET runtime startup + WPF loading, incompressible without changing UI technology.
-- The single **self-contained** executable (217 MB) is slow to launch (≈ +600 ms: Windows and the antivirus must read it entirely). The **light** executable (24 MB, needs the ".NET 8 Desktop" runtime already present on this PC) starts as fast as a plain folder of files. Only the light version is published since the release after 1.4.8.
+- The single **self-contained** executable (217 MB) is slow to launch (≈ +600 ms: Windows and the antivirus must read it entirely). The **light** executable (24 MB, needs the ".NET 8 Desktop" runtime already present on this PC) starts as fast as a plain folder of files. Only the light version is published since 1.4.9.
 - Compressed self-contained variant tested: 84 MB but RAM ≈ 245 MB: rejected.
 - "Private working set" is what Task Manager shows in the Memory column; it grows back with use (thumbnails, previews).
 
