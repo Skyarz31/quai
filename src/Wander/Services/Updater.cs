@@ -57,12 +57,8 @@ public sealed class Updater
         }
     }
 
-    /// <summary>"Wander-autonome.exe" when the running copy bundles .NET (a very large exe), "Wander.exe" otherwise: an update keeps the edition.</summary>
-    public static string EditionAsset(string? exePath = null)
-    {
-        try { return new FileInfo(exePath ?? Environment.ProcessPath!).Length > 100L * 1024 * 1024 ? "Wander-autonome.exe" : "Wander.exe"; }
-        catch { return "Wander.exe"; }
-    }
+    /// <summary>The only program of a release. Up to 1.4.8 there was also "Wander-autonome.exe", which carried its own .NET.</summary>
+    public const string Asset = "Wander.exe";
 
     public static bool IsAllowedUrl(Uri u) =>
         u.Scheme == Uri.UriSchemeHttps && (u.Host is "github.com" or "api.github.com" || u.Host.EndsWith(".githubusercontent.com") || u.Host.EndsWith(".github.com"));
@@ -74,10 +70,10 @@ public sealed class Updater
         // Screenshot/test hook, only honored in the --secondary test mode: a local JSON file in the GitHub API shape.
         string? sample = App.Secondary ? Environment.GetEnvironmentVariable("WANDER_SAMPLE_RELEASES") : null;
         string json = sample != null && File.Exists(sample) ? await File.ReadAllTextAsync(sample, ct) : await GetStringAsync(_apiUrl, MaxApiResponse, ct);
-        return ParseReleases(json, EditionAsset());
+        return ParseReleases(json, Asset);
     }
 
-    /// <summary>Stable releases with a version tag, newest first. Releases without the edition's asset are kept (shown as unavailable).</summary>
+    /// <summary>Stable releases with a version tag, newest first. Releases without that asset are kept (shown as unavailable).</summary>
     public static List<ReleaseInfo> ParseReleases(string json, string assetName)
     {
         var list = new List<ReleaseInfo>();
@@ -142,7 +138,7 @@ public sealed class Updater
     // ------------------------------------------------------------------------------------------------ download
 
     /// <summary>
-    /// Downloads the edition's exe of <paramref name="r"/> next to <paramref name="targetExe"/> and verifies it (size, SHA-256, version).
+    /// Downloads the exe of <paramref name="r"/> next to <paramref name="targetExe"/> and verifies it (size, SHA-256, version).
     /// Returns the path of the verified file. Throws <see cref="InvalidDataException"/> with a readable message when anything does not match.
     /// </summary>
     public async Task<string> DownloadAsync(ReleaseInfo r, string targetExe, IProgress<(long Done, long Total)>? progress, CancellationToken ct)
