@@ -36,7 +36,7 @@ public class UninstallTests : IDisposable
             Assert.True(File.Exists(exe));       // still "running"
         }
         var sw = Stopwatch.StartNew();
-        while (File.Exists(exe) && sw.ElapsedMilliseconds < 8000) System.Threading.Thread.Sleep(50);
+        while ((File.Exists(exe) || File.Exists(exe + ".old")) && sw.ElapsedMilliseconds < 8000) System.Threading.Thread.Sleep(50);
         Assert.False(File.Exists(exe));
         Assert.False(File.Exists(exe + ".old"));
         Assert.Equal("keep", File.ReadAllText(neighbour));
