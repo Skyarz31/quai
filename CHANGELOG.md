@@ -2,6 +2,11 @@
 
 Notes for each release are also published with it (the GitHub release body and a `release-notes.json` asset that the app reads, with translations).
 
+## 1.4.10
+
+### Fixed
+- **`Wander.exe` has its icon in the download list of Chrome.** Chrome showed the plain icon of a program without one.
+
 ## 1.4.9
 
 ### Changed
