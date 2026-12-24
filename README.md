@@ -75,10 +75,11 @@ Wander checks for new versions every 10 minutes and when you come back to its wi
 
 ### Which file?
 
-- **`Wander.exe`** (about 29 MB, recommended): uses the *.NET 10 Desktop Runtime*, and installs it if the PC does not have it. Fastest startup.
-- **`Wander-autonome.exe`** (about 217 MB): carries its own .NET, for a PC without Internet or where you may not install anything, but it starts slower (about +600 ms). ("autonome" is French for "standalone".)
+**`Wander.exe`** (about 29 MB). It uses the *.NET 10 Desktop Runtime*, and installs it if the PC does not have it.
 
-Each release also publishes `SHA256SUMS.txt` to verify your download.
+Each release also publishes `SHA256SUMS.txt` to verify your download, and `release-notes.json`, which Wander reads to show the notes in your language.
+
+Up to version 1.4.8 there was also a `Wander-autonome.exe` (standalone). If you use it, download `Wander.exe` once in its place: the standalone copy finds no version after 1.4.8.
 
 ### Uninstall
 
@@ -233,7 +234,7 @@ The source text is English and is its own key: `Tr("Open")`. Translations live i
 
 ### Releasing
 
-Release notes live in `release-notes/<version>/en.md` (and one file per language). `tools/Build-Release.ps1` publishes both executables and produces `SHA256SUMS.txt` and `release-notes.json` (`{"en": "…", "fr": "…"}`), which the in-app Versions window reads. The GitHub release body and `CHANGELOG.md` are in English.
+Release notes live in `release-notes/<version>/en.md` (and one file per language). `tools/Build-Release.ps1` builds `Wander.exe` and produces `SHA256SUMS.txt` and `release-notes.json` (`{"en": "…", "fr": "…"}`), which the in-app Versions window reads. Publish these three files and nothing else: no copy of the exe under another name (`Quai.exe`), no standalone edition. The GitHub release body and `CHANGELOG.md` are in English.
 
 ## Learn more
 
